@@ -528,17 +528,19 @@ namespace Glacier
     }
 
     // PC 0x004889C0. Handles the GLC render states owned by the D3D render and forwards the rest.
-    void ZRenderWintelD3D::SetRenderState(const _GLC_RENDERSTATE eRenderState, const unsigned int* pValue)
+    // The value is passed BY VALUE on PC; the default branch reinterprets it as the
+    // pointer the ZRenderX86 virtual expects (PC: `ZRenderX86::SetRenderState(this, state, (_DWORD*)lValue)`).
+    void ZRenderWintelD3D::SetRenderState(const _GLC_RENDERSTATE eRenderState, const unsigned int lValue)
     {
         switch (eRenderState)
         {
         case GLC_RENDERSTATE_ANISOTROPY:
             if (m_field159C > 1)
             {
-                if (*pValue)
+                if (lValue)
                 {
-                    g_lMaxAnisotropy = *pValue;
-                    if (*pValue >= static_cast<unsigned int>(m_field159C))
+                    g_lMaxAnisotropy = lValue;
+                    if (lValue >= static_cast<unsigned int>(m_field159C))
                         g_lMaxAnisotropy = static_cast<unsigned int>(m_field159C);
                     g_dwMinFilter = 2;
                     g_dwMagFilter = 3;
@@ -552,22 +554,22 @@ namespace Glacier
                 g_pd3dDevice->SetSamplerState(0, D3DSAMP_MINFILTER, g_dwMagFilter);
                 g_pd3dDevice->SetSamplerState(0, D3DSAMP_MAGFILTER, g_dwMinFilter);
                 g_pd3dDevice->SetSamplerState(0, D3DSAMP_MAXANISOTROPY, g_lMaxAnisotropy);
-                g_pRenderDll->m_lAnisotropy = *pValue;
+                g_pRenderDll->m_lAnisotropy = lValue;
             }
             break;
         case GLC_RENDERSTATE_ANTIALIAS:
             if (g_pSysInterface->m_bFullScreen)
             {
-                if (g_pRenderDll->m_lAntialias != *pValue
+                if (g_pRenderDll->m_lAntialias != lValue
                     && g_pd3dInterface->CheckDeviceMultiSampleType(
                            uActiveAdapter,
                            D3DDEVTYPE_HAL,
                            m_d3dPresentParameters.BackBufferFormat,
                            0,
-                           static_cast<D3DMULTISAMPLE_TYPE>(*pValue),
+                           static_cast<D3DMULTISAMPLE_TYPE>(lValue),
                            0) >= 0)
                 {
-                    g_pRenderDll->m_lAntialias = *pValue;
+                    g_pRenderDll->m_lAntialias = lValue;
                     m_d3dPresentParameters.MultiSampleType = static_cast<D3DMULTISAMPLE_TYPE>(g_pRenderDll->m_lAntialias);
                     m_d3dPresentParameters.Flags = 0;
                 }
@@ -579,25 +581,25 @@ namespace Glacier
             break;
         case GLC_RENDERSTATE_DXT:
             if (static_cast<ZTextureManagerD3D*>(g_pRenderDll->m_pTexCon)->HasDXT())
-                g_pRenderDll->m_bDisableDXT = (*pValue == 0);
+                g_pRenderDll->m_bDisableDXT = (lValue == 0);
             break;
         case GLC_RENDERSTATE_VSYNC:
-            g_pRenderDll->m_bDisableVSync = (*pValue == 0);
+            g_pRenderDll->m_bDisableVSync = (lValue == 0);
             m_d3dPresentParameters.PresentationInterval = g_pRenderDll->m_bDisableVSync ? 0x80000000u : 1;
             break;
         case GLC_RENDERSTATE_EMBM:
             if (static_cast<ZTextureManagerD3D*>(g_pRenderDll->m_pTexCon)->HasEMBM())
-                g_pRenderDll->m_bDisableEMBM = (*pValue == 0);
+                g_pRenderDll->m_bDisableEMBM = (lValue == 0);
             break;
         case GLC_RENDERSTATE_TRILINEAR:
             if ((m_field1570 & 0x20000) != 0)
             {
-                g_dwMipFilter = (*pValue != 0) + 1;
-                g_pRenderDll->m_bTrilinearFiltering = (*pValue != 0);
+                g_dwMipFilter = (lValue != 0) + 1;
+                g_pRenderDll->m_bTrilinearFiltering = (lValue != 0);
             }
             break;
         default:
-            ZRenderX86::SetRenderState(eRenderState, pValue);
+            ZRenderX86::SetRenderState(eRenderState, reinterpret_cast<const unsigned int*>(lValue));
             break;
         }
     }
@@ -1001,14 +1003,14 @@ namespace Glacier
 
         if (g_pRenderDll->m_fGammaValue != 1.0f)
             SetGammaValue(g_pRenderDll->m_fGammaValue);
-        SetRenderState(GLC_RENDERSTATE_ANISOTROPY, reinterpret_cast<const unsigned int*>(&g_pRenderDll->m_lAnisotropy));
+        SetRenderState(GLC_RENDERSTATE_ANISOTROPY, g_pRenderDll->m_lAnisotropy);
 
         if (field_16AC)
             g_pSysInterface->m_bPostFiltersAvailable = false;
 
-        SetRenderState(GLC_RENDERSTATE_DXT, nullptr);
+        SetRenderState(GLC_RENDERSTATE_DXT, 0);
         Flip();
-        SetRenderState(GLC_RENDERSTATE_DXT, nullptr);
+        SetRenderState(GLC_RENDERSTATE_DXT, 0);
         Flip();
         m_bInitialized = true;
 

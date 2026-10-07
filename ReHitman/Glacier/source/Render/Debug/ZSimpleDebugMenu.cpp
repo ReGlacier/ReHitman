@@ -10,11 +10,17 @@ namespace Glacier
 {
     namespace
     {
-        static Action::ZStaticBinds pszActionMapDef_0 {
-            "DebugAlways={DrawDebugText={DDTEnableMenu= & tap(gc0,left_thumb) tap(gc0,right_thumb);DDTUp= tap(gc0,pad_up);DDTDown= tap(gc0,pad_down);DDTUpHold= hold(gc0,pad_up);DDTDownHold= hold(gc0,pad_down);DDTLeft= tap(gc0,pad_left);DDTRight= tap(gc0,pad_right);DDTLeftHold= hold(gc0,pad_left);DDTRightHold= hold(gc0,pad_right);DDTSelect= release(gc0,a);DDTExit= release(gc0,y);DDTHideMenu= hold(gc0,x);};};"
-        };
+        // Debug-text menu binds, ported from the PS2 build (the PC exe ships no
+        // DrawDebugText binds). Adapted to the PC-side parser/gamepad table:
+        // device "gc0" -> "gc" (GetDeviceIdByName accepts both, "gc" keeps it
+        // on the primary pad) and PS2 Xbox-style control names -> the
+        // ZGameControlWintel table: left_thumb=leftstick, pad_up/down/left/right=
+        // up/down/left/right, a=cross, y=triangle, x=square.
+        // static Action::ZStaticBinds pszActionMapDef_0 {
+        //     "DebugAlways={DrawDebugText={DDTEnableMenu= & tap(gc,leftstick) tap(gc,rightstick);DDTUp= tap(gc,up);DDTDown= tap(gc,down);DDTUpHold= hold(gc,up);DDTDownHold= hold(gc,down);DDTLeft= tap(gc,left);DDTRight= tap(gc,right);DDTLeftHold= hold(gc,left);DDTRightHold= hold(gc,right);DDTSelect= release(gc,cross);DDTExit= release(gc,triangle);DDTHideMenu= hold(gc,square);};};"
+        // };
 
-        static Action::ZHandle a_DDTEnableMenu { "DDTEnableMenu" };
+        // static Action::ZHandle a_DDTEnableMenu { "DDTEnableMenu" };
         static Action::ZHandle a_DDTUp { "DDTUp" };
         static Action::ZHandle a_DDTUpHold { "DDTUpHold" };
         static Action::ZHandle a_DDTDown { "DDTDown" };

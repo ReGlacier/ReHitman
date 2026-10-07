@@ -11,6 +11,7 @@
 
 namespace Glacier
 {
+
 	ZCAMERA::ZCAMERA(const char* psName, ZBaseGeom* pBaseGeom)
 	    : ZGEOM(psName, pBaseGeom)
 	{
@@ -695,15 +696,9 @@ namespace Glacier
 	}
 
 	DECLARE_GEOM_CLASS_IMPL(
-	    ZCAMERA, // ClassName
-	    ZGEOM, // BaseClass
-	    0x00972808, // OldClassInfoAddr
-	    "ZCAMERA", // FactoryName
-	    0x00769CEC, // FactoryNameAddr
+	    ZCAMERA, ZGEOM, 0x00972808, "ZCAMERA", 0x00769CEC,
 	    nullptr, // TODO: Finish me (PC 0x00807988)
-	    0x0080799C, // PropertiesAddr
-	    0x009727B8, // IdAddr
-	    0x009727BC  // MaskAddr
+	    0x0080799C, 0x009727B8, 0x009727BC
 	);
 #	pragma endregion
 }

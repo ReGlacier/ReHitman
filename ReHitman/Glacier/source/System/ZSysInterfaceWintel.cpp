@@ -939,7 +939,7 @@ namespace Glacier
 
     void ZSysInterfaceWintel::Sleep(float fTime)
     {
-        Sleep(fTime);
+        ::Sleep(fTime);
     }
 
     bool ZSysInterfaceWintel::DisplayAssert(const char* pMessage, const char* pFileName, int lLineNr)
@@ -963,7 +963,7 @@ namespace Glacier
             MB_OK | MB_ICONEXCLAMATION | MB_TOPMOST
         );
 
-        ZASSERT(false);
+        DebugBrk();
         return true;
     }
 

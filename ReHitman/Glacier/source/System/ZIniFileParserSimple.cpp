@@ -1,5 +1,6 @@
 #include <Glacier/System/ZIniFileParserSimple.h>
 #include <Glacier/System/ZSysInterface.h>
+#include <Glacier/ZUniMemory.h>
 
 #include <cstring>
 
@@ -16,35 +17,6 @@ namespace Glacier
         bool IsSpaceImpl(char c)
         {
             return c == ' ' || c == '\t' || c == '\r' || c == '\n';
-        }
-
-        int CompareNoCase(const char* lhs, const char* rhs)
-        {
-            ZASSERT(lhs != nullptr);
-            ZASSERT(rhs != nullptr);
-
-            while (*lhs && *rhs)
-            {
-                char l = *lhs++;
-                char r = *rhs++;
-
-                if (l >= 'A' && l <= 'Z')
-                {
-                    l = static_cast<char>(l + ('a' - 'A'));
-                }
-
-                if (r >= 'A' && r <= 'Z')
-                {
-                    r = static_cast<char>(r + ('a' - 'A'));
-                }
-
-                if (l != r)
-                {
-                    return static_cast<unsigned char>(l) - static_cast<unsigned char>(r);
-                }
-            }
-
-            return static_cast<unsigned char>(*lhs) - static_cast<unsigned char>(*rhs);
         }
 
         void RemoveTrailingSpacesImpl(char* pszText)
@@ -106,6 +78,58 @@ namespace Glacier
             return pszIn;
         }
 
+        // PC sub_4451D0: reads the next command line token into pszToken.
+        // Tokens are separated by ' ', '\t', '\r', '\n'; "quoted" sections are
+        // concatenated into the token with the quotes stripped, so quoted text
+        // may contain separators. Returns false when no (non-empty) token was
+        // produced; the cursor is still advanced past the consumed text.
+        bool NextTokenImpl(const char** ppszCursor, char* pszToken)
+        {
+            ZASSERT(ppszCursor != nullptr);
+            ZASSERT(*ppszCursor != nullptr);
+            ZASSERT(pszToken != nullptr);
+
+            const char* cursor = *ppszCursor;
+            int length = 0;
+            pszToken[0] = '\0';
+
+            while (IsSpaceImpl(*cursor))
+            {
+                ++cursor;
+                if (*cursor == '\0')
+                {
+                    *ppszCursor = cursor;
+                    return false;
+                }
+            }
+
+            while (*cursor && !IsSpaceImpl(*cursor))
+            {
+                if (*cursor == '"')
+                {
+                    ++cursor;
+                    while (*cursor && *cursor != '"')
+                    {
+                        ZASSERT(length < kLineBufferSize - 1);
+                        pszToken[length++] = *cursor++;
+                    }
+                    if (*cursor)
+                    {
+                        ++cursor;
+                    }
+                }
+                else
+                {
+                    ZASSERT(length < kLineBufferSize - 1);
+                    pszToken[length++] = *cursor++;
+                }
+            }
+
+            pszToken[length] = '\0';
+            *ppszCursor = cursor;
+            return length > 0;
+        }
+
         void ParseOptionLineImpl(const char* pszLine, char* pszName, char* pszArgs)
         {
             ZASSERT(pszLine != nullptr);
@@ -128,13 +152,38 @@ namespace Glacier
         }
     }
 
-    ZIniFileParserSimple::ZIniFileParserSimple() = default;
-    ZIniFileParserSimple::~ZIniFileParserSimple() = default;
+    // PC 0x445AA0: default MYSTR followed by four heap-allocated, empty
+    // containers (vector<int>, map<zstring,zstring>, vector<zstring> x2).
+    ZIniFileParserSimple::ZIniFileParserSimple()
+    {
+        m_pDefActiveStack = ZUniMemory::New<stlp::vector<int>>();
+        m_pDefines = ZUniMemory::New<stlp::map<zstring, zstring>>();
+        m_pExtraOptions = ZUniMemory::New<stlp::vector<zstring>>();
+        m_pTokens = ZUniMemory::New<stlp::vector<zstring>>();
+    }
+
+    // PC 0x445E40.
+    ZIniFileParserSimple::~ZIniFileParserSimple()
+    {
+        ZUniMemory::Delete<stlp::map<zstring, zstring>>(m_pDefines);
+        ZUniMemory::Delete<stlp::vector<zstring>>(m_pExtraOptions);
+        ZUniMemory::Delete<stlp::vector<zstring>>(m_pTokens);
+        ZUniMemory::Delete<stlp::vector<int>>(m_pDefActiveStack);
+    }
 
     bool ZIniFileParserSimple::ParseIniFile(const char* pszContents)
     {
-        ZASSERT(pszContents != nullptr);
         ZASSERT(g_pSysInterface != nullptr);
+
+        if (pszContents == nullptr)
+        {
+            return true;
+        }
+
+        // PC 0x445F10 (sub_445A50 = vector::clear): collected "-o" lines are
+        // dropped when an ini is parsed — they are never merged into the data
+        // in this build (KL1/MiniNinjas Advanced appends them instead).
+        m_pExtraOptions->clear();
 
         const char* current = pszContents;
         char line[kLineBufferSize]{};
@@ -162,12 +211,6 @@ namespace Glacier
             {
                 ParseOptionLineImpl(line, name, args);
 
-                if (CompareNoCase(name, "ConsoleCmd") == 0)
-                {
-                    g_pSysInterface->m_sCmdLine += MYSTR(args);
-                    g_pSysInterface->m_sCmdLine += MYSTR("\n");
-                }
-
                 g_pSysInterface->SetOption(name, args);
             }
         }
@@ -175,27 +218,67 @@ namespace Glacier
         return true;
     }
 
+    // PC 0x446370: the ini file is NOT the raw command line. The result member
+    // starts as "main.ini"; the line is tokenized (sub_4451D0) and each token is
+    // dispatched (sub_446030): "-i <file>" and "@<file>" select the ini file,
+    // "-o <line>" collects an option line into m_pExtraOptions,
+    // "-d/-D <name>[=value]" writes the m_pDefines map ("1" when no '='),
+    // "-dbg_ini" is swallowed without an argument, and any other token (e.g.
+    // the quoted exe path) is ignored.
     MYSTR ZIniFileParserSimple::ProcessCmdLine(const char* pszCmdLine)
     {
-        MYSTR cmdLine(pszCmdLine);
-        RemoveTrailingSpacesImpl(static_cast<char*>(cmdLine));
+        ZASSERT(pszCmdLine != nullptr);
 
-        MYSTR result;
-        if (static_cast<const char*>(cmdLine)[0] == '@')
+        m_sIniFile = MYSTR("main.ini");
+
+        const char* cursor = pszCmdLine;
+        char token[kLineBufferSize]{};
+
+        while (*cursor)
         {
-            result = MYSTR(static_cast<const char*>(cmdLine) + 1);
-        }
-        else
-        {
-            result = cmdLine;
+            if (!NextTokenImpl(&cursor, token))
+            {
+                continue;
+            }
+
+            if (std::strcmp(token, "-o") == 0)
+            {
+                NextTokenImpl(&cursor, token);
+                m_pExtraOptions->push_back(zstring(token));
+            }
+            else if (std::strcmp(token, "-dbg_ini") == 0)
+            {
+                // PC 0x446030 swallows the switch alone: no argument consumed,
+                // no effect in this build (KL1 MiniNinjas-era Advanced parser
+                // behaves the same).
+            }
+            else if (std::strcmp(token, "-i") == 0)
+            {
+                NextTokenImpl(&cursor, token);
+                m_sIniFile = MYSTR(token);
+            }
+            else if (std::strcmp(token, "-D") == 0 || std::strcmp(token, "-d") == 0)
+            {
+                NextTokenImpl(&cursor, token);
+
+                const char* separator = std::strchr(token, '=');
+                if (separator == nullptr)
+                {
+                    (*m_pDefines)[zstring(token)] = zstring("1");
+                }
+                else
+                {
+                    (*m_pDefines)[zstring(token, static_cast<uint32_t>(separator - token))] =
+                        zstring(separator + 1);
+                }
+            }
+            else if (token[0] == '@')
+            {
+                m_sIniFile = MYSTR(token + 1);
+            }
         }
 
-        if (std::strcmp(static_cast<const char*>(result), "") == 0)
-        {
-            result = MYSTR("main.ini");
-        }
-
-        return result;
+        return m_sIniFile;
     }
 
 #ifdef REHITMAN_TESTS
@@ -219,6 +302,11 @@ namespace Glacier
         const char* CopyArgs(char* pszOut, const char* pszIn)
         {
             return CopyArgsImpl(pszOut, pszIn);
+        }
+
+        bool NextToken(const char** ppszCursor, char* pszToken)
+        {
+            return NextTokenImpl(ppszCursor, pszToken);
         }
 
         void ParseOptionLine(const char* pszLine, char* pszName, char* pszArgs)

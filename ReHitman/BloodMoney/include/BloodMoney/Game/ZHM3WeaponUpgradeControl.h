@@ -2,6 +2,7 @@
 
 #include <Glacier/Geom/ZGROUP.h>
 #include <Glacier/Geom/ZGEOM.h>
+#include <Glacier/Runtime/Macro.h>
 #include <Glacier/ZSTL/REFTAB.h>
 #include <BloodMoney/Game/Items/EUpgradeType.h>
 
@@ -20,12 +21,27 @@ namespace Hitman {
     class ZHM3WeaponUpgradeControl : public Glacier::ZGROUP
     {
     public:
-        // vtbl (no ext methods)
+        // RTTI
+        DECLARE_GEOM_CLASS(ZHM3WeaponUpgradeControl, 0x100437u);
+
+        // methods
+        ZHM3WeaponUpgradeControl(const char* psName, Glacier::ZBaseGeom* pBaseGeom);
+
+        // vtbl (147 slots, no new slots beyond ZGROUP)
+        ~ZHM3WeaponUpgradeControl() override;
+        const Glacier::RTP::ZPropertyInfo& GetProperties() const override;
+        uint32_t GetObjectId() const override;
+        void GetObjectIdAndMask(uint32_t& id, uint32_t& mask) const override;
+        Glacier::ZGEOMCLASSINFO* GetOldClassInfo() const override;
+        void ClassInit() override;
+        void CopyData(const Glacier::ZGEOM* pSource) override;
 
         // api
         void InitWeaponReferences();
         void ApplyDefaultUpgrades(EWeaponType weaponType, ZHM3ItemWeaponCustom* pCustomGun);
-        // PC 0x653AF0. Walks the weapon's upgrade REFTAB and applies every present upgrade geom.
+        ZHM3WeaponUpgrade* GetUpgrade(EWeaponType weaponType, EUpgradeType upgradeType);
+        // PC inlined into ZHM3ItemWeaponCustomTemplate::ApplyUpgrades at 0x653AF0.
+        // Walks the weapon's upgrade REFTAB and applies every present upgrade geom.
         void ApplyUpgrades(EWeaponType weaponType, ZHM3ItemWeaponCustom* pCustomGun, Glacier::REFTAB* pUpgrades, bool bApply);
         // PC 0x653A50. Appends every ZHM3WeaponUpgrade child of the upgrade weapon to pOut.
         void GetUpgradeList(EWeaponType weaponType, Glacier::REFTAB* pOut);
@@ -47,4 +63,5 @@ namespace Hitman {
         Glacier::ZGEOM* m_pCusomSmgUpgradeWeapon;
         Glacier::ZGEOM* m_pCustomRifleShotgunUpgradeWeapon;
     };
+    RE_VERIFY_SIZE(ZHM3WeaponUpgradeControl, 0x60);
 }

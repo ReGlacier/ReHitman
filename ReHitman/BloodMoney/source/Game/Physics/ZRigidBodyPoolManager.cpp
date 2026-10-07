@@ -1,5 +1,6 @@
 #include <BloodMoney/Game/Physics/ZRigidBodyPoolManager.h>
 #include <Glacier/ZUniMemory.h>
+#include <Glacier/Component/ZComponentProducer.h>
 #include <cstring>
 
 

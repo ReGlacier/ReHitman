@@ -11,7 +11,9 @@
 
 namespace Glacier
 {
-    STATIC_GLOBAL_VAR(ZEngineGeomControl*, g_pGeomControl, 0x007F5AA8, nullptr);
+    ZEngineGeomControl g_sGeomControl;
+
+    STATIC_GLOBAL_VAR(ZEngineGeomControl*, g_pGeomControl, 0x007F5AA8, &g_sGeomControl);
 
     ZEngineGeomControl::ZEngineGeomControl()
         : m_bChangeDetection{false}

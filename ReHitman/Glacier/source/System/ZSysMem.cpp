@@ -1,5 +1,6 @@
 #include <Glacier/System/ZSysMem.h>
 #include <Glacier/Debug/ZMemReadOut.h>
+#include <Glacier/Component/ZComponentProducer.h>
 #include <Glacier/ZUniAssert.h>
 
 #include <Windows.h>
@@ -22,9 +23,9 @@ namespace Glacier
         }
 
         // Process-wide lock guarding the allocator list and the debug handlers.
-        // Lazily initialized so it is valid even when no ZSysMem is constructed by
-        // us (the game build reuses the original game's instance, but still routes
-        // through these helper methods). Initialized exactly once, thread-safely.
+        // Lazily initialized (exactly once, thread-safely) on first use so it stays
+        // valid for any code that routes through these helper methods, even before a
+        // ZSysMem has finished constructing.
         CRITICAL_SECTION& SysMemCS()
         {
             static CRITICAL_SECTION cs;                 // zero-initialized storage
@@ -49,15 +50,22 @@ namespace Glacier
         constexpr uint32_t POOL_BLOCK_ALLOC = 0xCBCBCBCBu;   // pool block allocated poison
     }
 
-#ifdef REHITMAN_TESTS
-    // Test build owns its own singleton: tests construct a real ZSysMem (whose
-    // ZComponentSingleton base publishes m_pInstance) and verify allocator behavior.
+    // The singleton starts null in every build. The standalone game build owns its
+    // own ZSysMem and constructs it through the component framework (see the static
+    // ZComponentProducer<ZSysMem> below), exactly like PC sysmem.cpp: the producer is
+    // registered at static-init time and CreateComponents(group 1) creates the single
+    // instance, whose ZComponentSingleton base then publishes m_pInstance. Keeping this
+    // null until then makes ISysMem::Exists() honest, so ZUniMemory::Allocate falls back
+    // to malloc before startup and only routes through ZSysMem once it is truly up.
     template<>
     ISysMem* ZComponentSingleton<ISysMem, ZGlobalComponentBase>::m_pInstance = nullptr;
-#else
-    // Game build reuses the instance owned by the original game (GoG version).
-    template<>
-    ISysMem* ZComponentSingleton<ISysMem, ZGlobalComponentBase>::m_pInstance = reinterpret_cast<ISysMem*>(0x008208C8);
+
+#ifndef REHITMAN_TESTS
+    // PC sysmem.cpp registers ZSysMem as a group-1 global component (id "ZSysMem",
+    // empty creation parameters, allocated via ZGlobalComponentAllocator). Created in
+    // CreateComponents(1u) after the "ZGlobalComponentBase" manager component, before
+    // anything funnels through ZUniMemory.
+    GLACIER_SINGLETON_COMPONENT(ZSysMem, "")
 #endif
 
     // The singleton instance is always a concrete ZSysMem (single inheritance,
@@ -233,6 +241,7 @@ namespace Glacier
             m_pDebugHandlers[i]->PreAllocChange(iSize);
 
         ZAllocatorBase* pAlloc = m_pAllocatorList[eMemType].m_pAllocator;
+        ZASSERT(pAlloc);
 
         char* pRealStart = nullptr;
         char* pRealEnd = nullptr;
@@ -389,12 +398,24 @@ namespace Glacier
 
         if (addr < base || addr >= base + (static_cast<uintptr_t>(m_iNrAllocatedChunks) << 20))
         {
-            // Outside the reserved region -> large heap block.
+            // Outside the reserved region -> large heap block. A foreign pointer
+            // (allocated by CRT malloc/new or already dangling) would fault on
+            // the header read below, so validate the page first and report it.
+            MEMORY_BASIC_INFORMATION mbi {};
+            if (!VirtualQuery(pMem - 8, &mbi, sizeof(mbi)) || mbi.State != MEM_COMMIT)
+            {
+                printf("ZWin32Allocator::Free: pointer %p is not owned by this allocator (memory is not committed)\n", pMem);
+                ZASSERT(false);
+                return false;
+            }
+
             if (*reinterpret_cast<uint32_t*>(pMem - 8) == LARGE_BLOCK_MAGIC)
             {
                 HeapFree(static_cast<HANDLE>(m_pWin32Heap), 0, pMem - 8);
                 return true;
             }
+
+            printf("ZWin32Allocator::Free: foreign pointer %p leaked (no large-block magic, allocated elsewhere)\n", pMem);
             return false;
         }
 

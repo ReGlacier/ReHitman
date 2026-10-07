@@ -443,8 +443,10 @@ namespace Glacier
 
         ZRPropertyReader sName{};
         sRoot.GetNamedListElement('NAME', sName);
-        ZASSERT(sName.m_pProperty->lType == ZRPropertyReader::PROPERTY_TYPE::PT_CHAR);
-        const char* pszMaterialClassName = static_cast<const char*>(sName.m_pBuffer->GetData(sName.m_pProperty->lData));
+
+        // The factory is keyed by the class-type string referenced by lMaterialClassType;
+        // the NAME property only overrides the created class' m_pszName (PC stores it at +0x4).
+        const char* pszMaterialClassName = static_cast<const char*>(GetData(pProperties->lMaterialClassType));
 
         ZRenderMaterialClassD3D* pMaterialClass = ZRenderMaterialClassD3D::GetFactory().Create(pszMaterialClassName);
         ZASSERT(pMaterialClass);
@@ -453,20 +455,25 @@ namespace Glacier
             return nullptr;
         }
 
+        ZASSERT(sName.m_pProperty->lType == ZRPropertyReader::PROPERTY_TYPE::PT_CHAR);
+        pMaterialClass->m_pszName = static_cast<const char*>(sName.m_pBuffer->GetData(sName.m_pProperty->lData));
+
         pMaterialClass->Initialize();
 
-        ZRPropertyReader sSubClassList{};
-        if (sRoot.TryGetNamedListElement('SUBC', sSubClassList))
-        {
-            ZASSERT(sSubClassList.m_pProperty->lType == ZRPropertyReader::PROPERTY_TYPE::PT_LIST);
-            const auto* pSubClassElements = static_cast<const ZRPropertyReader::SProperty*>(
-                sSubClassList.m_pBuffer->GetData(sSubClassList.m_pProperty->lData));
+        // Each direct 'SUBC' child of the root property list is one sub-class template;
+        // AddMaterialSubClassTemplate receives a reader pointing at the 'SUBC' list itself.
+        ZASSERT(sRoot.m_pProperty->lType == ZRPropertyReader::PROPERTY_TYPE::PT_LIST);
+        const auto* pRootElements = static_cast<const ZRPropertyReader::SProperty*>(
+            sRoot.m_pBuffer->GetData(sRoot.m_pProperty->lData));
 
-            for (uint32_t i = 0; i < sSubClassList.m_pProperty->lSize; ++i)
+        for (uint32_t i = 0; i < sRoot.m_pProperty->lSize; ++i)
+        {
+            ZRPropertyReader sSubClass{};
+            sSubClass.m_pBuffer = sRoot.m_pBuffer;
+            sSubClass.m_pProperty = const_cast<ZRPropertyReader::SProperty*>(&pRootElements[i]);
+
+            if (sSubClass.m_pProperty->lName == 'SUBC')
             {
-                ZRPropertyReader sSubClass{};
-                sSubClass.m_pBuffer = sSubClassList.m_pBuffer;
-                sSubClass.m_pProperty = const_cast<ZRPropertyReader::SProperty*>(&pSubClassElements[i]);
                 pMaterialClass->AddMaterialSubClassTemplate(&sSubClass);
             }
         }

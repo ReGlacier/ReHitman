@@ -30,7 +30,11 @@ namespace Glacier
         const char* GetRenderName() override; // PC 0x00488410
         void ProgressBar(const float, const unsigned int, const unsigned int) override; // PC 0x0048ABB0
         void GetRenderCaps(_GLC_RENDERCAPS* pRenderCaps) override; // PC 0x004888E0
-        void SetRenderState(const _GLC_RENDERSTATE eRenderState, const unsigned int* pValue) override; // PC 0x004889C0
+        // PC 0x004889C0 — Wintel D3D keeps its OWN by-value SetRenderState overload:
+        // the D3D-owned states (1,2,3,5,7,8) consume lValue directly, and the
+        // default branch reinterprets it as the pointer the ZRenderX86 virtual
+        // expects. Callers pass 0 for states like GLC_RENDERSTATE_DXT.
+        virtual void SetRenderState(const _GLC_RENDERSTATE eRenderState, const unsigned int lValue); // PC 0x004889C0
         void SetGammaValue(const float fGamma) override; // PC 0x00489370
         unsigned int ShadowRenderLayerId() override; // PC 0x00489C30
         bool ShadowRenderStart(unsigned int) override; // PC 0x00489C50

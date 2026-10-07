@@ -9,16 +9,8 @@ namespace Glacier
     class ZSTDOBJ : public ZGEOM
     {
     public:
-        // constants
-        static constexpr uint32_t m_TypeId = 0x200002u;
-
-        // static
-#       pragma region " --- Static members --- "
-        STATIC_CLASS_VAR(ZSTDOBJ, const char*, FactoryName);
-        STATIC_CLASS_VAR(ZSTDOBJ, RTP::ZPropertyInfo, Info);
-        STATIC_CLASS_VAR(ZSTDOBJ, ZGEOMCLASSINFO*, m_OldClassInfo);
-        DECLARE_ID_AND_MASK(ZSTDOBJ);
-#       pragma endregion
+        // RTTI
+        DECLARE_GEOM_CLASS(ZSTDOBJ, 0x200002u);
 
         // vtbl
         ~ZSTDOBJ() override;

@@ -596,9 +596,11 @@ namespace Glacier
         m_pParent = pBaseGeom;
     }
 
+    // PC 0x4312C0 compares only the first two basis vectors (6 floats), but
+    // copies the complete 3x3 matrix when they differ.
     void ZBaseGeom::SetMat(const float* m0)
     {
-        if (std::memcmp(&m0[0], Mat(), sizeof(float) * 9))
+        if (std::memcmp(m0, Mat(), sizeof(float) * 6))
         {
             SetMatSimple(m0);
             ZEngineGeomControl::GetInstance().GeomMoved(this);

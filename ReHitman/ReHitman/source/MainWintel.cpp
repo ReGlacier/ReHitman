@@ -15,11 +15,24 @@ namespace
             BuildInfo::g_psCompiler
         );
     }
+
+#   ifndef NDEBUG
+    void CreateDebugConsole()
+    {
+        AllocConsole();
+        freopen_s((FILE**)stdout, "CONOUT$", "w", stdout);
+        freopen_s((FILE**)stderr, "CONOUT$", "w", stderr);
+    }
+#   endif
 }
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nShowCmd)
 {
-    PrintBuilInfo(); // Not hbm code
+#   ifndef NDEBUG
+    CreateDebugConsole(); // Not hbm code
+#   endif
+
+    PrintBuilInfo();      // Not hbm code
     using namespace Glacier;
 
     if (!IsDebuggerPresent())

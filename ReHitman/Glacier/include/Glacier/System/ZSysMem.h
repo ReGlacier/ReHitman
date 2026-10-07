@@ -101,11 +101,11 @@ namespace Glacier
 
     public:
         // data
-        SAllocatorInfo m_pAllocatorList[EAllocType::END_OF_ALLOCATOR_TYPES];
-        ZSysmemDebugHandler* m_pDebugHandlers[MAX_NR_DEBUG_HANDLERS];
-        unsigned int m_iNrDebugHandlers;
-        const char* m_File;
-        int m_Line;
+        SAllocatorInfo m_pAllocatorList[EAllocType::END_OF_ALLOCATOR_TYPES]{};
+        ZSysmemDebugHandler* m_pDebugHandlers[MAX_NR_DEBUG_HANDLERS]{ nullptr };
+        unsigned int m_iNrDebugHandlers = 0;
+        const char* m_File = nullptr;
+        int m_Line = 0;
     }; // Verified size 0x54
     RE_VERIFY_SIZE(ZSysMem, 0x54);
 

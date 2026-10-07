@@ -83,6 +83,9 @@ namespace Glacier
 			if (!pBaseGeom)
 			{
 				pBaseGeom = AllocBaseGeomDirect(lRef);
+				// PC 0x463080: constructor runs right after the pooled allocation.
+				if (pBaseGeom)
+					znew_placement<ZBaseGeom>(pBaseGeom);
 			}
 
 			AllocGeom(szName, lGeomType, pBaseGeom);
@@ -224,6 +227,10 @@ namespace Glacier
 		if (!pBaseGeom)
 		{
 			pBaseGeom = AllocBaseGeom();
+			// PC 0x462FC0: pooled memory is raw - run the constructor on it
+			// (BaseGeom::SetName reads m_Name during geom construction).
+			if (pBaseGeom)
+				znew_placement<ZBaseGeom>(pBaseGeom);
 		}
 
 		g_pGeomName = szName;

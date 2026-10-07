@@ -22,12 +22,12 @@ namespace Glacier
 
     MYSTR::MYSTR(const char* InStr)
     {
-        SetString(InStr);
+        InitString(InStr);
     }
 
     MYSTR::MYSTR(const MYSTR& InStr)
     {
-        SetString(SafeStr(InStr.String));
+        InitString(SafeStr(InStr.String));
     }
 
     MYSTR::~MYSTR()
@@ -38,16 +38,15 @@ namespace Glacier
         }
     }
 
-    void MYSTR::SetString(const char* InStr)
+    // PC ZString::createFromRawString: initializes storage without freeing any
+    // previous state — the only entry point safe for fresh (uninitialized)
+    // objects. The constructors must NOT go through SetString, whose free guard
+    // would release the uninitialized String pointer.
+    void MYSTR::InitString(const char* InStr)
     {
         InStr = SafeStr(InStr);
 
-        auto iLength = std::strlen(InStr);
-
-        if (String && String != &m_Buffer[0])
-        {
-            ZUniMemory::Free((void*)String);
-        }
+        const auto iLength = std::strlen(InStr);
 
         if (iLength < 124)
         {
@@ -55,10 +54,22 @@ namespace Glacier
         }
         else
         {
-            String = (char*)ZUniMemory::Allocate(iLength+1);
+            String = (char*)ZUniMemory::Allocate(iLength + 1);
         }
 
         std::memcpy(String, InStr, iLength + 1);
+    }
+
+    void MYSTR::SetString(const char* InStr)
+    {
+        InStr = SafeStr(InStr);
+
+        if (String && String != &m_Buffer[0])
+        {
+            ZUniMemory::Free((void*)String);
+        }
+
+        InitString(InStr);
     }
 
     int MYSTR::Length() const
@@ -85,14 +96,14 @@ namespace Glacier
     {
         if (this != &InStr)
         {
-            if (String != m_Buffer)
-            {
-                ZUniMemory::Free((void*)String);
-                String = m_Buffer;
-            }
-
             SetString(SafeStr(InStr.String));
         }
+        return *this;
+    }
+
+    MYSTR& MYSTR::operator=(const char* pszIn)
+    {
+        SetString(pszIn);
         return *this;
     }
 
@@ -155,22 +166,25 @@ namespace Glacier
 
     MYSTR& MYSTR::operator+=(const MYSTR& InStr)
     {
+        if (this == &InStr || !InStr.String)
+        {
+            return *this;
+        }
+
         const char* lhsStr = SafeStr(String);
-        const char* rhsStr = SafeStr(InStr.String);
+        const char* rhsStr = InStr.String;
 
-        size_t lhsLen = std::strlen(lhsStr);
-        size_t rhsLen = std::strlen(rhsStr);
-        size_t totalLen = lhsLen + rhsLen;
+        const size_t lhsLen = std::strlen(lhsStr);
+        const size_t rhsLen = std::strlen(rhsStr);
 
-        if (totalLen < 124)
+        if (String == m_Buffer && lhsLen + rhsLen + 1 < 124)
         {
             std::memcpy(m_Buffer + lhsLen, rhsStr, rhsLen + 1);
-            String = m_Buffer;
         }
         else
         {
-            char* newStr = static_cast<char*>(ZUniMemory::Allocate(totalLen + 1));
-            
+            char* newStr = static_cast<char*>(ZUniMemory::Allocate(lhsLen + rhsLen + 1));
+
             std::memcpy(newStr, lhsStr, lhsLen);
             std::memcpy(newStr + lhsLen, rhsStr, rhsLen + 1);
 

@@ -25,7 +25,33 @@ namespace Glacier
     // Globals
     using CCOMTypeTable_t = CCOMTypeCast[18];
     STATIC_GLOBAL_CLASS_INSTANCE(CCOMTypeTable_t, CCOMTypeTable);
-    STATIC_GLOBAL_CLASS_INSTANCE_IMPL(CCOMTypeTable_t, CCOMTypeTable, 0x007F2770, {});
+
+    // PC .data 0x007F2770: the type cast table is statically initialized in the
+    // original binary (no runtime writer). Entries 0-5 are the by-type casts
+    // (their prefix letter is decorative), 6-17 are the name-prefix casts
+    // ("v3", "fv3", "m33", "fm33", "str", "blk", "file", "data", "gref",
+    // "grft", "zmsg", "sref").
+    CCOMTypeTable_t CCOMTypeTable = {
+        /*                                          lTypeLen  eComType                    eLen  eCComFormat       */
+        { ('b' << 24) | (' ' << 16) | (' ' << 8) | ' ', 1, CCOM_TYPE_BOOL,             4, CCOM_FORMAT_BOOL },
+        { ('c' << 24) | (' ' << 16) | (' ' << 8) | ' ', 1, CCOM_TYPE_CHAR,             4, CCOM_FORMAT_CHAR },
+        { ('l' << 24) | (' ' << 16) | (' ' << 8) | ' ', 1, CCOM_TYPE_INT32,            4, CCOM_FORMAT_int32 },
+        { ('f' << 24) | (' ' << 16) | (' ' << 8) | ' ', 1, CCOM_TYPE_FLOAT,            4, CCOM_FORMAT_FLOAT },
+        { ('r' << 24) | (' ' << 16) | (' ' << 8) | ' ', 1, CCOM_TYPE_REF,              4, CCOM_FORMAT_int32 },
+        { ('p' << 24) | (' ' << 16) | (' ' << 8) | ' ', 1, CCOM_TYPE_PTR,              4, CCOM_FORMAT_CHAR | CCOM_FORMAT_int32 | CCOM_FORMAT_FLOAT | CCOM_FORMAT_CLASS },
+        { ('v' << 24) | ('3' << 16) | (' ' << 8) | ' ', 2, CCOM_TYPE_V3,              12, CCOM_FORMAT_FLOAT },
+        { ('f' << 24) | ('v' << 16) | ('3' << 8) | ' ', 3, CCOM_TYPE_FV3,             12, CCOM_FORMAT_FLOAT },
+        { ('m' << 24) | ('3' << 16) | ('3' << 8) | ' ', 3, CCOM_TYPE_M33,             36, CCOM_FORMAT_FLOAT },
+        { ('f' << 24) | ('m' << 16) | ('3' << 8) | '3', 4, CCOM_TYPE_FM33,            36, CCOM_FORMAT_FLOAT },
+        { ('s' << 24) | ('t' << 16) | ('r' << 8) | ' ', 3, CCOM_TYPE_STRING,           0, CCOM_FORMAT_CHAR },
+        { ('b' << 24) | ('l' << 16) | ('k' << 8) | ' ', 3, CCOM_TYPE_BLOCK,            0, CCOM_FORMAT_CHAR },
+        { ('f' << 24) | ('i' << 16) | ('l' << 8) | 'e', 4, CCOM_TYPE_FILE,             0, CCOM_FORMAT_CHAR },
+        { ('d' << 24) | ('a' << 16) | ('t' << 8) | 'a', 4, CCOM_TYPE_DATA,             0, CCOM_FORMAT_int32 },
+        { ('g' << 24) | ('r' << 16) | ('e' << 8) | 'f', 4, CCOM_TYPE_GEOMREF,          4, CCOM_FORMAT_int32 },
+        { ('g' << 24) | ('r' << 16) | ('f' << 8) | 't', 4, CCOM_TYPE_GEOMREFTAB,       0, CCOM_FORMAT_int32 },
+        { ('z' << 24) | ('m' << 16) | ('s' << 8) | 'g', 4, CCOM_TYPE_ZMSG,             2, CCOM_FORMAT_int32 },
+        { ('s' << 24) | ('r' << 16) | ('e' << 8) | 'f', 4, CCOM_TYPE_AUDIOREF,         4, CCOM_FORMAT_int32 },
+    };
 
     CSharedCom::~CSharedCom() = default;
 
@@ -198,22 +224,59 @@ namespace Glacier
     
     int32_t CSharedCom::GetVal(const char* pValName, bool** ppOutVal)
     {
-        return GetVal(reinterpret_cast<char*>(ppOutVal), pValName, CCOM_FORMAT_BOOL);
+        // PC vtable slot: format-checked copy of the stored bytes into the
+        // caller's buffer (e.g. 0x426B00 checks CCOM_FORMAT_BOOL).
+        ComValueInfo* pInfo = GetpVal(pValName, 0);
+        if (!pInfo)
+        {
+            return 0;
+        }
+
+        ZASSERT((pInfo->lType->eCComFormat & CCOM_FORMAT_BOOL) != 0);
+        std::memcpy(*ppOutVal, reinterpret_cast<const char*>(pInfo + 1) + pInfo->lNameLen, pInfo->lDataLen);
+        return pInfo->lDataLen;
     }
 
     int32_t CSharedCom::GetVal(const char* pValName, char** ppOutVal)
     {
-        return GetVal(reinterpret_cast<char*>(ppOutVal), pValName, CCOM_FORMAT_CHAR);
+        // PC sub_426B50: CCOM_FORMAT_CHAR check + copy into the caller's buffer.
+        ComValueInfo* pInfo = GetpVal(pValName, 0);
+        if (!pInfo)
+        {
+            return 0;
+        }
+
+        ZASSERT((pInfo->lType->eCComFormat & CCOM_FORMAT_CHAR) != 0);
+        std::memcpy(*ppOutVal, reinterpret_cast<const char*>(pInfo + 1) + pInfo->lNameLen, pInfo->lDataLen);
+        return pInfo->lDataLen;
     }
 
     int32_t CSharedCom::GetVal(const char* pValName, int** ppOutVal)
     {
-        return GetVal(reinterpret_cast<char*>(ppOutVal), pValName, CCOM_FORMAT_int32);
+        // PC sub_426BA0: CCOM_FORMAT_int32 check + copy into the caller's buffer.
+        ComValueInfo* pInfo = GetpVal(pValName, 0);
+        if (!pInfo)
+        {
+            return 0;
+        }
+
+        ZASSERT((pInfo->lType->eCComFormat & CCOM_FORMAT_int32) != 0);
+        std::memcpy(*ppOutVal, reinterpret_cast<const char*>(pInfo + 1) + pInfo->lNameLen, pInfo->lDataLen);
+        return pInfo->lDataLen;
     }
 
     int32_t CSharedCom::GetVal(const char* pValName, float** ppOutVal)
     {
-        return GetVal(reinterpret_cast<char*>(ppOutVal), pValName, CCOM_FORMAT_FLOAT);
+        // PC 0x426AB0 family: CCOM_FORMAT_FLOAT check + copy into the caller's buffer.
+        ComValueInfo* pInfo = GetpVal(pValName, 0);
+        if (!pInfo)
+        {
+            return 0;
+        }
+
+        ZASSERT((pInfo->lType->eCComFormat & CCOM_FORMAT_FLOAT) != 0);
+        std::memcpy(*ppOutVal, reinterpret_cast<const char*>(pInfo + 1) + pInfo->lNameLen, pInfo->lDataLen);
+        return pInfo->lDataLen;
     }
     
     const char* CSharedCom::GetVal(const char* pValName)

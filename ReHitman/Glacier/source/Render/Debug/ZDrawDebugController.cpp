@@ -1,6 +1,7 @@
 #include <Glacier/Render/Debug/ZDrawDebugController.h>
 #include <Glacier/Render/Debug/ZDrawDebugObject.h>
 #include <Glacier/Render/Debug/ZDrawDebugRender.h>
+#include <Glacier/Component/ZComponentProducer.h>
 
 
 namespace Glacier
@@ -57,4 +58,12 @@ namespace Glacier
 
     template <>
     ZDrawDebugController* ZComponentSingleton<ZDrawDebugController, ZRuntimeComponentBase>::m_pInstance = nullptr;
+
+#ifndef REHITMAN_TESTS
+    // PS2 (debug system, absent from the PC retail binary):
+    // ZComponentProducer<ZDrawDebugController>("ZDrawDebugController", ""), group 0.
+    // The ZDrawDebugObjectComponent<T> producers "depend ZDrawDebugController", so the
+    // controller must be created before any debug draw object component.
+    GLACIER_SINGLETON_COMPONENT(ZDrawDebugController, "")
+#endif
 }

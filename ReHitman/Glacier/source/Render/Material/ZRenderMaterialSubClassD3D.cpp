@@ -15,7 +15,7 @@
 namespace Glacier
 {
     ZRenderMaterialSubClassD3D::ZRenderMaterialSubClassD3D(const char* pszName, ZRenderMaterialClass* pMaterialClass, uint16_t lObjectType, uint16_t lObjectSubType, uint32_t lMaterialFlags)
-        : ZRenderMaterialSubClass(pszName, pMaterialClass, lObjectSubType, lObjectSubType, lMaterialFlags)
+        : ZRenderMaterialSubClass(pszName, pMaterialClass, lObjectType, lObjectSubType, lMaterialFlags)
         , m_lNumBinderValidators(0u)
     {
     }

@@ -7,6 +7,7 @@
 #include <Glacier/ZUniAssert.h>
 #include <cstring>
 
+#include <Windows.h>
 #include <zlib.h>
 
 
@@ -227,7 +228,9 @@ namespace Glacier
                 stream.avail_in = bytesRead;
                 if (bytesRead)
                 {
-                    result = inflate(&stream, bytesRead >= remaining ? Z_FINISH : Z_NO_FLUSH);
+                    // PC 0x42B800: Z_PARTIAL_FLUSH while input remains, Z_FINISH
+                    // for the final chunk.
+                    result = inflate(&stream, bytesRead < remaining ? Z_PARTIAL_FLUSH : Z_FINISH);
                     remaining -= bytesRead;
                 }
 
@@ -241,7 +244,10 @@ namespace Glacier
         inflateEnd(&stream);
         ZUniMemory::Free(inbuf);
 
-        return result == Z_STREAM_END || result == Z_OK ? output : nullptr;
+        // PC 0x42B800: Z_STREAM_END finishes the stream; Z_BUF_ERROR is the
+        // expected result of a zero-size extraction (avail_out == 0) and is
+        // accepted as success. Everything else is a failure.
+        return result == Z_STREAM_END || (result == Z_BUF_ERROR && outsize == 0) ? output : nullptr;
     }
 
     uint32_t FsZip_t::findEOCDOffset()
@@ -653,22 +659,40 @@ namespace Glacier
 
     bool FsZip_t::GetFileTime(const char* filename, _FILETIME* pFiletime)
     {
-        ZASSERT(false); // Unsupported by IOI
-        return false;
+        // PC 0x42C300. Reads the DOS modification date/time of the central
+        // directory entry and converts it to a Win32 FILETIME. (KL1 ships a
+        // stub here that prints "INT3 in engine\\zstdlib\\iozip.cpp at line 1228"
+        // and returns false - PC is the reference.)
+        IOZip_LocalFileHeader_t header {};
+        if (!findFile(filename, header, nullptr))
+        {
+            return false;
+        }
+
+        DosDateTimeToFileTime(header.zipBody.lastModFileDate, header.zipBody.lastModFileTime, reinterpret_cast<::LPFILETIME>(pFiletime));
+        return true;
     }
 
     int FsZip_t::Load(const char* filename, void* ptr, int size, int offset)
     {
-        IOZip_LocalFileHeader_t fileHeader{};
+        IOZip_LocalFileHeader_t fileHeader {};
         if (!findFile(filename, fileHeader, nullptr))
-            return -1;
-            
-        if (!fileHeader.zipBody.uncompressedSize)
         {
-            if (extractData(fileHeader, ptr, 0, size))
-            {
-                return size;
-            }
+            return -1;
+        }
+
+        // PC 0x42C470: a zero size means "extract the whole entry"; otherwise the
+        // caller-provided size is extracted. The entry offset is always 0 (PC
+        // passes a literal 0 to extractData as well).
+        int bytesToRead = size;
+        if (!bytesToRead)
+        {
+            bytesToRead = fileHeader.zipBody.uncompressedSize;
+        }
+
+        if (extractData(fileHeader, ptr, 0, bytesToRead))
+        {
+            return bytesToRead;
         }
 
         return -1;

@@ -2,6 +2,7 @@
 
 #include <BloodMoney/Game/Items/ZHM3ItemWeaponCustom.h>
 #include <BloodMoney/Game/Items/ZHM3ItemWeaponCustomTemplate.h>
+#include <BloodMoney/Game/ZHM3GameData.h>
 #include <BloodMoney/Game/ZHM3WeaponUpgrade.h>
 #include <BloodMoney/Game/ZHM3WeaponUpgradeWeapon.h>
 #include <Glacier/Geom/ZGEOM.h>
@@ -13,30 +14,6 @@ namespace Hitman
 {
     namespace
     {
-        // PC 0x653350. Walks the upgrade pool weapon's child geoms and returns the
-        // ZHM3WeaponUpgrade whose m_eType matches lUpgradeType.
-        ZHM3WeaponUpgrade* ResolveUpgrade(Glacier::ZGEOM* pUpgradeWeapon, uint32_t lUpgradeType)
-        {
-            // The pool object found by FindGeom("CustomRifle...") is a ZGROUP; the PC reads its
-            // child list directly (ZGROUP::m_pGroupFirst).
-            Glacier::ZGROUP* pGroup = static_cast<Glacier::ZGROUP*>(pUpgradeWeapon);
-
-            for (Glacier::ZBaseGeom* pBaseGeom = pGroup->m_pGroupFirst; pBaseGeom != nullptr; pBaseGeom = pBaseGeom->Next())
-            {
-                Glacier::ZGEOM* pGeom = pBaseGeom->GetGeom();
-                if (pGeom == nullptr)
-                    continue;
-
-                if ((pGeom->GetObjectId() & ZHM3WeaponUpgrade::m_Mask) != ZHM3WeaponUpgrade::m_Id)
-                    continue;
-
-                ZHM3WeaponUpgrade* pUpgrade = static_cast<ZHM3WeaponUpgrade*>(pGeom);
-                if (static_cast<uint32_t>(pUpgrade->m_eType) == lUpgradeType)
-                    return pUpgrade;
-            }
-
-            return nullptr;
-        }
 
         // PC 0x64CAC0 -> 0x64A5D0. True when the weapon's custom template lists eUpgradeType.
         bool HasUpgrade(ZHM3ItemWeaponCustom* pWeapon, EUpgradeType eUpgradeType)
@@ -53,6 +30,50 @@ namespace Hitman
 
             return false;
         }
+    }
+
+    // PC 0x653770.
+    ZHM3WeaponUpgradeControl::ZHM3WeaponUpgradeControl(const char* psName, Glacier::ZBaseGeom* pBaseGeom)
+        : Glacier::ZGROUP(psName, pBaseGeom)
+    {
+        if (Glacier::g_pGameData != nullptr)
+            static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_pWeaponUgradeControl = this;
+    }
+
+    ZHM3WeaponUpgradeControl::~ZHM3WeaponUpgradeControl() = default;
+
+    // PC 0x6535C0.
+    const Glacier::RTP::ZPropertyInfo& ZHM3WeaponUpgradeControl::GetProperties() const
+    {
+        return ZHM3WeaponUpgradeControl::Info;
+    }
+
+    uint32_t ZHM3WeaponUpgradeControl::GetObjectId() const
+    {
+        return ZHM3WeaponUpgradeControl::m_Id;
+    }
+
+    void ZHM3WeaponUpgradeControl::GetObjectIdAndMask(uint32_t& id, uint32_t& mask) const
+    {
+        id = ZHM3WeaponUpgradeControl::m_Id;
+        mask = ZHM3WeaponUpgradeControl::m_Mask;
+    }
+
+    Glacier::ZGEOMCLASSINFO* ZHM3WeaponUpgradeControl::GetOldClassInfo() const
+    {
+        return ZHM3WeaponUpgradeControl::m_OldClassInfo;
+    }
+
+    // PC 0x653A40.
+    void ZHM3WeaponUpgradeControl::ClassInit()
+    {
+        InitWeaponReferences();
+    }
+
+    // PC vtable slot 104 targets the same base-call thunk as ZWINGROUP::CopyData.
+    void ZHM3WeaponUpgradeControl::CopyData(const Glacier::ZGEOM* pSource)
+    {
+        Glacier::ZGROUP::CopyData(pSource);
     }
 
     // PC 0x653820. The five upgrade weapons live contiguously and are indexed by EWeaponType.
@@ -73,6 +94,30 @@ namespace Hitman
         }
     }
 
+    // PC 0x653350.
+    ZHM3WeaponUpgrade* ZHM3WeaponUpgradeControl::GetUpgrade(EWeaponType weaponType, EUpgradeType upgradeType)
+    {
+        auto* pGroup = static_cast<Glacier::ZGROUP*>(
+            (&m_pCustomRifleSniperUpgradeWeapon)[static_cast<int>(weaponType)]);
+
+        for (Glacier::ZBaseGeom* pBaseGeom = pGroup->m_pGroupFirst; pBaseGeom != nullptr;
+             pBaseGeom = pBaseGeom->Next())
+        {
+            Glacier::ZGEOM* pGeom = pBaseGeom->GetGeom();
+            if (pGeom == nullptr ||
+                (pGeom->GetObjectId() & ZHM3WeaponUpgrade::m_Mask) != ZHM3WeaponUpgrade::m_Id)
+            {
+                continue;
+            }
+
+            auto* pUpgrade = static_cast<ZHM3WeaponUpgrade*>(pGeom);
+            if (pUpgrade->m_eType == upgradeType)
+                return pUpgrade;
+        }
+
+        return nullptr;
+    }
+
     // PC 0x653A00.
     void ZHM3WeaponUpgradeControl::ApplyDefaultUpgrades(EWeaponType weaponType, ZHM3ItemWeaponCustom *pCustomGun)
     {
@@ -84,20 +129,17 @@ namespace Hitman
         static_cast<ZHM3WeaponUpgradeWeapon*>(pWeapon)->ApplyDefaultBones(pCustomGun);
     }
 
-    // PC 0x653AF0. Walks the weapon's upgrade REFTAB (EUpgradeType entries): every entry that
-    // resolves to a ZHM3WeaponUpgrade in the weapon's upgrade pool is applied (including the
-    // visible-bone fix-ups); entries that never resolve are erased from the list.
+    // Inlined by PC ZHM3ItemWeaponCustomTemplate::ApplyUpgrades at 0x653AF0. Every entry that
+    // resolves to a ZHM3WeaponUpgrade is applied; unresolved entries are erased.
     void ZHM3WeaponUpgradeControl::ApplyUpgrades(EWeaponType weaponType, ZHM3ItemWeaponCustom *pCustomGun, Glacier::REFTAB *pUpgrades, bool bApply)
     {
         if (pUpgrades == nullptr)
             return;
 
-        Glacier::ZGEOM* pUpgradeWeapon = (&m_pCustomRifleSniperUpgradeWeapon)[static_cast<int>(weaponType)];
-
         for (auto it = pUpgrades->begin(); it != pUpgrades->end(); )
         {
             const uint32_t lUpgradeType = *it;
-            ZHM3WeaponUpgrade* pUpgrade = ResolveUpgrade(pUpgradeWeapon, lUpgradeType);
+            ZHM3WeaponUpgrade* pUpgrade = GetUpgrade(weaponType, static_cast<EUpgradeType>(lUpgradeType));
 
             if (pUpgrade != nullptr)
             {
@@ -235,4 +277,18 @@ namespace Hitman
             return EWeaponType::EW_SHOTGUN;
         return Glacier::strcasecmp("Custom_SubMachineGun", psWeaponName) != 0 ? EWeaponType::EW_UNKNOWN : EWeaponType::EW_SUB_MACHINE_GUN;
     }
+
+#   pragma region " --- RTTI --- "
+    DECLARE_GEOM_CLASS_IMPL(
+        ZHM3WeaponUpgradeControl,   // ClassName
+        Glacier::ZGROUP,            // BaseClass
+        0x009B1E38,                 // OldClassInfoAddr
+        "ZHM3WeaponUpgradeControl", // FactoryName
+        0x0,                        // FactoryNameAddr
+        nullptr,                    // FirstProperty (PC Info.First == nullptr)
+        0x0080FF1C,                 // PropertiesAddr
+        0x009B1E30,                 // IdAddr
+        0x009B1E34                  // MaskAddr
+    );
+#   pragma endregion
 }

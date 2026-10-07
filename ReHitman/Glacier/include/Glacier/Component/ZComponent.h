@@ -12,6 +12,7 @@ namespace Glacier
     {
         // types
         using Description_t = TDescription;
+        using Family_t = T;
         
         // vtbl
         void InitializeComponent() override

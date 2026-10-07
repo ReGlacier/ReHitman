@@ -760,7 +760,9 @@ namespace Glacier
             }
         }
 
-        return m_pBigFiles->AddEnd(reinterpret_cast<uint32_t>(zipfs));
+        // PC 0x441920 registers the newest zip at the FRONT of the lookup list
+        // (AddStart), so later scenes shadow earlier ones.
+        return m_pBigFiles->AddStart(reinterpret_cast<uint32_t>(zipfs));
     }
 
     const char* ZSysFile::RemoveSysPath(const char* pFileName)

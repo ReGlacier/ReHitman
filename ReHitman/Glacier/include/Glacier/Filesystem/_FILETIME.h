@@ -26,7 +26,11 @@ namespace Glacier
         }
 
         // members
-        uint32_t dwHighDateTime{0u};
+        // Field order must match Win32 FILETIME (low first): the original passes
+        // Glacier::_FILETIME* directly as LPFILETIME to ::GetFileTime and
+        // DosDateTimeToFileTime (PC ZSysFileWintel::GetFileTime 0x44DA00,
+        // FsZip_t::GetFileTime 0x42C300).
         uint32_t dwLowDateTime{0u};
+        uint32_t dwHighDateTime{0u};
     };
 }

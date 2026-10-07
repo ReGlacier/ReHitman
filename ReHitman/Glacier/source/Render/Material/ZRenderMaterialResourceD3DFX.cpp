@@ -10,6 +10,7 @@
 #include <Glacier/Filesystem/ZSysFile.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/ZSTL/MYSTR.h>
+#include <cstdio>
 #include <cstring>
 
 
@@ -42,6 +43,22 @@ namespace Glacier
                 }
             }
             return pszString;
+        }
+
+        // D3DX error/warning buffers are not guaranteed to be zero-terminated.
+        void PrintFXCompilerOutput(const char* pszFileName, const char* pszStage, ID3DXBuffer* pBuffer)
+        {
+            if (!pBuffer || pBuffer->GetBufferSize() == 0)
+            {
+                printf("FX --> %s: '%s' (no compiler output)\n", pszStage, pszFileName);
+                return;
+            }
+
+            printf("FX --> %s: '%s':\n%.*s\n",
+                   pszStage,
+                   pszFileName,
+                   static_cast<int>(pBuffer->GetBufferSize()),
+                   static_cast<const char*>(pBuffer->GetBufferPointer()));
         }
     }
 
@@ -158,19 +175,38 @@ namespace Glacier
             ID3DXEffectCompiler* pCompiler = nullptr;
             if (D3DXCreateEffectCompiler(static_cast<LPCSTR>(pSrcData), lSrcLen, pDefined, &m_EffectCache, lShaderFlags, &pCompiler, &pErrors) < 0)
             {
+                PrintFXCompilerOutput(pszFileName, "D3DXCreateEffectCompiler failed", pErrors);
                 if (pErrors)
                 {
                     pErrors->Release();
                 }
                 return nullptr;
             }
+            if (pErrors)
+            {
+                PrintFXCompilerOutput(pszFileName, "D3DXCreateEffectCompiler warnings", pErrors);
+                pErrors->Release();
+                pErrors = nullptr;
+            }
 
             ID3DXBuffer* pCompiledBuffer = nullptr;
-            if (pCompiler->CompileEffect(lShaderFlags, &pCompiledBuffer, &pErrors) < 0 && pErrors)
+            const HRESULT hCompile = pCompiler->CompileEffect(lShaderFlags, &pCompiledBuffer, &pErrors);
+            if (hCompile < 0 || !pCompiledBuffer)
             {
-                pErrors->Release();
+                printf("FX --> CompileEffect failed for '%s' (hresult 0x%08X)\n", pszFileName, static_cast<uint32_t>(hCompile));
+                PrintFXCompilerOutput(pszFileName, "CompileEffect errors", pErrors);
+                if (pErrors)
+                {
+                    pErrors->Release();
+                }
                 pCompiler->Release();
                 return nullptr;
+            }
+            if (pErrors)
+            {
+                PrintFXCompilerOutput(pszFileName, "CompileEffect warnings", pErrors);
+                pErrors->Release();
+                pErrors = nullptr;
             }
 
             lCompiledSize = static_cast<int>(pCompiledBuffer->GetBufferSize());
@@ -190,7 +226,19 @@ namespace Glacier
         ZUniMemory::Free(pCompiledData);
         if (hResult < 0)
         {
+            printf("FX --> D3DXCreateEffect failed for '%s' (hresult 0x%08X)\n", pszFileName, static_cast<uint32_t>(hResult));
+            PrintFXCompilerOutput(pszFileName, "D3DXCreateEffect errors", pErrors);
+            if (pErrors)
+            {
+                pErrors->Release();
+            }
             return nullptr;
+        }
+        if (pErrors)
+        {
+            PrintFXCompilerOutput(pszFileName, "D3DXCreateEffect warnings", pErrors);
+            pErrors->Release();
+            pErrors = nullptr;
         }
 
         pD3DXEffect->SetStateManager(g_pd3dDevice);

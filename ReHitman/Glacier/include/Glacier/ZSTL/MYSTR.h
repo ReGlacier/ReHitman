@@ -22,6 +22,7 @@ namespace Glacier
         void ToLower();
 
         MYSTR& operator=(const MYSTR&);
+        MYSTR& operator=(const char*);
         MYSTR& operator=(int);
         MYSTR& operator=(bool);
         MYSTR& operator=(float);
@@ -49,6 +50,7 @@ namespace Glacier
         MYSTR& AssignSignedInteger(long long value);
         MYSTR& AssignUnsignedInteger(unsigned long long value);
         MYSTR& AssignFloatingPoint(double value);
+        void InitString(const char* pszIn);
     };
     RE_VERIFY_SIZE(MYSTR, 0x80);
 }

@@ -106,10 +106,7 @@ namespace Glacier
 
         // methods
         ~ZFactory() = default;
-        ZFactory()
-            : m_DataMap{}
-        {
-        }
+        constexpr ZFactory() = default;
 
         bool Add(ZFactory<T>::ProducerData* pData)
         {
@@ -242,7 +239,7 @@ namespace Glacier
         }
 
         // members
-        ProducerData* m_DataMap[MAX_ENTRIES_IN_BUCKET];
+        ProducerData* m_DataMap[MAX_ENTRIES_IN_BUCKET] {};
     };
 
     //RE_VERIFY_SIZE(ZFactory<ZGEOM>, 0x40);

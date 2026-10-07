@@ -1,4 +1,5 @@
 #include <Glacier/Debug/ZMemReadOut.h>
+#include <Glacier/Component/ZComponentProducer.h>
 #include <Glacier/System/ZSysMem.h>
 
 
@@ -253,4 +254,12 @@ namespace Glacier
 
     template <>
     ZMemReadOut* ZComponentSingleton<ZMemReadOut, ZSysmemDebugHandler>::m_pInstance = nullptr;
+
+#ifndef REHITMAN_TESTS
+    // PS2: ZComponentProducer<ZMemReadOut>("ZMemReadOut", "parent ZSysMem"), group 1
+    // (via ZSysmemDebugHandler -> ZGlobalComponentBase). "parent" places it right after
+    // ZSysMem so the singleton pointer is published from the just-created ZSysMem
+    // instance. Its ctor calls ZSysMem::Instance().AddDebugHandler(this).
+    GLACIER_SINGLETON_COMPONENT(ZMemReadOut, "parent ZSysMem")
+#endif
 }

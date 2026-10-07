@@ -1,5 +1,6 @@
 #include <Glacier/Physics/ZBoneExtendPool.h>
 #include <Glacier/Physics/ZBoneExtend.h>
+#include <Glacier/Component/ZComponentProducer.h>
 
 
 namespace Glacier
@@ -59,4 +60,9 @@ namespace Glacier
 
     template<>
     ZBoneExtendPool* ZComponentSingleton<ZBoneExtendPool, ZRuntimeComponentBase>::m_pInstance = nullptr;
+
+#ifndef REHITMAN_TESTS
+    // PS2: ZComponentProducer<ZBoneExtendPool>("ZBoneExtendPool", ""), group 0.
+    GLACIER_SINGLETON_COMPONENT(ZBoneExtendPool, "")
+#endif
 }

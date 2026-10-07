@@ -6,12 +6,14 @@
 #include <Glacier/Data/ZGameData.h>
 #include <Glacier/ResourceCollection.h>
 #include <Glacier/Geom/ZEngineGeomControl.h>
+#include <Glacier/Geom/ZSNDOBJ.h>
+#include <Glacier/GUI/ZLINEOBJ.h>
 #include <Glacier/ZMessageResolver.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/System/CConfiguration.h>
 #include <Glacier/System/ZSysMem.h>
 #include <Glacier/System/ZDllBase.h>
-#include <Glacier/Com/Globals.h>
+#include <Glacier/Com/CGlobalCom.h>
 #include <Glacier/Com/CCom.h>
 #include <Glacier/Com/CGlobalCom.h>
 #include <Glacier/Render/ZRender.h>
@@ -1778,17 +1780,42 @@ namespace Glacier
             sSceneName += MYSTR(stricmpend(g_pSysInterface->m_sDefaultScene, ".zip") ? ".gms" : ".zip");
         }
 
+        // PC 0x45CF80: the ".gms" branch runs when the name does NOT already end
+        // with ".gms" (stricmpend returns 0 on match) — it prefixes the scenes
+        // path, re-appends ".gms" when the result still has no dot, and leaves
+        // m_FileName untouched for an empty name.
         if (stricmpend(sSceneName, ".gms"))
         {
-            if (sSceneName.Length() > 0 && !std::strchr(sSceneName.String, ':'))
-                m_FileName = sScenesPath + MYSTR("\\") + sSceneName;
-            else
-                m_FileName = sSceneName;
+            if (sSceneName.Length() > 0)
+            {
+                if (!std::strchr(sSceneName.String, ':'))
+                {
+                    m_FileName = sScenesPath + MYSTR("\\") + sSceneName;
+                    sSceneName = m_FileName;
+                }
 
-            sSceneName = m_FileName;
+                if (!std::strchr(sSceneName.String, '.'))
+                {
+                    sSceneName += MYSTR(".gms");
+                }
+            }
         }
         else
         {
+            // PC: a "Cache" scene name gets a "\\Cache\\" segment inserted
+            // before the filename.
+            if (std::strcmp(sSceneName.String, "Cache") == 0)
+            {
+                char* pLastSlash = std::strrchr(sSceneName.String, '\\');
+                if (pLastSlash)
+                {
+                    MYSTR sFileNamePart(pLastSlash + 1);
+                    *pLastSlash = '\0';
+                    sSceneName += MYSTR("\\Cache\\");
+                    sSceneName += sFileNamePart;
+                }
+            }
+
             if (std::strchr(sSceneName.String, ':') || sScenesPath.Length() == 0)
             {
                 m_FileName = sSceneName;
@@ -1831,7 +1858,8 @@ namespace Glacier
         if (ISysMem::Exists())
             ISysMem::Instance().SetAllocDirection(ISysMem::AD_FORWARD);
 
-        ZASSERT(g_pSysFile->Load(sSupFile, pSupFileBuffer, lSupFileSize, 0, false) == lSupFileSize);
+        const auto lLoadedSupFileBytes = g_pSysFile->Load(sSupFile, pSupFileBuffer, lSupFileSize, 0, false);
+        ZASSERT(lLoadedSupFileBytes == lSupFileSize);
         SetAllocSequencePercent(AS_INCLUDESCENE, sSceneName, 0.0f);
         AllocSequence(nullptr);
         g_pSysFile->RemoveAllBigs();
@@ -1899,7 +1927,7 @@ namespace Glacier
 
     CGlobalCom* ZEngineDataBase::GetGlobalCom()
     {
-        return (CGlobalCom*)g_pGlobalCom;
+        return (CGlobalCom*)g_pGlobalCOM;
     }
 
     void ZEngineDataBase::Initialize(const char* pFileName)
@@ -1948,7 +1976,7 @@ namespace Glacier
         m_pScheduledUpdate = nullptr;
 
         m_pLocaleResources = ZUniMemory::New<ResourceCollection>();
-        ZASSERT(g_pGlobalCom != nullptr);
+        ZASSERT(g_pGlobalCOM != nullptr);
 
         m_fEvenOutTimers = 0.0f;
 
@@ -2046,6 +2074,11 @@ namespace Glacier
 
     void ZEngineDataBase::DeleteCheck(void* ptr) const
     {
+        // PC 0x45AE90: null pointers are a no-op (SetName on a fresh geom passes
+        // the not-yet-assigned m_Name here).
+        if (!ptr)
+            return;
+
         if (CheckInPackBuffer(ptr))
             return;
 
@@ -2613,6 +2646,13 @@ namespace Glacier
         }
         ZASSERT(m_pRoot);
 
+
+        // PC 0x45F2D0 keeps the attach-root in a LOCAL for the whole loop and
+        // never writes this->m_pRoot - the member still points at the ROOT room
+        // after the load (LoadProperties and the ZROOM RemapRefs pass iterate
+        // from it).
+        ZGROUP* pCurrentRoot = m_pRoot;
+
         // ---- Preloader (PC 0x0045F2D0 / XBOX_KL1 0x82267E98) ----
         // Scratch arrays stay alive for the rest of the function: pGeomNrToRef
         // feeds the remap passes below, pBaseGeomArr feeds LoadProperties.
@@ -2641,21 +2681,24 @@ namespace Glacier
 
                 const uint32_t lCompiledGeomOffset = pEntities[i].lCompiledGeomOffset;
                 const uint32_t lDepth = lCompiledGeomOffset >> 25;
-                const bool bGroupRoot = (lCompiledGeomOffset & 0x100000) != 0;
+                // Encoded field layout (PC 0x45F2D0): bits 0-23 = offset (x4),
+                // bit 24 = "this entity starts a group", bits 25-31 = ascend depth.
+                const bool bGroupRoot = (lCompiledGeomOffset & 0x1000000) != 0;
                 auto* pCompiled = reinterpret_cast<SCompiledGeom*>(const_cast<char*>(pGmsBase) + ((lCompiledGeomOffset & 0xFFFFFF) << 2));
 
                 // Walk up lDepth levels in the group hierarchy.
                 if (lDepth)
                 {
                     pClusterSlots -= lDepth * kClusterRowSize;
-                    ZGROUP* pDestGroup = reinterpret_cast<ZGROUP*>(m_pRoot);
+                    ZGROUP* pDestGroup = pCurrentRoot;
+                    ZGROUP* pParent = nullptr;
                     for (uint32_t d = 0; d < lDepth; ++d)
                     {
-                        ZGROUP* pParent = pDestGroup->BaseGeom()->ParentGroup();
+                        pParent = pDestGroup->BaseGeom()->ParentGroup();
                         ZASSERT(pParent);
                         pDestGroup = pParent;
                     }
-                    m_pRoot = reinterpret_cast<ZROOM*>(pDestGroup);
+                    pCurrentRoot = pParent;
                 }
 
                 // First entity of a group: pre-allocate its typed lists from the
@@ -2701,6 +2744,9 @@ namespace Glacier
 
                 const char* pszName = pStaticBuffer + pCompiled->lOffsetName;
                 const auto* pClassInfo = GetGeomClassInfo(pCompiled->lGeomType);
+                // PC 0x431AC0 (zbasegeom.cpp:4148): ZASSERT(pGeomClassInfo) -
+                // an unregistered geom type is fatal, not a warning.
+                ZASSERT(pClassInfo);
                 const int32_t lListIndex = static_cast<int32_t>(GetBaseGeomListType(pClassInfo)) + 8 * pCompiled->cAssumedGeomDrawList;
 
                 ZBaseGeom* pBaseGeom = pClusterSlots[lListIndex];
@@ -2747,7 +2793,7 @@ namespace Glacier
 
                 pBaseGeom->m_uListID = pEntities[i].lLightListID & 0xFFFFFF;
 
-                m_pRoot = reinterpret_cast<ZROOM*>(CorrectEditorDestGroup(pCompiled, reinterpret_cast<ZGROUP*>(m_pRoot)));
+                pCurrentRoot = CorrectEditorDestGroup(pCompiled, pCurrentRoot);
 
                 uint32_t lControl = pBaseGeom->Control() | (pCompiled->lGeomAndGroupCon & 0xFFFFF);
                 if ((lControl & 0x8080) != 0)
@@ -2772,7 +2818,7 @@ namespace Glacier
                 }
 
                 pBaseGeom->SetControl(lControl, ~lControl);
-                m_pRoot->AttachGeom(pBaseGeom, false);
+                pCurrentRoot->AttachGeom(pBaseGeom, false);
                 pBaseGeom->SetControl(pBaseGeom->Control(), ~pBaseGeom->Control());
 
                 if ((pCompiled->lGeomType & 0x100000) != 0) // may be a group -> next cluster-def row
@@ -2783,7 +2829,9 @@ namespace Glacier
                     pClusterSlots += kClusterRowSize;
                     bIsRootOfGroup = true;
                     ZGEOM* pGroupGeom = pBaseGeom->GetGeom();
-                    m_pRoot = reinterpret_cast<ZROOM*>(pGroupGeom);
+                    // PC descends into the just-created group for the following
+                    // entities (still the local root).
+                    pCurrentRoot = reinterpret_cast<ZGROUP*>(pGroupGeom);
 
                     // PS2-only safety checks (PS2 0x195894). PC 0x0045F2D0 has neither:
                     //  (1) the cluster-slot cursor must not overflow its scratch pool, and
@@ -2882,12 +2930,9 @@ namespace Glacier
     {
         if (lNrPackedGeoms)
         {
-            ZBaseGeom** pBegin = BaseGeoms;
-            ZBaseGeom** pEnd = BaseGeoms;
-
-            LoadPropertiesRecursive(in, pBegin, m_pRoot->BaseGeom());
-            const auto n_geoms = pBegin - pEnd;
-            ZASSERT(n_geoms == lNrPackedGeoms); // Check count of visited objects
+            ZBaseGeom** pCurrent = BaseGeoms;
+            LoadPropertiesRecursive(in, pCurrent, m_pRoot->BaseGeom());
+            ZASSERT(static_cast<uint32_t>(pCurrent - BaseGeoms) == lNrPackedGeoms);
         }
     }
 
@@ -2901,8 +2946,10 @@ namespace Glacier
 
             if (g_iLoadPropertiesTotal > 0)
             {
-                // Recalc fake progress
-                float fNewProgress = (g_iLoadPropertiesProgress * 0.7f) / (g_iLoadPropertiesTotal + 0.2f);
+                // PC 0x45DD10: the properties phase occupies progress range 0.2..0.9.
+                float fNewProgress =
+                    (static_cast<float>(g_iLoadPropertiesProgress) * 0.7f /
+                     static_cast<float>(g_iLoadPropertiesTotal)) + 0.2f;
                 if (fNewProgress >= 1.0f)
                 {
                     fNewProgress = 1.0f;
@@ -2957,9 +3004,12 @@ namespace Glacier
         {
             ZASSERT(pObject->IsDerivedFrom<ZGROUP>());
 
-            for (int i = 0; i < lChildNr; ++i)
+            for (uint32_t i = 0; i < lChildNr; ++i)
             {
-                auto* pChild = BaseGeoms[i + 1];
+                // PC 0x45DD10 consumes the packed-geom cursor before descending.
+                // ROOT is not part of BaseGeoms; BaseGeoms[0] is its first child.
+                ZBaseGeom* pChild = *BaseGeoms++;
+                ZASSERT(pChild != nullptr);
                 ZASSERT(INEDITOR || pChild->Parent() == pObject);
 
                 LoadPropertiesRecursive(in, BaseGeoms, pChild);
@@ -2972,94 +3022,83 @@ namespace Glacier
         m_pSaveObject = pSaveObj;
     }
 
+    // PC 0x45EA30.
     void ZEngineDataBase::LoadZDefines(IInputSerializerStream& stream)
     {
-        uint32_t lDefinesNr;
+        uint32_t lDefinesNr = 0;
         stream.ExchangeContainer("ZDefines", lDefinesNr);
 
-        for (int i = 0; i < lDefinesNr; ++i)
+        for (uint32_t i = 0; i < lDefinesNr; ++i)
         {
-            const char* pszName;
-            uint32_t lType;
+            const char* pszName = nullptr;
+            uint32_t lType = CCOM_TYPE_INVALID;
 
             stream.Exchange("Name", pszName);
             stream.Exchange("Type", lType);
 
             switch (lType)
             {
-                case 2: // INT32
-                {
-                    int lSize;
-                    int lData;
+            case CCOM_TYPE_INT32:
+            {
+                uint32_t lSize = 0;
+                stream.Exchange("Size", lSize);
 
-                    stream.Exchange("Size", lSize);
-                    stream.Exchange("Data", lData);
-
-                    m_SceneCom.SetVal(pszName, &lData, lSize, CCOMType::CCOM_TYPE_INT32);
-                }
+                auto* pData = static_cast<int32_t*>(alloca(sizeof(int32_t) * lSize));
+                stream.ExchangeArray("Data", pData, lSize);
+                m_SceneCom.SetVal(pszName, pData, static_cast<int>(lSize), CCOM_TYPE_INT32);
                 break;
+            }
 
-                case 3: // FLOAT
-                {
-                    int lSize;
-                    int lData;
+            case CCOM_TYPE_FLOAT:
+            {
+                uint32_t lSize = 0;
+                stream.Exchange("Size", lSize);
 
-                    stream.Exchange("Size", lSize);
-                    stream.Exchange("Data", lData);
-
-                    m_SceneCom.SetVal(pszName, &lData, lSize, CCOMType::CCOM_TYPE_FLOAT);
-                }
+                auto* pData = static_cast<float*>(alloca(sizeof(float) * lSize));
+                stream.ExchangeArray("Data", pData, lSize);
+                m_SceneCom.SetVal(pszName, pData, static_cast<int>(lSize), CCOM_TYPE_FLOAT);
                 break;
+            }
 
-                case 12: // STRING
-                {
-                    int lData;
-                    stream.Exchange("Data", lData);
-
-                    m_SceneCom.SetVal(pszName, &lData, CCOMType::CCOM_TYPE_STRING);
-                }
+            case CCOM_TYPE_STRING:
+            case CCOM_TYPE_FILE:
+            {
+                const char* pszData = nullptr;
+                stream.Exchange("Data", pszData);
+                m_SceneCom.SetVal(pszName, pszData, static_cast<CCOMType>(lType));
                 break;
+            }
 
-                case 14: // FILE
-                {
-                    int lData;
-                    stream.Exchange("Data", lData);
+            case CCOM_TYPE_GEOMREF:
+            {
+                const char* pszGeomName = nullptr;
+                stream.Exchange("Data", pszGeomName);
 
-                    m_SceneCom.SetVal(pszName, &lData, CCOMType::CCOM_TYPE_FILE);
-                }
+                const ZREF rGeom = GetREFByName(pszGeomName);
+                m_SceneCom.SetVal(pszName, rGeom, CCOM_TYPE_GEOMREF);
                 break;
+            }
 
-                case 16: // GEOMREF
+            case CCOM_TYPE_GEOMREFTAB:
+            {
+                REFTAB32 aCollected;
+                uint32_t lEntriesNr = 0;
+
+                stream.ExchangeContainer(pszName, lEntriesNr);
+                for (uint32_t j = 0; j < lEntriesNr; ++j)
                 {
-                    int lData;
-                    stream.Exchange("Data", lData);
-
-                    m_SceneCom.SetVal(pszName, &lData, CCOMType::CCOM_TYPE_GEOMREF);
+                    const char* pszGeomName = nullptr;
+                    stream.ExchangeData(pszGeomName);
+                    aCollected.Add(GetREFByName(pszGeomName));
                 }
+
+                m_SceneCom.SetVal(pszName, &aCollected, CCOM_TYPE_GEOMREFTAB);
                 break;
+            }
 
-                case 17: // GEOMREFTAB
-                {
-                    REFTAB32 aCollected;
-                    uint32_t lEntriesNr = 0;
-
-                    stream.ExchangeContainer(pszName, lEntriesNr);
-                    for (int j = 0; j < lEntriesNr; ++j)
-                    {
-                        const char* pszGeomName;
-                        stream.ExchangeData(pszGeomName);
-
-                        ZREF rGeom = GetREFByName(pszGeomName);
-                        aCollected.Add(rGeom);
-                    }
-
-                    m_SceneCom.SetVal(pszName, &aCollected, CCOMType::CCOM_TYPE_GEOMREFTAB);
-                }
+            default:
+                ZASSERT(false);
                 break;
-
-                default:
-                    ZASSERT(false);
-                    break;
             }
         }
     }

@@ -1,5 +1,6 @@
 #include <Glacier/Physics/Fysix/ZWaterBoxManager.h>
 #include <Glacier/Physics/Fysix/ZWaterBox.h>
+#include <Glacier/Component/ZComponentProducer.h>
 
 
 namespace Glacier
@@ -123,4 +124,9 @@ namespace Glacier
 
     template <>
     ZWaterBoxManager* ZComponentSingleton<ZWaterBoxManager, ZRuntimeComponentBase>::m_pInstance = nullptr;
+
+#ifndef REHITMAN_TESTS
+    // PS2: ZComponentProducer<ZWaterBoxManager>("ZWaterBoxManager", ""), group 0.
+    GLACIER_SINGLETON_COMPONENT(ZWaterBoxManager, "")
+#endif
 }

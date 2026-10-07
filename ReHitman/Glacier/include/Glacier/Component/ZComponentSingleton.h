@@ -12,6 +12,7 @@ namespace Glacier
         // types
         using Base_t = TBase;
         using Singleton_t = ZComponentSingleton<TComponent, TBase>;
+        using Family_t = typename TBase::Family_t;
 
         // methods
         ZComponentSingleton()

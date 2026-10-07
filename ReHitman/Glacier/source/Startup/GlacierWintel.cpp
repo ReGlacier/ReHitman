@@ -56,8 +56,9 @@ namespace Glacier
         // PC additionally calls an intentionally empty stub here (sub_4715C0).
 
         // Assemble the start command line. If '@' is already present, the
-        // caller supplied an explicit ini redirection; otherwise synthesize
-        // the default "@<exe>\" / "main.ini" form.
+        // caller supplied an explicit ini redirection; otherwise synthesize the
+        // default "@<module>.ini" form (PC sub_401100 swaps the ".exe"
+        // extension for ".ini" and falls back to "main.ini" variants).
         MYSTR sStartLine;
         if (strchr(psCmdLine, '@'))
         {
@@ -68,13 +69,17 @@ namespace Glacier
             char szExePath[MAX_PATH];
             GetModuleFileNameA(reinterpret_cast<HMODULE>(hInstance), szExePath, MAX_PATH);
 
-            HANDLE hExe = CreateFileA(szExePath, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+            // Replace the ".exe" extension with ".ini" (PC replaces the last
+            // four characters unconditionally).
+            strcpy(&szExePath[strlen(szExePath) - 4], ".ini");
+
+            HANDLE hIni = CreateFileA(szExePath, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
                 nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
 
-            if (hExe == INVALID_HANDLE_VALUE)
+            if (hIni == INVALID_HANDLE_VALUE)
             {
-                // The exe file could not be opened; use the module name without
-                // extension as the base name for "main.ini".
+                // The module ini does not exist; fall back to "main.ini" next
+                // to the module, then to "main.ini" in the working directory.
                 sStartLine = szExePath;
 
                 char* lastSlash = strrchr(static_cast<char*>(sStartLine), '\\');
@@ -88,14 +93,14 @@ namespace Glacier
                 }
                 MYSTR iniPath = sStartLine + MYSTR("main.ini");
 
-                HANDLE hIni = CreateFileA(static_cast<const char*>(iniPath), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                HANDLE hDirMainIni = CreateFileA(static_cast<const char*>(iniPath), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
                     nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
 
-                if (hIni != INVALID_HANDLE_VALUE)
+                if (hDirMainIni != INVALID_HANDLE_VALUE)
                 {
                     // "@<path>main.ini" + cmd
                     sStartLine = Concat(MYSTR("@\""), iniPath) + MYSTR("\" ") + MYSTR(psCmdLine);
-                    CloseHandle(hIni);
+                    CloseHandle(hDirMainIni);
                 }
                 else
                 {
@@ -114,7 +119,7 @@ namespace Glacier
             }
             else
             {
-                CloseHandle(hExe);
+                CloseHandle(hIni);
                 sStartLine = MYSTR("@\"") + MYSTR(szExePath) + MYSTR("\" ") + MYSTR(psCmdLine);
             }
         }

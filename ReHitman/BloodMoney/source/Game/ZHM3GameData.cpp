@@ -27,6 +27,88 @@ namespace Hitman
         Glacier::g_pGameData = this;
     }
 
+    ZHM3GameData::~ZHM3GameData()
+    {
+        // PC 0x69ED10 frees the packed weapon-prim tables (InitWeaponHandles).
+        if (m_pTotalWeaponPrims)
+        {
+            ZUniMemory::Free(m_pTotalWeaponPrims);
+            m_pTotalWeaponPrims = nullptr;
+        }
+        if (m_pUsedWeaponPrims)
+        {
+            ZUniMemory::Free(m_pUsedWeaponPrims);
+            m_pUsedWeaponPrims = nullptr;
+        }
+        if (m_pBigWeaponPrims)
+        {
+            ZUniMemory::Free(m_pBigWeaponPrims);
+            m_pBigWeaponPrims = nullptr;
+        }
+    }
+
+    void ZHM3GameData::InitExcludedAnimNames(uint32_t* pHandles)
+    {
+        // PC 0x43B610 (via the 0x69DFD0 vtable thunk, which targets
+        // m_aExcluded[2]): [count][len-byte + chars]... packed names.
+        const uint32_t lCount = *pHandles;
+        const char* pCursor = reinterpret_cast<const char*>(pHandles) + 4;
+
+        char szName[0x400];
+        for (uint32_t i = 0; i < lCount; ++i)
+        {
+            const uint32_t lLen = static_cast<uint8_t>(*pCursor++);
+            ZASSERT(lLen < sizeof(szName));
+            if (lLen >= sizeof(szName))
+                return;
+
+            std::memcpy(szName, pCursor, lLen);
+            szName[lLen] = '\0';
+            pCursor += lLen;
+
+            m_aExcluded[2].insert(Glacier::zstring(szName));
+        }
+    }
+
+    Glacier::ZAnimExclude* ZHM3GameData::GetAnimExclude()
+    {
+        // PC 0x69E8E0: the m_aExcluded block doubles as the ZAnimExclude object.
+        return reinterpret_cast<Glacier::ZAnimExclude*>(m_aExcluded);
+    }
+
+    void ZHM3GameData::InitWeaponHandles(uint32_t* pHandles)
+    {
+        // PC 0x69DBC0: three packed tables (total / used / big weapon prims),
+        // each [count][count * 12 bytes] (SWeaponPrimEntry records).
+        const uint32_t* pCursor = pHandles;
+
+        const uint32_t lTotalCount = *pCursor++;
+        m_lTotalWeaponPrimsCount = static_cast<int>(lTotalCount);
+        m_pTotalWeaponPrims = lTotalCount
+            ? static_cast<uint32_t*>(ZUniMemory::Allocate(12 * lTotalCount))
+            : nullptr;
+        if (lTotalCount)
+            std::memcpy(m_pTotalWeaponPrims, pCursor, 12 * lTotalCount);
+        pCursor += 3 * lTotalCount;
+
+        const uint32_t lUsedCount = *pCursor++;
+        m_lUsedWeaponPrimsCount = static_cast<int>(lUsedCount);
+        m_pUsedWeaponPrims = lUsedCount
+            ? static_cast<uint32_t*>(ZUniMemory::Allocate(12 * lUsedCount))
+            : nullptr;
+        if (lUsedCount)
+            std::memcpy(m_pUsedWeaponPrims, pCursor, 12 * lUsedCount);
+        pCursor += 3 * lUsedCount;
+
+        const uint32_t lBigCount = *pCursor++;
+        m_lBigWeaponPrimsCount = static_cast<int>(lBigCount);
+        m_pBigWeaponPrims = lBigCount
+            ? static_cast<uint32_t*>(ZUniMemory::Allocate(12 * lBigCount))
+            : nullptr;
+        if (lBigCount)
+            std::memcpy(m_pBigWeaponPrims, pCursor, 12 * lBigCount);
+    }
+
     Glacier::TEnumID ZHM3GameData::GetAmmoEnumId(const char* psName)
     {
         return Glacier::BS_Runtime::ZMaterialDescriptionDB::Instance().GetEnumId(

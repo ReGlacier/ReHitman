@@ -8,6 +8,7 @@
 
 namespace Glacier
 {
+
     class ZLINEOBJ : public ZCHAROBJ
     {
     public:

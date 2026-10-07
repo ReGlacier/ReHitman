@@ -82,6 +82,22 @@ namespace Glacier::RTP
         operator const RTP::cNode*() const { return &m_Node; }
     };
 
+    // The loaders invoke virtual getters/setters as `this = &object + delta`, where
+    // `object` is the ZSerializableBase SUBOBJECT reference. `delta` therefore has to
+    // negate the offset of that (possibly empty, possibly shifted past the vfptr)
+    // base inside the owner so the method receives the owner pointer.
+    // (The shipped PC binary used the mirrored convention `this = object - 4 + delta`
+    // with delta 0 - i.e. its base sat at +4 - see the float[9] load/save callbacks
+    // at 0x6A3650/0x6A3610.)
+    template <typename TOwner>
+    int SerializableSubobjectDelta()
+    {
+        alignas(TOwner) unsigned char storage[sizeof(TOwner)] = {};
+        const auto* pOwner = reinterpret_cast<const TOwner*>(storage);
+        return static_cast<int>(
+            reinterpret_cast<const unsigned char*>(static_cast<const ZSerializableBase*>(pOwner)) - storage);
+    }
+
     template <typename T>
     struct ZVirtualProperty
     {
@@ -111,7 +127,7 @@ namespace Glacier::RTP
                 static_assert(sizeof(__pfn) <= sizeof(pfn));
 
                 __pfn = nullptr;
-                __delta = 0;
+                __delta = -SerializableSubobjectDelta<TOwner>();
                 std::memcpy(&__pfn, &pfn, sizeof(__pfn));
 
                 return *this;
@@ -136,7 +152,7 @@ namespace Glacier::RTP
                 static_assert(sizeof(__pfn) <= sizeof(pfn));
 
                 __pfn = nullptr;
-                __delta = 0;
+                __delta = -SerializableSubobjectDelta<TOwner>();
                 std::memcpy(&__pfn, &pfn, sizeof(__pfn));
 
                 return *this;
@@ -173,7 +189,7 @@ namespace Glacier::RTP
                 static_assert(sizeof(__pfn) <= sizeof(pfn));
 
                 __pfn = nullptr;
-                __delta = 0;
+                __delta = -SerializableSubobjectDelta<TOwner>();
                 std::memcpy(&__pfn, &pfn, sizeof(__pfn));
 
                 return *this;
@@ -198,7 +214,7 @@ namespace Glacier::RTP
                 static_assert(sizeof(__pfn) <= sizeof(pfn));
 
                 __pfn = nullptr;
-                __delta = 0;
+                __delta = -SerializableSubobjectDelta<TOwner>();
                 std::memcpy(&__pfn, &pfn, sizeof(__pfn));
 
                 return *this;

@@ -45,10 +45,8 @@ namespace Tests
     void EngineFixture::SetUp()
     {
         m_PreviousSysInterface = Glacier::g_pSysInterface;
-        m_PreviousGlobalCom = Glacier::g_pGlobalCom;
         m_PreviousGlobalCOM = Glacier::g_pGlobalCOM;
 
-        Glacier::g_pGlobalCom = &Glacier::g_GlobalCom;
         Glacier::g_pGlobalCOM = &Glacier::g_GlobalCom;
 
         m_SysInterface = std::make_unique<DummySysInterface>();
@@ -65,7 +63,6 @@ namespace Tests
         m_SysInterface.reset();
 
         Glacier::g_pSysInterface = m_PreviousSysInterface;
-        Glacier::g_pGlobalCom = m_PreviousGlobalCom;
         Glacier::g_pGlobalCOM = m_PreviousGlobalCOM;
     }
 

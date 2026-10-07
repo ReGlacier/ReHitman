@@ -27,7 +27,7 @@ namespace Glacier
 
         g_pSysInterface->Init();
 
-        ZComponentGlobalList::Instance().CreateComponents(0u);
+         ZComponentGlobalList::Instance().CreateComponents(0u);
 
         // TODO: Uncomment or remove next line after g_pNetwork will be reversed (or not)
         // g_pNetwork = Glacier::InitNetworkWintel();

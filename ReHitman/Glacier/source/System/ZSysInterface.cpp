@@ -408,6 +408,8 @@ namespace Glacier
         ZIniFileParserSimple parser;
 
         MYSTR sProcessedCmdLine = parser.ProcessCmdLine(psCmdLine);
+        m_sIniFile = sProcessedCmdLine;
+
         const char* pszIniFile = static_cast<const char*>(sProcessedCmdLine);
 
         if (!pszIniFile || !*pszIniFile)
@@ -674,6 +676,7 @@ namespace Glacier
 
     void ZSysInterface::Initialize(int hInstance)
     {
+
         CreateGeomClassInfoData();
         CalcClassInfoNrs();
         CalcDeriveIds();
@@ -919,7 +922,16 @@ namespace Glacier
 
     bool ZSysInterface::GetOption(const char* pszName, char** pResult)
     {
-        return g_GlobalCom.GetVal(pszName, pResult) != 0;
+        // PC 0x443090: single-argument GetVal (pointer into the stored data),
+        // store it through the out parameter and report whether it exists.
+        const char* pszValue = g_GlobalCom.GetVal(pszName);
+
+        if (pResult)
+        {
+            *pResult = const_cast<char*>(pszValue);
+        }
+
+        return pszValue != nullptr;
     }
 
     void ZSysInterface::InitActionMap()

@@ -238,7 +238,7 @@ namespace Glacier
         snprintf(
             aMessageBuffer,
             sizeof(aMessageBuffer),
-            "Assertion Failed!\n\n"
+            (m_eSeverity == ZDebug::uSeverityEnums::eSEV_ERROR) ? "ERROR: \n\n" : ""
             "Severity: %s\n"
             "File: %s\n"
             "Line: %u\n"
@@ -249,7 +249,10 @@ namespace Glacier
             m_bDisplayOnce ? "Yes" : "No"
         );
 
-        g_pSysInterface->DisplayAssert(aMessageBuffer, m_szFile, m_iLine);
+        if (m_eSeverity == ZDebug::uSeverityEnums::eSEV_ERROR)
+        {
+            g_pSysInterface->DisplayAssert(aMessageBuffer, m_szFile, m_iLine);
+        }
 #       endif
     }
 

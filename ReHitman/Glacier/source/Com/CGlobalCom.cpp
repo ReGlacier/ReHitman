@@ -229,5 +229,10 @@ namespace Glacier
     }
 
     STATIC_GLOBAL_CLASS_INSTANCE_IMPL(CGlobalCom*, g_pGlobalCOM, 0x00820830, nullptr);
-    STATIC_GLOBAL_CLASS_INSTANCE_IMPL(CGlobalCom, g_GlobalCom, 0x008B4B90, {});
+
+    // PC 0x008ACB90: 32 KB backing store reserved right before the g_GlobalCom
+    // instance (0x008B4B90) and handed to it by the original static initializer
+    // (PC static_initializer_g_GlobalCom 0x73AEB0).
+    uint8_t g_GlobalComBuffer[0x8000];
+    CGlobalCom g_GlobalCom(g_GlobalComBuffer, 0x8000);
 }

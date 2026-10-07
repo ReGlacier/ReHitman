@@ -257,17 +257,17 @@ namespace Glacier
     {
         if (!NoBig)
         {
-            const auto zipFileName = ConvertFileNameFromZipToHD(pFileName);
-            if (zipFileName)
+            // Zip entries are stored with names relative to the data root
+            // (e.g. "Scenes/HitmanBloodMoney.SUP"), so resolve the zip name the
+            // same way GetFileTime does — via RemoveSysPath.
+            const char* zipFileName = RemoveSysPath(pFileName);
+            auto* zipFile = GetZipFile(zipFileName);
+            if (zipFile)
             {
-                auto* zipFile = GetZipFile(zipFileName);
-                if (zipFile)
+                const auto size = zipFile->GetSize(zipFileName);
+                if (size != -1)
                 {
-                    const auto size = zipFile->GetSize(zipFileName);
-                    if (size != -1)
-                    {
-                        return size;
-                    }
+                    return size;
                 }
             }
         }
@@ -288,14 +288,11 @@ namespace Glacier
     {
         if (!NoBig)
         {
-            const auto zipFileName = ConvertFileNameFromZipToHD(pFileName);
-            if (zipFileName)
+            const char* zipFileName = RemoveSysPath(pFileName);
+            auto* zipFile = GetZipFile(zipFileName);
+            if (zipFile && zipFile->Exists(zipFileName))
             {
-                auto* zipFile = GetZipFile(zipFileName);
-                if (zipFile && zipFile->Exists(zipFileName))
-                {
-                    return true;
-                }
+                return true;
             }
         }
 
@@ -434,11 +431,11 @@ namespace Glacier
     {
         if (!NoBig)
         {
-            auto zipFileName = ConvertFileNameFromZipToHD(pFileName);
-            auto* zipFile = GetZipFile(zipFileName.String);
+            const char* zipFileName = RemoveSysPath(pFileName);
+            auto* zipFile = GetZipFile(zipFileName);
             if (zipFile)
             {
-                const auto bytesRead = zipFile->Load(zipFileName.String, Ptr, Size, Offset);
+                const auto bytesRead = zipFile->Load(zipFileName, Ptr, Size, Offset);
                 if (bytesRead != -1)
                 {
                     return bytesRead;
@@ -793,9 +790,10 @@ namespace Glacier
         return 0;
     }
 
+    // PC 0x44D8F0: builds the on-disk (HD) form of a name from the project root.
     MYSTR ZSysFileWintel::ConvertFileNameFromZipToHD(const char* pFileName)
     {
-        MYSTR result = g_pSysInterface->m_sSystemPath;
+        MYSTR result = g_pSysInterface->m_sProjectPath;
 
         result += "\\";
         result += pFileName;

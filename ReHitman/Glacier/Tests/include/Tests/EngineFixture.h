@@ -1,7 +1,6 @@
 #pragma once
 
 #include <Glacier/Com/CGlobalCom.h>
-#include <Glacier/Com/Globals.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <gtest/gtest.h>
@@ -23,7 +22,6 @@ namespace Tests
         std::unique_ptr<Glacier::ZSysInterface> m_SysInterface;
         std::unique_ptr<Glacier::ZEngineDataBase> m_EngineData;
         Glacier::ZSysInterface* m_PreviousSysInterface{};
-        Glacier::CSharedCom* m_PreviousGlobalCom{};
         Glacier::CGlobalCom* m_PreviousGlobalCOM{};
     };
 }

@@ -134,10 +134,11 @@ namespace
 }
 ```
 
-The first constructor argument is the producer's registration ID. The
-component's own `ComponentId()` is also added as a dependency for a dependent
-producer. These IDs have different roles and should not be assumed to be
-interchangeable.
+The first constructor argument is the producer's registration ID. The component
+family's `Family_t::ComponentId()` is also added as a dependency for a dependent
+producer (for a component deriving directly from a `ZComponent` base this is the
+component's own id). These IDs have different roles and should not be assumed to
+be interchangeable.
 
 Creation parameters support two forms:
 

@@ -8,17 +8,21 @@ namespace Glacier
     // fwds
     class ZSoundObject;
 
+
     class ZSNDOBJ : public ZSTDOBJ
     {
     public:
-        STATIC_CLASS_VAR(ZSNDOBJ, uint32_t, m_Id);
-        STATIC_CLASS_VAR(ZSNDOBJ, uint32_t, m_Mask);
+        // RTTI
+        DECLARE_GEOM_CLASS(ZSNDOBJ, 0x200012u);
 
         // vftable
         virtual void ModifyGeomCon(int AddBits, int RemoveBits);
 
         // methods
+        ZSNDOBJ(const char* psName, ZBaseGeom* pBaseGeom);
+
         bool AttachToDefaultRoom(bool bOverride);
+        void SetNewParent(Glacier::ZREF parentREF);
         ZSoundObject* GetSoundObject();
 
         // data (total size is 0x1C, base size is 0x10)

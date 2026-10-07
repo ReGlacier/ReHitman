@@ -36,7 +36,7 @@ namespace Glacier
 
         if (m_uNumMacros > 0)
         {
-            m_pMacros = (D3DXMACRO*)ZUniMemory::Allocate(sizeof(m_pMacros) * m_uNumMacros);
+            m_pMacros = (D3DXMACRO*)ZUniMemory::Allocate(sizeof(D3DXMACRO) * m_uNumMacros); // PC: 8 * uNumMacros
             for (uint32_t i = 0; i < m_uNumMacros; ++i)
             {
                 new (&m_pMacros[i]) D3DXMACRO();

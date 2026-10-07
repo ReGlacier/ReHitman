@@ -14,6 +14,8 @@
 #include <Glacier/ZSTL/ZArray.h>
 #include <Glacier/ZSTL/REFTAB.h>
 #include <Glacier/ZSTL/ZStaticVector.h>
+#include <Glacier/ZSTL/STLport.h>
+#include <Glacier/ZSTL/zstring.h>
 #include <Glacier/ReGlacier.h>
 #include <Glacier/EventBase/ZBaseConRout.h>
 #include <BloodMoney/Game/Items/EUpgradeType.h>
@@ -197,7 +199,14 @@ namespace Hitman
 
         // methods
         ZHM3GameData();
+        ~ZHM3GameData();
         Glacier::TEnumID GetAmmoEnumId(const char* psName) override;
+        // PC 0x69DFD0 thunk + 0x43B610 body: fills m_aExcluded[2].
+        void InitExcludedAnimNames(uint32_t* pHandles) override;
+        // PC 0x69E8E0: the m_aExcluded block IS the ZAnimExclude object.
+        Glacier::ZAnimExclude* GetAnimExclude() override;
+        // PC 0x69DBC0.
+        void InitWeaponHandles(uint32_t* pHandles) override;
         ZHM3LevelControl* GetLevelControl() const;
         // PC 0x69D9E0. Returns the REF of the elevator nearest to rID (Y ignored), or 0.
         Glacier::ZREF FindClosestElevator(Glacier::ZREF rID, float fMaxDist);
@@ -248,16 +257,10 @@ namespace Hitman
         bool m_bForceBriefingM00;
         bool m_pad6A4F;
 
-        // Exclude anims shit
-        // (I Still don't know what the fuck is happening here)
-        struct ZExcludedAnimList {
-            void* m_pSentinelNode;    // 0x00
-            uint32_t m_iSize;         // 0x04
-            uint32_t m_pUnusedPadding;// 0x08
-        };
-        static_assert(sizeof(ZExcludedAnimList) == 12, "Bad size of ZExcludedAnimList");
-
-        ZExcludedAnimList m_aExcluded[4]; // 0x6A50
+        // Exclude-anim name sets. PC: four STLport trees ({header ptr, size,
+        // compare} = 12 bytes each, 28-byte nodes); InitExcludedAnimNames fills
+        // index 2 (PC 0x43B610 via the 0x69DFD0 vtable thunk).
+        stlp::set<Glacier::zstring> m_aExcluded[4]; // 0x6A50
 
         uint8_t  m_bAnimContainerFlag;    // 0x6A80
         char     m_pad6A81;               // 0x6A81
@@ -273,4 +276,5 @@ namespace Hitman
     RE_VERIFY_OFFSET(ZHM3GameData, m_pClothTracker, 0x699C);
     RE_VERIFY_OFFSET(ZHM3GameData, m_DialogControl, 0x69A8);
     RE_VERIFY_OFFSET(ZHM3GameData, m_pWeaponUpgradeUtils, 0x69C8);
+    RE_VERIFY_OFFSET(ZHM3GameData, m_aExcluded, 0x6A50);
 }

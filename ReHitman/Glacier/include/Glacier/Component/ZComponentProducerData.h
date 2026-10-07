@@ -47,11 +47,14 @@ namespace Glacier
         void Destroy(ZComponentBase* pComponent);
 
         // members
+        // POD members default to zero like the original's static-storage producers;
+        // without them stack-constructed producers would carry garbage type/size and
+        // dependency strings.
         ZComponentId m_ComponentId;
-        uint16_t m_ComponentGroup;
-        uint8_t m_Type;
-        uint8_t m_DependencySize;
-        ZComponentId m_DependentIds[NDEPENDENCIES];
+        uint16_t m_ComponentGroup { 0u };
+        uint8_t m_Type { 0u };
+        uint8_t m_DependencySize { 0u };
+        ZComponentId m_DependentIds[NDEPENDENCIES] { };
         bool m_IsInitialized;
         ZComponentBase* m_pComponent { nullptr };
         ZComponentBase** m_pComponentPointer { nullptr };

@@ -5,6 +5,7 @@
 #include <Glacier/Com/CCOMFormat.h>
 #include <cstring>
 #include <cstdio>
+#include <stdexcept>
 
 using namespace Glacier;
 
@@ -500,4 +501,70 @@ TEST_F(CGlobalComTest, GetVal_RawBuffer)
     int read = m_pCom->GetVal(out, name, 0);
     EXPECT_EQ(read, dataLen);
     EXPECT_EQ(memcmp(out, data, dataLen), 0);
+}
+
+// ---------------------------------------------------------------------------
+// Pointer-out GetVal(name, T**) — format-checked copy into the caller buffer
+// ---------------------------------------------------------------------------
+
+TEST_F(CGlobalComTest, GetVal_CharPtrPtr_CopiesStoredString)
+{
+    m_pCom->SetVal("sName", "Agent 47");
+
+    char buffer[32]{};
+    char* pOut = buffer;
+    const int bytesRead = m_pCom->GetVal("sName", &pOut);
+
+    ASSERT_NE(bytesRead, 0);
+    EXPECT_EQ(bytesRead, static_cast<int>(strlen("Agent 47") + 1));
+    EXPECT_STREQ(buffer, "Agent 47");
+    EXPECT_EQ(pOut, buffer);
+}
+
+TEST_F(CGlobalComTest, GetVal_IntPtrPtr_CopiesStoredInt)
+{
+    m_pCom->SetVal("iScore", 5000);
+
+    int buffer = 0;
+    int* pOut = &buffer;
+    ASSERT_NE(m_pCom->GetVal("iScore", &pOut), 0);
+    EXPECT_EQ(buffer, 5000);
+}
+
+TEST_F(CGlobalComTest, GetVal_FloatPtrPtr_CopiesStoredFloat)
+{
+    m_pCom->SetVal("fTime", 1.25f);
+
+    float buffer = 0.0f;
+    float* pOut = &buffer;
+    ASSERT_NE(m_pCom->GetVal("fTime", &pOut), 0);
+    EXPECT_FLOAT_EQ(buffer, 1.25f);
+}
+
+TEST_F(CGlobalComTest, GetVal_BoolPtrPtr_CopiesStoredBool)
+{
+    m_pCom->SetVal("bActive", true);
+
+    // The entry stores the cast's element size; back the out pointer with an
+    // int-sized slot so the copy cannot overrun the bool.
+    uint32_t storage = 0;
+    bool* pOut = reinterpret_cast<bool*>(&storage);
+    ASSERT_NE(m_pCom->GetVal("bActive", &pOut), 0);
+    EXPECT_NE(storage, 0u);
+}
+
+TEST_F(CGlobalComTest, GetVal_PtrPtr_MissingKeyReturnsZero)
+{
+    char buffer[8]{};
+    char* pOut = buffer;
+    EXPECT_EQ(m_pCom->GetVal("ghost", &pOut), 0);
+}
+
+TEST_F(CGlobalComTest, GetVal_PtrPtr_AssertsOnFormatMismatch)
+{
+    m_pCom->SetVal("sText", "hello");
+
+    int buffer = 0;
+    int* pOut = &buffer;
+    EXPECT_THROW(m_pCom->GetVal("sText", &pOut), std::runtime_error);
 }

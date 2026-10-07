@@ -24,10 +24,13 @@ if(NOT TARGET vorbis)
     )
 endif()
 
-file(GLOB_RECURSE GLACIER_SOURCES
+file(GLOB_RECURSE GLACIER_SOURCES CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/source/*.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/*.h
 )
+# Registrar discovery below reads source contents, so changing a registration
+# macro in an existing file must also trigger CMake regeneration.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${GLACIER_SOURCES})
 
 set(GLACIER_ASM_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/source/EventBase/ScriptCoroutineScheduler.asm
@@ -88,9 +91,12 @@ if(WIN32)
     list(
         APPEND GLACIER_COMMON_LIBS
         PUBLIC
-            # DirectX 9
+            # DirectX 9. D3DX is NOT linked here: Glacier/source/Render/
+            # D3DX27Shim.cpp resolves the entry points from the original game's
+            # d3dx9_27.dll at runtime (the era-27 HLSL front-end is required to
+            # compile the game's shaders; see GLACIER_D3DX9_27_DLL in the
+            # top-level file).
             d3d9
-            $<$<CONFIG:Debug>:d3dx9d>$<$<NOT:$<CONFIG:Debug>>:d3dx9>
             # DirectInput8
             dinput8
             dxguid
@@ -101,6 +107,7 @@ if(WIN32)
     message(STATUS "[Glacier] DXSDK_DIR from ENV: $ENV{DXSDK_DIR}")
     message(STATUS "[Glacier] DXSDK include dir: ${DXSDK_INCLUDE_DIR}")
     message(STATUS "[Glacier] DXSDK lib dir(s): ${DXSDK_LIB_DIR}")
+    message(STATUS "[Glacier] d3dx9_27.dll: ${GLACIER_D3DX9_27_DLL}")
 endif()
 
 if(MSVC)
@@ -112,51 +119,82 @@ set(GLACIER_ALL_SOURCES ${GLACIER_SOURCES} ${GLACIER_ASM_SOURCES})
 option(REHITMAN_BUILD_TESTS "Build ReHitman tests" ON)
 
 # Game target
-add_library(Glacier STATIC ${GLACIER_ALL_SOURCES})
+# Material registration still lives in the exe until its TU can be moved here.
+list(FILTER GLACIER_ALL_SOURCES EXCLUDE REGEX "ZRenderMaterialClassesD3D\\.cpp$")
+
+# MSVC does not extract a static-library member solely for its CRT initializer.
+# Discover every geom registrar TU from the normal registration macros and put
+# those objects directly into final binaries. Adding another reversed class
+# requires no CMake update: using the standard macro is enough.
+set(GLACIER_REGISTRAR_SOURCES)
+foreach(source_file IN LISTS GLACIER_SOURCES)
+    file(READ "${source_file}" source_contents)
+    if(source_contents MATCHES "DECLARE_GEOM_CLASS_(IMPL|PURE_IMPL)[ \\t\\r\\n]*\\(" OR
+       source_contents MATCHES "REGISTER_GLACIER_GEOM_(CLASS|BASE_CLASS|PURE_CLASS)[ \\t\\r\\n]*\\(")
+        list(APPEND GLACIER_REGISTRAR_SOURCES "${source_file}")
+    endif()
+endforeach()
+
+set(GLACIER_ARCHIVE_SOURCES ${GLACIER_ALL_SOURCES})
+list(REMOVE_ITEM GLACIER_ARCHIVE_SOURCES ${GLACIER_REGISTRAR_SOURCES})
+
+add_library(GlacierRegistrars OBJECT ${GLACIER_REGISTRAR_SOURCES})
+add_library(Glacier STATIC
+    ${GLACIER_ARCHIVE_SOURCES}
+    $<TARGET_OBJECTS:GlacierRegistrars>
+)
 add_library(G1::Core ALIAS Glacier)
 
-target_include_directories(Glacier PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/include
-    ${CMAKE_CURRENT_SOURCE_DIR}/../Modules/BinkVideoInterface
-    $<$<BOOL:${DXSDK_INCLUDE_DIR}>:${DXSDK_INCLUDE_DIR}>
-)
-
-if(DXSDK_LIB_DIR)
-    target_link_directories(Glacier PUBLIC ${DXSDK_LIB_DIR})
-endif()
-
-target_link_libraries(Glacier ${GLACIER_COMMON_LIBS})
-target_compile_definitions(Glacier PUBLIC DIRECTINPUT_VERSION=0x0800)
-
-# Definitions
-target_compile_definitions(Glacier
-  PUBLIC
-    $<$<CONFIG:Debug>:
-      REHITMAN_USE_REAL_ZASSERT
-      REHITMAN_DEBUG_BUILD
-      REHITMAN_WITH_DEBUG_DRAW
-    >
-    INEDITOR=$<IF:$<BOOL:${GLACIER_IN_EDITOR}>,1,0>
-)
-
-# Test target
-if(REHITMAN_BUILD_TESTS)
-    add_library(GlacierTest STATIC ${GLACIER_ALL_SOURCES})
-    add_library(G1::TestCore ALIAS GlacierTest)
-
-    target_include_directories(GlacierTest PUBLIC
+foreach(glacier_target GlacierRegistrars Glacier)
+    target_include_directories(${glacier_target} PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/include
         ${CMAKE_CURRENT_SOURCE_DIR}/../Modules/BinkVideoInterface
         $<$<BOOL:${DXSDK_INCLUDE_DIR}>:${DXSDK_INCLUDE_DIR}>
     )
+endforeach()
 
+foreach(glacier_target GlacierRegistrars Glacier)
     if(DXSDK_LIB_DIR)
-        target_link_directories(GlacierTest PUBLIC ${DXSDK_LIB_DIR})
+        target_link_directories(${glacier_target} PUBLIC ${DXSDK_LIB_DIR})
     endif()
+    target_link_libraries(${glacier_target} ${GLACIER_COMMON_LIBS})
+    target_compile_definitions(${glacier_target} PUBLIC
+        DIRECTINPUT_VERSION=0x0800
+        $<$<CONFIG:Debug>:
+            REHITMAN_USE_REAL_ZASSERT
+            REHITMAN_DEBUG_BUILD
+            REHITMAN_WITH_DEBUG_DRAW
+        >
+        INEDITOR=$<IF:$<BOOL:${GLACIER_IN_EDITOR}>,1,0>
+    )
+endforeach()
 
-    target_link_libraries(GlacierTest ${GLACIER_COMMON_LIBS})
-    target_compile_definitions(GlacierTest PUBLIC REHITMAN_TESTS DIRECTINPUT_VERSION=0x0800)
-    target_compile_definitions(GlacierTest PUBLIC INEDITOR=$<IF:$<BOOL:${GLACIER_IN_EDITOR}>,1,0>)
+# Test target: mirror the production split, but compile both halves with the
+# test assertion/runtime definitions.
+if(REHITMAN_BUILD_TESTS)
+    add_library(GlacierTestRegistrars OBJECT ${GLACIER_REGISTRAR_SOURCES})
+    add_library(GlacierTest STATIC
+        ${GLACIER_ARCHIVE_SOURCES}
+        $<TARGET_OBJECTS:GlacierTestRegistrars>
+    )
+    add_library(G1::TestCore ALIAS GlacierTest)
+
+    foreach(test_target GlacierTestRegistrars GlacierTest)
+        target_include_directories(${test_target} PUBLIC
+            ${CMAKE_CURRENT_SOURCE_DIR}/include
+            ${CMAKE_CURRENT_SOURCE_DIR}/../Modules/BinkVideoInterface
+            $<$<BOOL:${DXSDK_INCLUDE_DIR}>:${DXSDK_INCLUDE_DIR}>
+        )
+        if(DXSDK_LIB_DIR)
+            target_link_directories(${test_target} PUBLIC ${DXSDK_LIB_DIR})
+        endif()
+        target_link_libraries(${test_target} ${GLACIER_COMMON_LIBS})
+        target_compile_definitions(${test_target} PUBLIC
+            REHITMAN_TESTS
+            DIRECTINPUT_VERSION=0x0800
+            INEDITOR=$<IF:$<BOOL:${GLACIER_IN_EDITOR}>,1,0>
+        )
+    endforeach()
 endif()
 
 # Fixes for raw asm

@@ -2,7 +2,6 @@
 
 #include <Glacier/ZAction.h>
 #include <Glacier/Com/CGlobalCom.h>
-#include <Glacier/Com/Globals.h>
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/EventBase/ZEventBase.h>
 #include <Glacier/Geom/ZGEOM.h>

@@ -13,6 +13,7 @@ namespace Glacier
     class ZRender;
     class ZBaseGeom;
 
+
     struct SScreenSelect
     {
         ZVector3 p0;    // +0x0 select point (world)

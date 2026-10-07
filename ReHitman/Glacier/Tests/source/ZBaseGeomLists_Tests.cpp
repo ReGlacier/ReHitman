@@ -198,3 +198,21 @@ TEST_F(ZBaseGeomListsTest, InvalidPoolSizeAsserts)
     EXPECT_THROW(lists.AddBaseGeoms(0, geom, geom, 0, 256), std::runtime_error);
     EXPECT_THROW(lists.AddBaseGeoms(0, geom, geom, QLISTGEOMTYPE + 1, 4), std::runtime_error);
 }
+
+TEST_F(ZBaseGeomListsTest, SetMatUsesPcSixFloatChangeDetection)
+{
+    auto* geom = AllocGeom();
+
+    float matrix[9];
+    std::memcpy(matrix, geom->Mat(), sizeof(matrix));
+    const float originalThirdAxis = matrix[6];
+
+    matrix[6] += 10.0f;
+    geom->SetMat(matrix);
+    EXPECT_FLOAT_EQ(geom->Mat()[6], originalThirdAxis);
+
+    matrix[0] += 1.0f;
+    geom->SetMat(matrix);
+    for (int i = 0; i < 9; ++i)
+        EXPECT_FLOAT_EQ(geom->Mat()[i], matrix[i]);
+}

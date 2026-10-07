@@ -68,13 +68,17 @@ namespace Glacier
     void ZComponentGlobalList::Add(ZComponentProducerData* pData)
     {
         auto lComponentId = pData->GetComponentId();
-        auto* pFound = Find(lComponentId);
-        
+
+        // PC 0x5A23B0: on duplicate id, share the existing node's component
+        // pointer, then still prepend the new node to the list.
+        auto** pFound = FindId(&m_pFirst, lComponentId);
         if (pFound)
         {
-            printf("Duplicate component %s\n", pData->GetComponentId());
-            ZASSERT(pFound == nullptr);
-            return;
+            auto* pExisting = *pFound;
+            if (pExisting)
+            {
+                pData->SetComponentPointer(pExisting);
+            }
         }
 
         pData->m_pNext = m_pFirst;
@@ -108,35 +112,34 @@ namespace Glacier
 
     ZComponentProducerData** ZComponentGlobalList::FindId(ZComponentProducerData** list, ZComponentId id)
     {
-        while (list)
+        // PC 0x5A2170: the null checks are on the pointed-to pointer (*list),
+        // never on the address of the link itself.
+        if (!*list)
         {
-            auto* pComponentId = (*list)->GetComponentId();
-            if (ZComponentProducerData::CompareIds(id, pComponentId))
-            {
-                break;
-            }
+            return nullptr;
+        }
 
+        while (!ZComponentProducerData::CompareIds((*list)->GetComponentId(), id))
+        {
             list = &(*list)->m_pNext;
+            if (!*list)
+            {
+                return nullptr;
+            }
         }
 
-        if (*list)
-        {
-            return list;
-        }
-
-        return nullptr;
+        return list;
     }
 
     void ZComponentGlobalList::CreateComponents(uint32_t componentGroup)
     {
-        constexpr auto SYSTEM_GROUP = MAX_NUMBER_OF_GROUPS - 1;
-        
+        // PC 0x5A2450: invalid group asserts but execution continues.
         ZASSERT(componentGroup < MAX_NUMBER_OF_GROUPS);
-        if (componentGroup >= MAX_NUMBER_OF_GROUPS) return;
 
         SortDependencies();
         ++m_RefCounts[componentGroup];
 
+        // Pass 1 (PC 0x5A2450 / PS2 0x111800): publish copies (SetInstance).
         for (auto it = Begin(componentGroup); it != End(componentGroup); ++it)
         {
             if (!it->IsInitialized())
@@ -148,7 +151,8 @@ namespace Glacier
             }
         }
 
-        for (auto it = Begin(SYSTEM_GROUP); it != End(SYSTEM_GROUP); ++it)
+        // Pass 2: create this group's own components in dependency-sorted order.
+        for (auto it = Begin(componentGroup); it != End(componentGroup); ++it)
         {
             if (!it->IsInitialized())
             {
@@ -164,17 +168,11 @@ namespace Glacier
 
     void ZComponentGlobalList::DestroyComponents(uint32_t componentGroup)
     {
-        if (componentGroup >= MAX_NUMBER_OF_GROUPS)
-        {
-            ZASSERT(componentGroup < MAX_NUMBER_OF_GROUPS);
-            return;
-        }
-
-        if (!m_RefCounts[componentGroup])
-        {
-            ZASSERT(m_RefCounts[componentGroup] != 0u);
-            return;            
-        }
+        // PC 0x5A2530: both checks are plain debugbreaks; the refcount is
+        // decremented unconditionally, and the group is destroyed only when
+        // the count drops to zero (old value was 1).
+        ZASSERT(componentGroup < MAX_NUMBER_OF_GROUPS);
+        ZASSERT(m_RefCounts[componentGroup] != 0u);
 
         --m_RefCounts[componentGroup];
 

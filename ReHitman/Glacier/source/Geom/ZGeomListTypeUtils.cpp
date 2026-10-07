@@ -30,7 +30,9 @@ namespace Glacier
                 return eBaseGeomListTypes::BGLT_Other;
             }
 
-            return pBaseGeom->IsDerivedFrom<ZSNDOBJ>() ? eBaseGeomListTypes::BGLT_StdObj : eBaseGeomListTypes::BGLT_Other;
+            // PC 0x431AC0: a plain ZSTDOBJ goes to the StdObj list, a ZSNDOBJ
+            // (sound, never drawn) goes to Other.
+            return pBaseGeom->IsDerivedFrom<ZSNDOBJ>() ? eBaseGeomListTypes::BGLT_Other : eBaseGeomListTypes::BGLT_StdObj;
         }
 
         if (pBaseGeom->IsDerivedFrom<ZGROUP>())
@@ -65,7 +67,9 @@ namespace Glacier
                 return eBaseGeomListTypes::BGLT_Other;
             }
 
-            return pClassInfo->IsDerviedFrom<ZSNDOBJ>() ? eBaseGeomListTypes::BGLT_StdObj : eBaseGeomListTypes::BGLT_Other;
+            // PC 0x431AC0: a plain ZSTDOBJ goes to the StdObj list, a ZSNDOBJ
+            // (sound, never drawn) goes to Other.
+            return pClassInfo->IsDerviedFrom<ZSNDOBJ>() ? eBaseGeomListTypes::BGLT_Other : eBaseGeomListTypes::BGLT_StdObj;
         }
 
         if (pClassInfo->IsDerviedFrom<ZGROUP>())

@@ -187,15 +187,8 @@ namespace Glacier
     }
 
     DECLARE_GEOM_CLASS_IMPL(
-        ZLINEOBJ,
-        ZCHAROBJ,
-        0x009A2BE8,
-        "ZLINEOBJ",
-        0x0077E7E0,
-        cProperties::Width,
-        0x008121D8,
-        0x009A2B98,
-        0x009A2B9C
+        ZLINEOBJ, ZCHAROBJ, 0x009A2BE8, "ZLINEOBJ", 0x0077E7E0,
+        cProperties::Width, 0x008121D8, 0x009A2B98, 0x009A2B9C
     );
 #   pragma endregion
 }
