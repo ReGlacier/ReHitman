@@ -9,6 +9,8 @@
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/ZSTL/ZRTStringObject.h>
+#include <Glacier/ZAction.h>
+#include <BloodMoney/Game/Doors/CDoorBase.h>
 #include <type_traits>
 
 
@@ -439,6 +441,8 @@ namespace Glacier::RTP
     template void SaveDataProperty<ZMsg>(ZDataProperty<ZMsg>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
     template void LoadDataProperty<ZAllocMany*>(ZDataProperty<ZAllocMany*>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
     template void SaveDataProperty<ZAllocMany*>(ZDataProperty<ZAllocMany*>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
+    template void LoadDataProperty<ZAction*>(ZDataProperty<ZAction*>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
+    template void SaveDataProperty<ZAction*>(ZDataProperty<ZAction*>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
     template void LoadDataProperty<ZANIM>(ZDataProperty<ZANIM>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
     template void SaveDataProperty<ZANIM>(ZDataProperty<ZANIM>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
     template void LoadDataProperty<ZCOLOR>(ZDataProperty<ZCOLOR>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
@@ -537,6 +541,8 @@ namespace Glacier::RTP
     template void SaveVirtualProperty<float[4]>(ZVirtualProperty<float[4]>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
     template void LoadVirtualProperty<float[9]>(ZVirtualProperty<float[9]>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
     template void SaveVirtualProperty<float[9]>(ZVirtualProperty<float[9]>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
+    template void LoadVirtualEnumProperty<Hitman::EInitialDoorState>(ZVirtualEnumProperty<Hitman::EInitialDoorState>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
+    template void SaveVirtualEnumProperty<Hitman::EInitialDoorState>(ZVirtualEnumProperty<Hitman::EInitialDoorState>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
     template void LoadVirtualEnumProperty<EBoundingBox>(ZVirtualEnumProperty<EBoundingBox>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
     template void SaveVirtualEnumProperty<EBoundingBox>(ZVirtualEnumProperty<EBoundingBox>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
     template void LoadVirtualEnumProperty<ZCamAspectParms>(ZVirtualEnumProperty<ZCamAspectParms>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
@@ -564,6 +570,7 @@ namespace Glacier::RTP
         tVirtualTable<ZDataProperty<ZGEOMREF>> Data_ZGEOMREF = MakeDataTable<ZGEOMREF>();
         tVirtualTable<ZDataProperty<ZMsg>> Data_ZMsg = MakeDataTable<ZMsg>();
         tVirtualTable<ZDataProperty<ZAllocMany*>> Data_ZAllocMany_ptr = MakeDataTable<ZAllocMany*>();
+        tVirtualTable<ZDataProperty<ZAction*>> Data_ZAction_ptr = MakeDataTable<ZAction*>();
         tVirtualTable<ZDataProperty<ZANIM>> Data_ZANIM = MakeDataTable<ZANIM>();
         tVirtualTable<ZDataProperty<ZCOLOR>> Data_ZCOLOR = MakeDataTable<ZCOLOR>();
         tVirtualTable<ZDataProperty<ZFILENAME>> Data_ZFILENAME = MakeDataTable<ZFILENAME>();

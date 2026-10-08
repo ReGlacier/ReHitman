@@ -1,10 +1,30 @@
 #include <Glacier/RTP/Base.h>
 #include <Glacier/Geom/ZGEOM.h>
 #include <Glacier/Geom/ZROOM.h>
+#include <Glacier/RTP/PropertyTypes.h>
 #include <gtest/gtest.h>
 
 #include <cstring>
 #include <cstdint>
+
+TEST(ZRawData, SetSizeAllocatesAndReleasesRawStorage)
+{
+    Glacier::ZRawData data;
+
+    data.SetSize(11273);
+    ASSERT_NE(data.m_Data, nullptr);
+    EXPECT_EQ(data.m_Size, 11273u);
+    std::memset(data.m_Data, 0x5A, data.m_Size);
+
+    data.SetSize(32);
+    ASSERT_NE(data.m_Data, nullptr);
+    EXPECT_EQ(data.m_Size, 32u);
+    std::memset(data.m_Data, 0xA5, data.m_Size);
+
+    data.SetSize(0);
+    EXPECT_EQ(data.m_Data, nullptr);
+    EXPECT_EQ(data.m_Size, 0u);
+}
 
 // Regression guard for the {pfn, delta} virtual-property ABI. The loaders call
 // `this = &object + delta`, so the stored delta must negate the offset of the

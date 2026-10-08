@@ -9,60 +9,60 @@ namespace Glacier
         const char* s = str;
         const char* w = wildcard;
 
-        if (!*w) return false;
+        if (!*w)
+            return 0;
 
-        while (1)
+        while (true)
         {
             if (*w == '*')
             {
-                const char* next_chunk = w + 1;
-                const char* next_star = strchr(next_chunk, '*');
-                w = next_star;
+                const char* nextChunk = w + 1;
+                const char* nextStar = strchr(nextChunk, '*');
+                w = nextStar;
 
-                if (!next_star)
+                if (!nextStar)
                 {
-                    size_t str_len = strlen(s);
-                    size_t chunk_len = strlen(next_chunk);
-
-                    if (str_len >= chunk_len)
-                    {
-                        return stricmp(&s[str_len - chunk_len], next_chunk) == 0;
-                    }
-                    return false;
+                    const size_t stringLength = strlen(s);
+                    const size_t chunkLength = strlen(nextChunk);
+                    return stringLength >= chunkLength
+                        ? static_cast<uint32_t>(stricmp(&s[stringLength - chunkLength], nextChunk))
+                        : 1u;
                 }
 
-                size_t chunk_len = next_star - next_chunk;
-                if (next_star == next_chunk) return false;
+                const size_t chunkLength = static_cast<size_t>(nextStar - nextChunk);
+                if (nextStar == nextChunk)
+                    return 0;
 
-                size_t str_len = strlen(s);
-                int max_search_pos = str_len - chunk_len;
-                if (max_search_pos < 0) return false;
+                const size_t stringLength = strlen(s);
+                if (stringLength < chunkLength)
+                    return static_cast<uint32_t>(-1);
 
-                int checked = 0;
-                while (memicmp(next_chunk, s, chunk_len) != 0)
+                const size_t maxSearchPosition = stringLength - chunkLength;
+                size_t checked = 0;
+                while (memicmp(nextChunk, s, chunkLength) != 0)
                 {
-                    checked++;
-                    s++;
-                    if (checked == max_search_pos + 1) return false;
+                    ++checked;
+                    ++s;
+                    if (checked == maxSearchPosition + 1)
+                        return static_cast<uint32_t>(-1);
                 }
             }
             else
             {
-                const char* next_star = strchr(w, '*');
+                const char* nextStar = strchr(w, '*');
+                if (!nextStar)
+                    return static_cast<uint32_t>(stricmp(w, s));
 
-                if (!next_star)
-                {
-                    return stricmp(w, s) == 0;
-                }
+                const size_t chunkLength = static_cast<size_t>(nextStar - w);
+                if (memicmp(w, s, chunkLength) != 0)
+                    return static_cast<uint32_t>(-1);
 
-                size_t chunk_len = next_star - w;
-                if (memicmp(w, s, chunk_len) != 0) return false;
-
-                s += chunk_len;
-                w = next_star;
+                s += chunkLength;
+                w = nextStar;
             }
 
-            if (!*w) return true;
+            if (!*w)
+                return 0;
         }
     }
 

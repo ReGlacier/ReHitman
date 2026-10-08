@@ -2957,7 +2957,6 @@ namespace Glacier
             }
         }
 
-
         const char* pszName = pObject->Name();
         in.Exchange<ZGEOM>(pszName, *pObject->GetGeom());
 

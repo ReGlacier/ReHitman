@@ -5,6 +5,7 @@
 #include <Glacier/GUI/XMLInterface/ZXMLGUISystem.h>
 #include <Glacier/Filesystem/ZSysFileWintel.h>
 #include <Glacier/ZSetZDefine.h>
+#include <Glacier/ZStartAnim.h>
 #include <Glacier/ZSTL/CHUNK.h>
 #include <Tests/EngineFixture.h>
 #include <gtest/gtest.h>
@@ -189,6 +190,44 @@ TEST_F(ZAddResourcesFrontendFactoryTest, CreatesSetZDefineWithOriginalMetadataAn
     ASSERT_NE(ZSetZDefine::Info.First->m_Next, nullptr);
     EXPECT_STREQ(ZSetZDefine::Info.First->m_Next->m_Name, "m_pszOptionalName");
     EXPECT_EQ(ZSetZDefine::Info.First->m_Next->m_Next, nullptr);
+
+    event->Delete();
+}
+
+TEST_F(ZAddResourcesFrontendFactoryTest, CreatesStartAnimWithOriginalMetadataAndProperties)
+{
+    ZEventBuffer eventBuffer(0x400);
+    auto& factory = ZBaseConRout::GetFactory();
+    auto* qualified = factory.Find("ZLNKOBJ_StartAnim");
+    auto* shortName = factory.Find("StartAnim");
+
+    ASSERT_NE(qualified, nullptr);
+    ASSERT_NE(shortName, nullptr);
+    EXPECT_STREQ(qualified->ClassInfoName(), "ZLNKOBJ_StartAnim");
+    EXPECT_STREQ(qualified->RoutName(), "StartAnim");
+    EXPECT_STREQ(qualified->m_szGeomName, "ZLNKOBJ");
+    EXPECT_EQ(qualified->Size(), 0x40u);
+    EXPECT_EQ(qualified->RoutCases(), 0u);
+    EXPECT_EQ(qualified->m_lPrio, 0);
+
+    ZBaseConRout* event = factory.Create("StartAnim");
+    ASSERT_NE(event, nullptr);
+    auto* startAnim = dynamic_cast<ZStartAnim*>(event);
+    ASSERT_NE(startAnim, nullptr);
+    EXPECT_EQ(&startAnim->GetProperties(), &ZStartAnim::Properties());
+    EXPECT_EQ(ZStartAnim::Info.Super, &ZEventBase::Info);
+
+    const char* propertyNames[] = {
+        "m_rStartPos", "m_pszName", "m_bUseAnimHandle", "m_fSpeed"};
+    const RTP::cNode* property = ZStartAnim::Info.First;
+    for (const char* propertyName : propertyNames)
+    {
+        ASSERT_NE(property, nullptr);
+        EXPECT_STREQ(property->m_Name, propertyName);
+        EXPECT_EQ(property->m_Filter, 1u);
+        property = property->m_Next;
+    }
+    EXPECT_EQ(property, nullptr);
 
     event->Delete();
 }

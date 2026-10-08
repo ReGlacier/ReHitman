@@ -1,4 +1,5 @@
 #include <Glacier/ZSTL/ZRTStringObject.h>
+#include <Glacier/ZSTL/StringUtils.h>
 #include <gtest/gtest.h>
 
 #include <cstring>
@@ -25,6 +26,20 @@ namespace
 
         return static_cast<uint16_t>(hash) & 0x0FFF;
     }
+}
+
+TEST(StringUtils, StriwcmpUsesStrcmpStyleResult)
+{
+    EXPECT_EQ(striwcmp("Ambient_Outside_01", "Ambient_Outside_01"), 0u);
+    EXPECT_EQ(striwcmp("Ambient_Outside_01", "ambient_outside_01"), 0u);
+    EXPECT_NE(striwcmp("MainMenu_Funeral.zip", "M13/M13_LOC_Outside.zip!Ambient_Outside_01"), 0u);
+}
+
+TEST(StringUtils, StriwcmpMatchesWildcardsCaseInsensitively)
+{
+    EXPECT_EQ(striwcmp("M13/M13_LOC_Outside.zip!Ambient_Outside_01", "*ambient_outside_01"), 0u);
+    EXPECT_EQ(striwcmp("M13/M13_LOC_Outside.zip!Ambient_Outside_01", "M13/*Outside*01"), 0u);
+    EXPECT_NE(striwcmp("M13/M13_LOC_Outside.zip!Ambient_Outside_01", "*Ambient_Inside*"), 0u);
 }
 
 TEST(ZRTStringObject, RefAndSizeDefaultConstructsAsEndMarker)

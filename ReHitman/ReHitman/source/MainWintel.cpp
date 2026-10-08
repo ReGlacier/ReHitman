@@ -8,6 +8,15 @@ namespace
 {
     void PrintBuilInfo()
     {
+        printf(R"(
+ mmmmm                m    m   "      m                        
+ #   "#  mmm          #    # mmm    mm#mm  mmmmm   mmm   m mm  
+ #mmmm" #"  #    #    #mmmm#   #      #    # # #  "   #  #"  # 
+ #   "m #""""         #    #   #      #    # # #  m"""#  #   # 
+ #    " "#mm"    #    #    # mm#mm    "mm  # # #  "mm"#  #   # 
+
+)");
+
         printf("ReHitman build %s (Git commit %s / branch %s) compiler %s\n",
             BuildInfo::g_psBuildTag,
             BuildInfo::g_psGitCommit,

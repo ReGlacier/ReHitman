@@ -48,16 +48,22 @@ namespace Glacier
         ZRawData() = default;
         ~ZRawData()
         {
-            if (m_Data && m_Size)
-            {
-                ZUniMemory::Delete(m_Data);
-                m_Data = nullptr;
-            }
+            if (m_Data)
+                ZUniMemory::Free(m_Data);
         }
 
         void SetSize(uint32_t size)
         {
+            if (m_Size == size && (size == 0 || m_Data))
+                return;
+
+            if (m_Data)
+                ZUniMemory::Free(m_Data);
+            m_Data = nullptr;
             m_Size = size;
+
+            if (m_Size)
+                m_Data = ZUniMemory::Allocate(static_cast<int>(m_Size));
         }
 
         // members

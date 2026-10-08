@@ -56,6 +56,7 @@ namespace Glacier::RTP
         extern tVirtualTable<ZDataProperty<ZGEOMREF>> Data_ZGEOMREF;
         extern tVirtualTable<ZDataProperty<ZMsg>> Data_ZMsg;
         extern tVirtualTable<ZDataProperty<ZAllocMany*>> Data_ZAllocMany_ptr;
+        extern tVirtualTable<ZDataProperty<ZAction*>> Data_ZAction_ptr;
         extern tVirtualTable<ZDataProperty<ZANIM>> Data_ZANIM;
         extern tVirtualTable<ZDataProperty<ZCOLOR>> Data_ZCOLOR;
         extern tVirtualTable<ZDataProperty<ZFILENAME>> Data_ZFILENAME;
