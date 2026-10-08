@@ -59,6 +59,10 @@ namespace Glacier
         // vtbl
         ~ZXMLGUISystem() override;
 
+        // RTP::cBase
+        const RTP::ZPropertyInfo& GetProperties() const override;
+        static const RTP::ZPropertyInfo& Properties();
+
         // ZEventBase
         int Command(Glacier::ZMSGID command, Glacier::ZDATA data) override;
 
@@ -97,6 +101,7 @@ namespace Glacier
         void Set2DBackgroundCamClear(bool bCamClear);
         bool Get2DBackgroundCamClear() const;
         void HandleCachedFunctions();
+        void ActivateMenu(const char* pszMenuName, bool bShowMouse);
         void RollBack(const char* pszWindowName, const char* pszPushWindowName, bool bPushWindow, bool bKeepRollbackWindow);
 
         void GetResources(ZGEOMREF& rResources);

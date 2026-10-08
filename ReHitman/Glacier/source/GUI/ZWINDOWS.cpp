@@ -16,6 +16,7 @@
 
 #include <cmath>
 #include <algorithm>
+#include <cstring>
 
 
 namespace Glacier
@@ -76,6 +77,7 @@ namespace Glacier
         BaseGeom()->SetControl(0x400, 0);
         SetUseZBuffer(m_bUseZBuffer);
         m_bLeftMouseDownLastFrame = false;
+        m_v2MousePos = {};
         m_v2glMouse = {};
         m_v2MouseDelta = {};
         m_v2Pos = {};
@@ -143,7 +145,7 @@ namespace Glacier
         m_Subscribers.RunInitNxtRef(&run);
         for (uint32_t* pRef = m_Subscribers.RunNxtRefPtr(&run); pRef; pRef = m_Subscribers.RunNxtRefPtr(&run))
         {
-            auto* pSubscription = reinterpret_cast<ZWMSUBSCRIPTION*>(pRef);
+            auto* pSubscription = reinterpret_cast<ZWMSUBSCRIPTION*>(pRef + 1);
             if ((pSubscription->dwMessages & pEvent->Message) != 0 &&
                 (!pSubscription->bCompareParam || pSubscription->Param1._int == pEvent->Param1))
             {
@@ -154,9 +156,8 @@ namespace Glacier
 
         for (int i = 0; i < count; ++i)
         {
-            ZGEOM* pSubscriber = ZGEOM::RefToPtr(subscriptions[i].rSubscriber);
-            if (pSubscriber && pSubscriber->IsDerivedFrom<ZWINGROUP>() &&
-                Notify(pEvent, static_cast<ZWINGROUP*>(pSubscriber)))
+            SendCommand(subscriptions[i].rSubscriber, 0x8000, pEvent);
+            if (pEvent->Return)
                 return true;
         }
         return false;
@@ -216,7 +217,9 @@ namespace Glacier
                 return;
             }
         }
-        SetFocusedControl(nullptr);
+        Notify(ZWM_FOCUSLOST, 0, 0, m_pControlInFocus);
+        m_pControlInFocus = nullptr;
+        Notify(ZWN_FOCUSCHANGED, 0, 0, nullptr);
     }
 
     void ZWINDOWS::PushWindow(uint32_t id)
@@ -282,31 +285,84 @@ namespace Glacier
 
     ZREF ZWINDOWS::SetMousePos(const ZVector2& vPos)
     {
-        m_v2MousePos.x = std::clamp(vPos.x, 0.0f, static_cast<float>(g_pSysInterface->m_lResolution[0]));
-        m_v2MousePos.y = std::clamp(vPos.y, 0.0f, static_cast<float>(g_pSysInterface->m_lResolution[1]));
-        m_v2Pos = m_v2MousePos;
+        const float fScreenWidth = static_cast<float>(g_pSysInterface->m_lResolution[0]);
+        const float fScreenHeight = static_cast<float>(g_pSysInterface->m_lResolution[1]);
+        m_v2MousePos.x = std::clamp(vPos.x, 0.0f, fScreenWidth);
+        m_v2MousePos.y = std::clamp(vPos.y, 0.0f, fScreenHeight);
 
-        if (ZGEOM* pMouse = ZGEOM::RefToPtr(m_rMouse))
+        ZVector2 mousePos = m_v2MousePos;
+        ZGEOM* pMouse = ZGEOM::RefToPtr(m_rMouse);
+        if (mousePos.x != m_v2Pos.x || mousePos.y != m_v2Pos.y)
         {
-            ZVector3 pos{std::floor(m_v2MousePos.x + 0.5f), std::floor(m_v2MousePos.y + 0.5f), 1.0f};
-            pMouse->SetPos(pos);
+            m_v2Pos = mousePos;
+
+            ZVector3 mouseSize{};
+            if (pMouse)
+                pMouse->GetSize(mouseSize);
+
+            ZVector3 cursorPos{
+                std::floor(std::min(mousePos.x + 0.5f, fScreenWidth - 4.0f)),
+                std::floor(std::min(mousePos.y + 0.5f, fScreenHeight - 4.0f)),
+                1.0f};
+            if (pMouse)
+                pMouse->SetPos(cursorPos);
+
+            mousePos = m_v2Pos;
         }
 
-        SMouseColi coli{};
-        coli.vColi.z = 9.9999997e37f;
-        ZMat3x3 identity;
-        mreset(identity.data);
-        for (ZREF rCamera : m_Cameras)
+        if (!pMouse)
+            return 0;
+
+        ZREF rResult = 0;
+        RefRun run;
+        m_Cameras.RunInitPrevRef(&run);
+        for (uint32_t* pCameraRef = m_Cameras.RunPrevRefPtr(&run);
+             pCameraRef;
+             pCameraRef = m_Cameras.RunPrevRefPtr(&run))
         {
-            if (ZCAMERA* pCamera = geom_cast<ZCAMERA>(ZGEOM::RefToPtr(rCamera)))
+            auto* pCamera = static_cast<ZCAMERA*>(ZGEOM::RefToPtr(*pCameraRef));
+            ZVector4 viewport{};
+            pCamera->GetViewport(&viewport);
+
+            const float fViewportLeft = fScreenWidth * viewport.x;
+            const float fViewportRight = fScreenWidth * (viewport.x + viewport.z);
+            const float fViewportTop = fScreenHeight * (1.0f - viewport.y);
+            const float fViewportBottom = fScreenHeight * (1.0f - viewport.y - viewport.w);
+            if (mousePos.x < fViewportLeft || mousePos.x > fViewportRight ||
+                mousePos.y > fViewportTop || mousePos.y < fViewportBottom)
             {
-                coli.pCamera = pCamera;
-                GetMouseColi(coli, ZVector3{}, identity);
-                if (coli.rGeom)
-                    return coli.rGeom;
+                continue;
             }
+
+            const ZVector3 centeredMouse{
+                mousePos.x - fScreenWidth * viewport.z * 0.5f,
+                mousePos.y - fScreenHeight * viewport.w * 0.5f,
+                1.0f};
+
+            SMouseColi coli{};
+            coli.vColi.z = 9.9999997e37f;
+            coli.pCamera = pCamera;
+
+            ZGEOM* pCameraRoot = pCamera->GetCameraRoot();
+            ZMat3x3 cameraMat;
+            ZVector3 cameraPos;
+            pCamera->GetRootTM(cameraMat, cameraPos);
+            pCameraRoot->GetLocalMatPos(cameraMat, cameraPos);
+            cameraPos.x = -cameraPos.x - centeredMouse.x;
+            cameraPos.y = -cameraPos.y - centeredMouse.y;
+            cameraPos.z = -cameraPos.z;
+
+            ZMat3x3 identity;
+            mreset(identity.data);
+            ZWINGROUP* pCollisionGroup = m_pExternalMouseColiGroup
+                ? m_pExternalMouseColiGroup
+                : static_cast<ZWINGROUP*>(pCameraRoot);
+            pCollisionGroup->GetMouseColi(coli, cameraPos, identity);
+            if (coli.rGeom)
+                rResult = coli.rGeom;
         }
-        return 0;
+
+        return rResult;
     }
 
     void ZWINDOWS::GetMousePos(ZVector2& vPos)
@@ -316,9 +372,12 @@ namespace Glacier
 
     void ZWINDOWS::SetShowMouse(bool bShowMouse)
     {
-        m_bMouseActive = g_pSysInterface->m_bUseGameController ? false : bShowMouse;
+        const bool bMouseActive = g_pSysInterface->m_bUseGameController ? false : bShowMouse;
         if (ZGEOM* pMouse = ZGEOM::RefToPtr(m_rMouse))
+        {
+            m_bMouseActive = bMouseActive;
             pMouse->Hide(!m_bMouseActive);
+        }
     }
 
     ZREF ZWINDOWS::UpdateMouse()
@@ -414,7 +473,7 @@ namespace Glacier
     void ZWINDOWS::AddSubscriber(uint32_t id, int eventId, ZWINGROUP* pGroup, float fPriority, bool flag0C)
     {
         RemoveSubscriber(id, eventId, pGroup);
-        auto* pSubscription = reinterpret_cast<ZWMSUBSCRIPTION*>(m_Subscribers.AddSort(pGroup->GetRef(), fPriority, 0));
+        auto* pSubscription = reinterpret_cast<ZWMSUBSCRIPTION*>(m_Subscribers.AddSort(id, fPriority, 0));
         pSubscription->rSubscriber = pGroup->GetRef();
         pSubscription->dwMessages = id;
         pSubscription->Param1._int = eventId;
@@ -428,7 +487,7 @@ namespace Glacier
         m_Subscribers.RunInitNxtRef(&run);
         for (uint32_t* pRef = m_Subscribers.RunNxtRefPtr(&run); pRef; pRef = m_Subscribers.RunNxtRefPtr(&run))
         {
-            auto* pSubscription = reinterpret_cast<ZWMSUBSCRIPTION*>(pRef);
+            auto* pSubscription = reinterpret_cast<ZWMSUBSCRIPTION*>(pRef + 1);
             if (pSubscription->rSubscriber == ref &&
                 (!pSubscription->bCompareParam || pSubscription->Param1._int == eventId))
             {
@@ -507,7 +566,7 @@ namespace Glacier
 
     void ZWINDOWS::SetMainCamera(const ZGEOMREF& rCamera)
     {
-        m_pMainCamera = geom_cast<ZCAMERA>(ZGEOM::RefToPtr(rCamera.m_Value));
+        m_pMainCamera = static_cast<ZCAMERA*>(ZGEOM::RefToPtr(rCamera.m_Value));
         ZASSERT(m_pMainCamera);
         AddCamera(m_pMainCamera);
     }
@@ -519,7 +578,7 @@ namespace Glacier
 
     void ZWINDOWS::SetGfxHandlerRef(const ZGEOMREF& rHandler)
     {
-        m_pGfxHandler = geom_cast<ZWinGfxHandler>(ZGEOM::RefToPtr(rHandler.m_Value));
+        m_pGfxHandler = static_cast<ZWinGfxHandler*>(ZGEOM::RefToPtr(rHandler.m_Value));
     }
 
     void ZWINDOWS::ClassFrameUpdate()
@@ -536,38 +595,93 @@ namespace Glacier
 
         if (m_bMouseActive)
         {
-            ZGEOM* pLastHit = ZGEOM::RefToPtr(m_rLastHit);
-            m_rHitGeom = UpdateMouse();
-            ZGEOM* pHit = ZGEOM::RefToPtr(m_rHitGeom);
-            ZWINGROUP* pControl = nullptr;
-            for (ZGROUP* pParent = pHit ? pHit->Parent() : nullptr; pParent; pParent = pParent->Parent())
+            auto* pPushedControl = static_cast<ZCONTROL*>(ZGEOM::RefToPtr(m_rLastPushed));
+            auto* pPreviousHitControl = static_cast<ZCONTROL*>(ZGEOM::RefToPtr(m_rLastHit));
+
+            int mouseX = 0;
+            int mouseY = 0;
+            std::memcpy(&mouseX, &m_v2MousePos.x, sizeof(mouseX));
+            std::memcpy(&mouseY, &m_v2MousePos.y, sizeof(mouseY));
+            if (pPushedControl)
+                Notify(ZWM_MOUSEMOVE, mouseX, mouseY, pPushedControl);
+
+            const ZREF rHit = UpdateMouse();
+            ZGEOM* pHitGeom = ZGEOM::RefToPtr(rHit);
+            ZCONTROL* pHitControl = nullptr;
+            m_rHitGeom = 0;
+            for (ZGROUP* pParent = pHitGeom ? pHitGeom->Parent() : nullptr;
+                 pParent;
+                 pParent = pParent->Parent())
             {
                 if (pParent->IsDerivedFrom<ZCONTROL>())
                 {
-                    pControl = static_cast<ZWINGROUP*>(pParent);
+                    pHitControl = static_cast<ZCONTROL*>(pParent);
+                    m_rHitGeom = rHit;
                     break;
                 }
             }
 
-            if (pHit)
-                Notify(ZWM_MOUSEMOVE, static_cast<int>(m_v2MousePos.x),
-                    static_cast<int>(m_v2MousePos.y), pHit->IsDerivedFrom<ZWINGROUP>() ? static_cast<ZWINGROUP*>(pHit) : pControl);
-
-            if (m_bLeftMouseDown && !m_bLeftMouseDownLastFrame && pControl)
+            if (m_bLeftMouseDown)
             {
-                SetFocusedControl(pControl);
-                m_rLastPushed = pControl->GetRef();
+                if (pHitControl)
+                {
+                    if (pPushedControl || m_bLeftMouseDownLastFrame)
+                    {
+                        if (pPushedControl == pHitControl)
+                            pHitControl->Push(false);
+                        if (pPreviousHitControl != pPushedControl && pPushedControl)
+                            pPushedControl->MouseLeave();
+                    }
+                    else
+                    {
+                        pHitControl->Push(true);
+                        m_rLastPushed = pHitControl->GetRef();
+                        pPushedControl = pHitControl;
+                    }
+                }
+                else
+                {
+                    if (pPushedControl)
+                        pPushedControl->MouseLeave();
+                    m_rLastHit = 0;
+                }
             }
-            else if (!m_bLeftMouseDown && m_bLeftMouseDownLastFrame)
+            else
             {
-                ZGEOM* pPushed = ZGEOM::RefToPtr(m_rLastPushed);
-                if (pPushed && pPushed == pControl)
-                    Notify(ZWM_CLICK, static_cast<int>(m_rHitGeom), 0, pControl);
+                if (pHitControl)
+                {
+                    if (pHitControl != pPreviousHitControl)
+                    {
+                        pHitControl->MouseEnter(false);
+                        if (pPreviousHitControl)
+                            pPreviousHitControl->MouseLeave();
+                    }
+                    else if (pHitControl == pPushedControl)
+                    {
+                        pHitControl->Release();
+                        pHitControl->MouseEnter(true);
+                        m_rLastPushed = 0;
+                        pPushedControl = nullptr;
+
+                        const ZREF rControl = pHitControl->GetRef();
+                        Notify(ZWM_CLICK, mouseX, mouseY, pHitControl);
+                        pHitControl = static_cast<ZCONTROL*>(ZGEOM::RefToPtr(rControl));
+                    }
+
+                    m_rLastHit = pHitControl ? pHitControl->GetRef() : 0;
+                }
+                else
+                {
+                    if (pPreviousHitControl)
+                        pPreviousHitControl->MouseLeave();
+                    m_rLastHit = 0;
+                }
+
+                if (pPushedControl)
+                    pPushedControl->MouseLeave();
                 m_rLastPushed = 0;
             }
 
-            if (pLastHit != pHit)
-                m_rLastHit = pHit ? pHit->GetRef() : 0;
             m_bLeftMouseDownLastFrame = m_bLeftMouseDown;
         }
 

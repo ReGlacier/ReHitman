@@ -69,7 +69,7 @@ namespace Glacier
     {
         RTP::cBase::LoadObject(stream);
 
-        if (stream.TestStreamFilter(ISerializerStream::CONTENT_SavedGame))
+        if (stream.TestStreamFilter(1u << ISerializerStream::CONTENT_SavedGame))
         {
             BaseGeom()->LoadSave(stream, false);
 
@@ -139,7 +139,7 @@ namespace Glacier
     {
         RTP::cBase::SaveObject(stream);
 
-        if (stream.TestStreamFilter(ISerializerStream::CONTENT_SavedGame))
+        if (stream.TestStreamFilter(1u << ISerializerStream::CONTENT_SavedGame))
         {
             BaseGeom()->LoadSave(stream, true);
             stream.Exchange("Control", BaseGeom()->m_lControl);
@@ -1433,7 +1433,7 @@ namespace Glacier
 
     void ZGEOM::SetMatrix(const float (&mMat)[9])
     {
-        m_baseGeom->SetMat(&mMat[0]);
+        SetMat(*reinterpret_cast<const ZMat3x3*>(mMat));
     }
 
     void ZGEOM::GetPosition(float (& vPos)[3])
@@ -1445,8 +1445,7 @@ namespace Glacier
 
     void ZGEOM::SetPosition(float const (&vPos)[3])
     {
-        // It's unsafe to ZBaseGeom, but game do it
-        BaseGeom()->m_vPos = ZVector3 { vPos[0], vPos[1], vPos[2] };
+        SetPos(ZVector3 { vPos[0], vPos[1], vPos[2] });
     }
 
     void ZGEOM::GetInactive(bool&)
@@ -1843,7 +1842,7 @@ namespace Glacier
         {
             .m_Prev = nullptr,
             .m_Value = static_cast<int>(EBoundingBox::BOUNDING_Static),
-            .m_Name = "BOUNDING_Dynamic"
+            .m_Name = "BOUNDING_Static"
         };
 
         static ZEnumEntry NamespaceItem_3409_BOUNDING_Dynamic

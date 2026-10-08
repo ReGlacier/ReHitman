@@ -1,5 +1,6 @@
 #pragma once
 
+#include <Glacier/Glacier.h>
 #include <Glacier/Runtime/ZGEOMCLASSINFO.h>
 #include <Glacier/Runtime/ZROUTCLASSINFO.h>
 #include <Glacier/Runtime/ZFactory.h>
@@ -96,23 +97,26 @@
     REGISTER_GLACIER_GEOM_PURE_CLASS(ClassName, BaseClass, ClassName::m_TypeId, OldClassInfoAddr);
 
 #define DECLARE_ROUT_CLASS(Class, BaseClass, _FactoryName, RoutCases, Prio) \
-    static const Glacier::ZROUTCLASSINFO _##_FactoryName##_ClassInfo; \
     static Glacier::ZFactoryProducer<Glacier::ZBaseConRout, Class> Class##_Producer; \
+    static Glacier::ZFactoryProducer<Glacier::ZBaseConRout, Class> Class##_Producer2; \
     STATIC_CLASS_VAR(ClassName, Glacier::RTP::ZPropertyInfo, Info);
 
 #define DEFINE_ROUT_CLASS(Class, BaseClass, _FactoryName, RoutCases, Prio, PropertiesAddr, FirstProperty, SuperClass) \
-    const Glacier::ZROUTCLASSINFO Class::_##_FactoryName##_ClassInfo(\
+    GLACIER_API Glacier::ZROUTCLASSINFO BaseClass##_##_FactoryName##_ClassInfo(\
         #BaseClass "_" #_FactoryName, \
         sizeof(Class), \
         nullptr, \
         #_FactoryName, \
-        nullptr, \
-        RoutCases, \
+        #BaseClass, \
         Prio, \
-        #BaseClass \
+        RoutCases, \
+        nullptr \
     ); \
     Glacier::ZFactoryProducer<Glacier::ZBaseConRout, Class> Class::Class##_Producer { \
-        #_FactoryName, Class::_##_FactoryName##_ClassInfo \
+        #BaseClass "_" #_FactoryName, BaseClass##_##_FactoryName##_ClassInfo \
+    }; \
+    Glacier::ZFactoryProducer<Glacier::ZBaseConRout, Class> Class::Class##_Producer2 { \
+        #_FactoryName, BaseClass##_##_FactoryName##_ClassInfo \
     }; \
     STATIC_CLASS_VAR_IMPL(Class, Glacier::RTP::ZPropertyInfo, Info, PropertiesAddr, (Glacier::RTP::ZPropertyInfo { \
         .First = FirstProperty, \

@@ -55,9 +55,7 @@ namespace Glacier
         m_pButton = pResourceManager->GetButton(vPos, m_pColorSet, pGroup, m_iIndex, nullptr, nullptr,
             m_eAlignment, m_pButtonGraphic, m_iType, m_eFontType, true, false);
 
-        if (!m_pButton)
-            return ZGUIElementLink();
-
+        m_pButton->ForceNoLineBreak(m_bMouseColiOnHiddenObjects);
         SetText();
 
         ZVector2 v2Size;

@@ -146,7 +146,7 @@ namespace Glacier
         };
     }
 
-    STATIC_CLASS_VAR_IMPL(ZSTDOBJ, RTP::ZPropertyInfo, Info, 0x0097B694, (RTP::ZPropertyInfo {
+    STATIC_CLASS_VAR_IMPL(ZSTDOBJ, RTP::ZPropertyInfo, Info, 0x00806A48, (RTP::ZPropertyInfo {
         .First = cProperties::NamespaceItem_1286,
         .Super = &ZGEOM::Info,
         .Name = ZSTDOBJ::FactoryName

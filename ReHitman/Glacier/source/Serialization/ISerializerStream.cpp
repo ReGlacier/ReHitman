@@ -1,6 +1,8 @@
 #include <Glacier/Serializer/ISerializerStream.h>
 #include <Glacier/Serializer/ZSerializable.h>
 #include <Glacier/Serializer/ZSerializerVisitor.h>
+#include <Glacier/Data/ZEngineDataBase.h>
+#include <Glacier/System/ZSysInterface.h>
 #include <Glacier/ZSTL/REFTAB32.h>
 #include <Glacier/ZSTL/REFTAB.h>
 #include <Glacier/ZUniAssert.h>
@@ -97,6 +99,9 @@ namespace Glacier
 
     bool ISerializerStream::TestStreamFilter(uint32_t lStreamFilter) const
     {
+        // PC inlines this as ((1 << m_Content) & lStreamFilter) != 0, e.g. ZGEOM::LoadObject
+        // @ 0x004E8550 does ((1 << m_Content) & 2) != 0 for the savegame branch. Call sites
+        // must pass a one-hot bit mask: (1u << EContent), NOT the raw EContent value.
         return (lStreamFilter & (1u << m_Content)) != 0;
     }
 
@@ -220,7 +225,7 @@ namespace Glacier
             m_ProcessTable[PostProcessWrite++] = pSerializable;
 
         if (m_Content == CONTENT_SavedGame)
-            pSerializable->PostProcess(1u << m_Content, 0);
+            pSerializable->LoadSave(*this, false);
     }
 
     void IInputSerializerStream::SkipObject()
@@ -291,11 +296,21 @@ namespace Glacier
         ExchangeContainer(token, &count);
         pRefTab->Clear();
 
+        const bool savedGame = TestStreamFilter(1u << CONTENT_SavedGame);
         for (uint32_t i = 0; i < count; ++i)
         {
-            uint32_t ref = 0;
-            Exchange(ZToken::Void, ref);
-            pRefTab->Add(ref);
+            if (savedGame)
+            {
+                uint32_t ref = 0;
+                Exchange(ZToken::Void, ref);
+                pRefTab->Add(ref);
+            }
+            else
+            {
+                const char* pszRefName = nullptr;
+                Exchange(ZToken::Void, pszRefName);
+                pRefTab->Add(g_pEngineData->GetREFByName(pszRefName));
+            }
         }
     }
 }

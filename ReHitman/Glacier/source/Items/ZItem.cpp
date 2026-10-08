@@ -779,7 +779,7 @@ namespace Glacier
     // ZSerializable override, PC 0x513CF0. Sorted tables serialize refs only, not their sort keys.
     void ZItem::PostSave(ISerializerStream& stream)
     {
-        if (!stream.TestStreamFilter(2))
+        if (!stream.TestStreamFilter(1u << ISerializerStream::CONTENT_SavedGame))
             return;
 
         SaveStateTable(stream, "m_pStateRemoveCount", *m_pStateRemove);
@@ -791,7 +791,7 @@ namespace Glacier
     // ZSerializable override, PC 0x513A90. Tables are populated, not cleared or reallocated.
     bool ZItem::PostLoad(ISerializerStream& stream)
     {
-        if (stream.TestStreamFilter(2))
+        if (stream.TestStreamFilter(1u << ISerializerStream::CONTENT_SavedGame))
         {
             m_NewItem = false;
             LoadStateTable(stream, "m_pStateRemoveCount", *m_pStateRemove);

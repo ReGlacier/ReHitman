@@ -263,8 +263,8 @@ namespace
 
         ZMSGID RegisterZMsg(const char* name, uint32_t forcedValue, const char* file, int line) override
         {
-            // The production registry retains a pointer into its temporary MYSTR.
-            // Isolate that dangling-key bug, not the emitter's message dispatch.
+            // Keep the emitter's pre-registered Activate id while forwarding all
+            // other names to the fixture's shared engine-data registry.
             if (name && _stricmp(name, "Activate") == 0)
                 return Activate;
             return Original.RegisterZMsg(name, forcedValue, file, line);
@@ -298,6 +298,14 @@ namespace
         // buffer, and ZGEOM::RefToPtr continues to resolve through its singleton.
         StableActivateEngineData* LoopEngineData = nullptr;
     };
+}
+
+TEST_F(ZParticleEmitterTest, MessageRegistrationKeepsStableOwnedKeys)
+{
+    const ZMSGID activate = EngineData().RegisterZMsg("ACTIVATE", 0, __FILE__, __LINE__);
+
+    EXPECT_EQ(activate, Emitter->m_msgActivate);
+    EXPECT_STREQ(EngineData().GetZMsgName(activate), "activate");
 }
 
 TEST_F(ZParticleEmitterTest, PcFlagBitsOccupyByte74WithoutTouchingClocks)

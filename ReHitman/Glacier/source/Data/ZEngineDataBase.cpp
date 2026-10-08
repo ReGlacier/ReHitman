@@ -1066,11 +1066,11 @@ namespace Glacier
         }
         ZASSERT(m_iNumRegisteredMessages < MAXNRREGISTERMESSAGES);
 
-        // Store entity to hashtable
-        m_pZMessageHash->Put(pFinalMessage, lMsgNumber, true);
-
-        // And to ZMSGID -> const char* table too
+        // Keep an owned, interned copy before storing the raw key pointer in the hash.
+        // The temporary MYSTR is destroyed on return, while ZPStrHash does not copy keys.
         m_ZMsgStrings[lMsgNumber] = pFinalMessage;
+        const char* pStoredMessage = m_ZMsgStrings[lMsgNumber];
+        m_pZMessageHash->Put(pStoredMessage, lMsgNumber, true);
 
         return static_cast<ZMSGID>(lMsgNumber);
     }
@@ -2753,7 +2753,7 @@ namespace Glacier
                 pClusterSlots[lListIndex] = pBaseGeom + 1;
                 ZASSERT(pBaseGeom);
 
-                if (ForceExtraGeom() || pCompiled->CanExtraGeomBeZero())
+                if (ForceExtraGeom() || !pCompiled->CanExtraGeomBeZero())
                 {
                     ZGeomBuffer::Instance().AllocGeom(pszName, pCompiled->lGeomType, pBaseGeom);
 
@@ -2893,9 +2893,7 @@ namespace Glacier
         for (auto* pBaseGeom = m_pRoot->BaseGeom(); pBaseGeom; m_pRoot->RecurGetNext(&pBaseGeom))
         {
             ZGEOM* pGeom = pBaseGeom->GetGeom();
-            const bool bIsRoom = pGeom
-                ? ((pGeom->GetObjectId() & ZROOM::m_Mask) == ZROOM::m_Id)
-                : pBaseGeom->IsDerivedFrom<ZROOM>();
+            const bool bIsRoom = pGeom ? ((pGeom->GetObjectId() & ZROOM::m_Mask) == ZROOM::m_Id) : pBaseGeom->IsDerivedFrom<ZROOM>();
             if (bIsRoom && pGeom)
                 reinterpret_cast<ZROOM*>(pGeom)->RemapRefs(pGeomNrToRef, lNrGeomNrRefs);
         }
@@ -2973,9 +2971,8 @@ namespace Glacier
         {
             static ZTokenCache ControllerNameToken { "ControllerName" };
 
-            in.GetToken(&ControllerNameToken);
             const char* pszEventName;
-            in.ExchangeData(pszEventName);
+            in.Exchange(ControllerNameToken, pszEventName);
 
             auto* pEvent = pObject->GetGeom()->AddEvent(pszEventName);
             if (pEvent)
@@ -2993,6 +2990,7 @@ namespace Glacier
             else
             {
                 ZWARN2("ZEngineDataBase::LoadProperiesRecursive: Skipped event '%s' of object '%s' due required event not found", pszEventName, pszName);
+                ZASSERT(false); // It's safe assert - we may skip it, but game may crash later.
                 in.SkipObject();
             }
         }

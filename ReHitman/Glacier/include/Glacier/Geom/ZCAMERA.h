@@ -13,6 +13,14 @@ namespace Glacier
     class ZRender;
     class ZBaseGeom;
 
+    enum ZCamAspectParms : int32_t
+    {
+        CAMERA_ASPECT_NORMAL = 0,
+        CAMERA_ASPECT_WIDESCREEN = 1,
+        CAMERA_ASPECT_PANAVISION = 2,
+        CAMERA_ASPECT_FORCE_4_3 = 3,
+    };
+
 
     struct SScreenSelect
     {
@@ -82,9 +90,25 @@ namespace Glacier
 
 		// methods
 		ZCAMERA(const char* psName, ZBaseGeom* pBaseGeom);
-		void SetFogEnabled(bool* bEnabled);
-		bool IsFogEnabled();
 		int GetCameraCon() const;
+
+            // RTP virtual properties
+            void GetBackColProperty(int32_t (&color)[3]);
+            void SetBackColProperty(const int32_t (&color)[3]);
+            void GetFOVProperty(float& fov);
+            void SetFOVProperty(const float& fov);
+            void GetTargetSubWindow(int32_t& targetSubWindow);
+            void SetTargetSubWindow(const int32_t& targetSubWindow);
+            void GetWindowListPri(int32_t& windowListPri);
+            void SetWindowListPri(const int32_t& windowListPri);
+            void GetAspect(ZCamAspectParms& aspect);
+            void SetAspect(const ZCamAspectParms& aspect);
+            void GetFogEnabled(bool& enabled);
+            void SetFogEnabled(const bool& enabled);
+            void GetDisableGates(bool& disableGates);
+            void SetDisableGates(const bool& disableGates);
+            void GetWinPos(float (&winPos)[4]);
+            void SetWinPos(const float (&winPos)[4]);
 
         // members
         ZBaseGeom* m_AlwaysDrawGeoms[2];

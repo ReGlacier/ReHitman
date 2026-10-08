@@ -73,6 +73,63 @@ namespace Glacier
 
     ZXMLGUISystem::~ZXMLGUISystem() = default;
 
+    // PC 0x593BE0.
+    float ZMapping::MapFunction(float fValue)
+    {
+        return fValue;
+    }
+
+    // PC 0x593B90.
+    float ZEaseIn::MapFunction(float fValue)
+    {
+        float fResult = fValue;
+        for (int32_t i = 1; i < m_iPolyDegree; ++i)
+            fResult *= fValue;
+        return fResult;
+    }
+
+    // PC 0x593C40.
+    bool ZMapping::FrameUpdate()
+    {
+        const float fCurrentTime = static_cast<float>(
+            m_bRunWhenPause ? g_pSysInterface->m_fActualTime : g_pSysInterface->FrameTime);
+        const float fStartTime = static_cast<float>(m_StartTime);
+
+        if (fCurrentTime < fStartTime)
+            return false;
+
+        const float fTimeInterval = static_cast<float>(m_TimeInterval);
+        if (fCurrentTime >= fStartTime + fTimeInterval)
+        {
+            m_fCurVal = m_fDstVal;
+            return true;
+        }
+
+        float fStartVal = m_fStartVal;
+        float fFactor = (fCurrentTime - fStartTime) / fTimeInterval;
+        float fDelta = m_fDstVal - fStartVal;
+
+        if (m_bMirror)
+        {
+            if (fFactor > 0.5f)
+            {
+                fFactor = 1.0f - fFactor;
+                fStartVal = m_fDstVal;
+                fDelta = -fDelta;
+            }
+
+            fFactor *= 2.0f;
+            fDelta *= 0.5f;
+        }
+
+        if (m_bFlip)
+            m_fCurVal = (1.0f - MapFunction(1.0f - fFactor)) * fDelta + fStartVal;
+        else
+            m_fCurVal = MapFunction(fFactor) * fDelta + fStartVal;
+
+        return false;
+    }
+
     int ZXMLGUISystem::Command(Glacier::ZMSGID command, Glacier::ZDATA data)
     {
         if (g_msgCreateViews == command)
@@ -86,6 +143,24 @@ namespace Glacier
             static_cast<ZWMEVENT*>(data)->Return = true;
 
         return 0;
+    }
+
+    // PC 0x567660.
+    bool ZXMLGUISystem::IsOnStack(const char* pszWindow) const
+    {
+        for (int32_t i = 0; i < m_iNumOfWindows; ++i)
+        {
+            if (std::strcmp(m_apWindowStack[i]->GetName(), pszWindow) == 0)
+                return true;
+        }
+
+        for (int32_t i = 0; i < m_iNumOfTRCWindows; ++i)
+        {
+            if (std::strcmp(m_apTRCWindows[i]->GetName(), pszWindow) == 0)
+                return true;
+        }
+
+        return false;
     }
 
     bool ZXMLGUISystem::OnSliderChange(ZREF rSlider, uint32_t iValue)
@@ -502,6 +577,40 @@ namespace Glacier
             bool bPush = (m_RollBackParams.sPushWindow != m_RollBackParams.sWindow);
             RollBack(m_RollBackParams.sWindow.c_str(), pszPush, bPush, m_RollBackParams.bKeepRollbackWindow);
         }
+    }
+
+    void ZXMLGUISystem::ActivateMenu(const char* pszMenuName, bool bShowMouse)
+    {
+        if (m_iNumOfWindows == 0)
+        {
+            ActivateFrameUpdate(true);
+
+            ZWINDOWS* pSystem = GetSystem();
+            if (!g_pSysInterface->m_bUseGameController)
+                pSystem->SetShowMouse(bShowMouse);
+            pSystem->EnableFade(true);
+
+            if (!m_bGot3dBackground)
+            {
+                g_pEngineData->m_bPause = true;
+                PauseMenuAudio(true);
+            }
+
+            if (m_pBackgroundCam)
+            {
+                if (!m_bAddBackgroundCamAnd3DCams)
+                    m_pBackgroundCam->m_lGeomControl |= 0x8000u;
+                m_pBackgroundCam->MakeActive();
+            }
+            if (m_pMenuCam)
+                m_pMenuCam->MakeActive();
+            if (m_pDialogCam)
+                m_pDialogCam->MakeActive();
+            if (m_pTRCCam)
+                m_pTRCCam->MakeActive();
+        }
+
+        OpenWindow(pszMenuName, true, false);
     }
 
     void ZXMLGUISystem::OpenWindow(const char* pszWindowName, bool bPushOnStack, bool bResetStack)
@@ -1683,6 +1792,17 @@ namespace Glacier
         }
     }
 
+    // PC 0x568580, vtable slot 12.
+    const RTP::ZPropertyInfo& ZXMLGUISystem::GetProperties() const
+    {
+        return Info;
+    }
+
+    const RTP::ZPropertyInfo& ZXMLGUISystem::Properties()
+    {
+        return Info;
+    }
+
 #   pragma region " --- RTTI --- "
     namespace cProperties
     {
@@ -1719,7 +1839,7 @@ namespace Glacier
         0,
         0x0080FE30,
         cProperties::rResources,
-        ZWINDOW
+        ZEventBase
     );
 #   pragma endregion
 }

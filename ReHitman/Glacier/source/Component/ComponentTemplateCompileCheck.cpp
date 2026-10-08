@@ -15,6 +15,10 @@ namespace Glacier
         static ZComponentId ComponentId() { return "TemplateCompileGlobal"; }
     };
 
+    template <>
+    TemplateCompileGlobal*
+    ZComponentSingleton<TemplateCompileGlobal, ZGlobalComponentBase>::m_pInstance = nullptr;
+
     static_assert(ZComponentProducer<TemplateCompileComponent>::GROUP_ID == 0);
     static_assert(ZComponentManagerProducer<TemplateCompileGlobal>::GROUP_ID == 1);
     using TemplateCompileProducer = ZComponentProducer<TemplateCompileComponent>;

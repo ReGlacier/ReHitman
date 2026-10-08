@@ -2,6 +2,7 @@
 #include <Glacier/Geom/ZROOM.h>
 #include <Glacier/Geom/ZGROUP.h>
 #include <Glacier/Geom/ZLIGHT.h>
+#include <Glacier/Geom/ZENVIRONMENT.h>
 #include <Glacier/Audio/ZSoundDllBase.h>
 #include <Glacier/ZSTL/StringUtils.h>
 #include <Glacier/ZSTL/REFTAB32.h>
@@ -574,6 +575,67 @@ namespace Glacier
         vPos += pExit->p1;
     }
 
+    void ZROOM::GetNotInRoomTree(bool& bNotInRoomTree)
+    {
+        bNotInRoomTree = (RoomControl() & ZROOM_NOT_IN_TREE) != 0;
+    }
+
+    void ZROOM::SetNotInRoomTree(const bool& bNotInRoomTree)
+    {
+        SetRoomControl(bNotInRoomTree ? ZROOM_NOT_IN_TREE : 0, bNotInRoomTree ? 0 : ZROOM_NOT_IN_TREE);
+    }
+
+    void ZROOM::GetDisableAudioEvents(bool& bDisableAudioEvents)
+    {
+        bDisableAudioEvents = (RoomControl() & 8) != 0;
+    }
+
+    void ZROOM::SetDisableAudioEvents(const bool& bDisableAudioEvents)
+    {
+        SetRoomControl(bDisableAudioEvents ? 8 : 0, bDisableAudioEvents ? 0 : 8);
+    }
+
+    void ZROOM::GetExitsOffset(int32_t& lOffset)
+    {
+        ZASSERT(false);
+        lOffset = 0;
+    }
+
+    void ZROOM::SetExitsOffset(const int32_t& lOffset)
+    {
+        m_pExits = reinterpret_cast<ZExit*>(g_pSysInterface->m_pEngineData->GetStaticBuffer() + lOffset);
+    }
+
+    void ZROOM::GetNeighborsOffset(int32_t& lOffset)
+    {
+        ZASSERT(false);
+        lOffset = 0;
+    }
+
+    void ZROOM::SetNeighborsOffset(const int32_t& lOffset)
+    {
+        m_pNeighborRooms = reinterpret_cast<ZNeighborRoom*>(g_pSysInterface->m_pEngineData->GetStaticBuffer() + lOffset);
+    }
+
+    void ZROOM::GetEnvironment(ZGEOMREF& rEnvironment)
+    {
+        ZASSERT(false);
+        rEnvironment.m_Value = 0;
+    }
+
+    void ZROOM::SetEnvironment(const ZGEOMREF& rEnvironment)
+    {
+        if (!rEnvironment.m_Value)
+        {
+            m_pEnvironment = nullptr;
+            return;
+        }
+
+        auto* pEnvironment = ZGEOM::RefToPtr(rEnvironment.GetRef());
+        ZASSERT(pEnvironment && (pEnvironment->GetObjectId() & ZENVIRONMENT::m_Mask) == ZENVIRONMENT::m_Id);
+        m_pEnvironment = pEnvironment->BaseGeom();
+    }
+
     uint32_t ZROOM::GetExitsIndicesInsideBox(uint16_t* pExitIndices, uint32_t maxCount, const ZMat3x3& mMat, const ZVector3& vPos, const ZVector3& vSize)
     {
         if (!m_lNrExits)
@@ -613,102 +675,148 @@ namespace Glacier
 #   pragma region " --- RTTI --- "
     namespace cProperties
     {
-        static RTP::ZDataProperty<REFTAB*> NamespaceItem_2074
-        {
-            .m_Node = {
-                .m_Next = nullptr,
-                .m_Name = "m_pActorsAwareOfBrokenLight",
-                .m_Filter = 2
-            },
+        static ZEnumEntry NoiseLevelEntries[] = {
+            {nullptr, ZROOM::eSuperQuiet, "eSuperQuiet"},
+            {&NoiseLevelEntries[0], ZROOM::eQuiet, "eQuiet"},
+            {&NoiseLevelEntries[1], ZROOM::eNormal, "eNormal"},
+            {&NoiseLevelEntries[2], ZROOM::eNoisy, "eNoisy"},
+            {&NoiseLevelEntries[3], ZROOM::eVeryNoisy, "eVeryNoisy"},
+            {&NoiseLevelEntries[4], ZROOM::eNoEvents, "eNoEvents"}
+        };
+        static ZEnumInfo NoiseLevelInfo { &NoiseLevelEntries[5], "ENoiseLevel", sizeof(ZROOM::ENoiseLevel) };
+
+        static ZEnumEntry LocationEntries[] = {
+            {nullptr, ZROOM::eUNDEFINED, "eUNDEFINED"},
+            {&LocationEntries[0], ZROOM::eOUTSIDE, "eOUTSIDE"},
+            {&LocationEntries[1], ZROOM::eINSIDE, "eINSIDE"},
+            {&LocationEntries[2], ZROOM::eBOTH, "eBOTH"}
+        };
+        static ZEnumInfo LocationInfo { &LocationEntries[3], "ELocation", sizeof(ZROOM::ELocation) };
+
+        static RTP::ZDataProperty<float[3]> Wind {
+            .m_Node = { .m_Next = nullptr, .m_Name = "m_vWind", .m_Filter = 1 },
+            .m_VirtualTable = &RTP::VirtualTables::Data_float_3,
+            .m_Offset = reinterpret_cast<float(*)[3]>(CLASS_PROPERTY(ZROOM, m_vWind))
+        };
+
+        static RTP::ZVirtualProperty<ZGEOMREF> EnvironmentLight {
+            .m_Node = { .m_Next = Wind, .m_Name = "EnvironmentLight", .m_Filter = 1 },
+            .m_VirtualTable = &RTP::VirtualTables::Virtual_ZGEOMREF,
+            .m_Get = &ZROOM::GetEnvironment,
+            .m_Set = &ZROOM::SetEnvironment
+        };
+
+        static RTP::ZVirtualProperty<int> NeighborsOffset {
+            .m_Node = { .m_Next = EnvironmentLight, .m_Name = "NeighborsOffset", .m_Filter = 1 },
+            .m_VirtualTable = &RTP::VirtualTables::Virtual_int,
+            .m_Get = &ZROOM::GetNeighborsOffset,
+            .m_Set = &ZROOM::SetNeighborsOffset
+        };
+
+        static RTP::ZVirtualProperty<int> ExitOffsets {
+            .m_Node = { .m_Next = NeighborsOffset, .m_Name = "ExitOffsets", .m_Filter = 1 },
+            .m_VirtualTable = &RTP::VirtualTables::Virtual_int,
+            .m_Get = &ZROOM::GetExitsOffset,
+            .m_Set = &ZROOM::SetExitsOffset
+        };
+
+        static RTP::ZVirtualProperty<bool> DisableAudioEvents {
+            .m_Node = { .m_Next = ExitOffsets, .m_Name = "DisableAudiEvt", .m_Filter = 1 },
+            .m_VirtualTable = &RTP::VirtualTables::Virtual_bool,
+            .m_Get = &ZROOM::GetDisableAudioEvents,
+            .m_Set = &ZROOM::SetDisableAudioEvents
+        };
+
+        static RTP::ZVirtualProperty<bool> NotInRoomData {
+            .m_Node = { .m_Next = DisableAudioEvents, .m_Name = "NotInRoomData", .m_Filter = 1 },
+            .m_VirtualTable = &RTP::VirtualTables::Virtual_bool,
+            .m_Get = &ZROOM::GetNotInRoomTree,
+            .m_Set = &ZROOM::SetNotInRoomTree
+        };
+
+        static RTP::ZDataProperty<ZRawData> StaticShadowSampleData {
+            .m_Node = { .m_Next = NotInRoomData, .m_Name = "m_StaticShadowSampleData", .m_Filter = 1 },
+            .m_VirtualTable = &RTP::VirtualTables::Data_ZRawData,
+            .m_Offset = CLASS_PROPERTY(ZROOM, m_StaticShadowSampleData)
+        };
+
+        static RTP::ZEnumProperty LocationState {
+            .m_Node = { .m_Next = StaticShadowSampleData, .m_Name = "m_eLocationState", .m_Filter = 3 },
+            .m_VirtualTable = &RTP::VirtualTables::Enum,
+            .m_Offset = CLASS_PROPERTY(ZROOM, m_eLocationState),
+            .m_Info = &LocationInfo
+        };
+
+        static RTP::ZEnumProperty NoiseLevel {
+            .m_Node = { .m_Next = LocationState, .m_Name = "m_eNoiseLevel", .m_Filter = 1 },
+            .m_VirtualTable = &RTP::VirtualTables::Enum,
+            .m_Offset = CLASS_PROPERTY(ZROOM, m_eNoiseLevel),
+            .m_Info = &NoiseLevelInfo
+        };
+
+        static RTP::ZDataProperty<uint32_t> MusicId {
+            .m_Node = { .m_Next = NoiseLevel, .m_Name = "m_lMusicId", .m_Filter = 2 },
+            .m_VirtualTable = &RTP::VirtualTables::Data_uint,
+            .m_Offset = CLASS_PROPERTY(ZROOM, m_lMusicId)
+        };
+
+        static RTP::ZDataProperty<uint32_t> RoomControlProperty {
+            .m_Node = { .m_Next = MusicId, .m_Name = "m_lRoomControl", .m_Filter = 2 },
+            .m_VirtualTable = &RTP::VirtualTables::Data_uint,
+            .m_Offset = CLASS_PROPERTY(ZROOM, m_lRoomControl)
+        };
+
+        static RTP::ZDataProperty<REFTAB*> ActorsAwareOfBrokenLight {
+            .m_Node = { .m_Next = RoomControlProperty, .m_Name = "m_pActorsAwareOfBrokenLight", .m_Filter = 2 },
             .m_VirtualTable = &RTP::VirtualTables::Data_REFTAB_ptr,
             .m_Offset = CLASS_PROPERTY(ZROOM, m_pActorsAwareOfBrokenLight)
         };
 
-        static RTP::ZDataProperty<REFTAB> NamespaceItem_2073
-        {
-            .m_Node = {
-                .m_Next = NamespaceItem_2074,
-                .m_Name = "m_FurnitureList",
-                .m_Filter = 2
-            },
-            .m_VirtualTable = VirtualTable_DP__3,
+        static RTP::ZDataProperty<REFTAB> FurnitureList {
+            .m_Node = { .m_Next = ActorsAwareOfBrokenLight, .m_Name = "m_FurnitureList", .m_Filter = 2 },
+            .m_VirtualTable = &RTP::VirtualTables::Data_REFTAB,
             .m_Offset = CLASS_PROPERTY(ZROOM, m_FurnitureList)
         };
 
-        static RTP::ZDataProperty<REFTAB> NamespaceItem_2072
-        {
-            .m_Node = {
-                .m_Next = NamespaceItem_2073,
-                .m_Name = "m_LightSwitches",
-                .m_Filter = 2
-            },
-            .m_VirtualTable = VirtualTable_DP__3,
+        static RTP::ZDataProperty<REFTAB> LightSwitches {
+            .m_Node = { .m_Next = FurnitureList, .m_Name = "m_LightSwitches", .m_Filter = 2 },
+            .m_VirtualTable = &RTP::VirtualTables::Data_REFTAB,
             .m_Offset = CLASS_PROPERTY(ZROOM, m_LightSwitches)
         };
 
-        static RTP::ZDataProperty<uint32_t> NamespaceItem_2071
-        {
-            .m_Node = {
-                .m_Next = NamespaceItem_2072,
-                .m_Name = "m_iLightState",
-                .m_Filter = 2
-            },
-            .m_VirtualTable = VirtualTable_DP__6,
+        static RTP::ZDataProperty<uint32_t> LightState {
+            .m_Node = { .m_Next = LightSwitches, .m_Name = "m_iLightState", .m_Filter = 2 },
+            .m_VirtualTable = &RTP::VirtualTables::Data_uint,
             .m_Offset = CLASS_PROPERTY(ZROOM, m_iLightState)
         };
 
-        static RTP::ZDataProperty<uint32_t> NamespaceItem_2070
-        {
-            .m_Node = {
-                .m_Next = NamespaceItem_2071,
-                .m_Name = "m_iLastVisibleFrameCount",
-                .m_Filter = 2
-            },
-            .m_VirtualTable = VirtualTable_DP__6,
+        static RTP::ZDataProperty<uint32_t> LastVisibleFrameCount {
+            .m_Node = { .m_Next = LightState, .m_Name = "m_iLastVisibleFrameCount", .m_Filter = 2 },
+            .m_VirtualTable = &RTP::VirtualTables::Data_uint,
             .m_Offset = CLASS_PROPERTY(ZROOM, m_iLastVisibleFrameCount)
         };
 
-        static RTP::ZDataProperty<ZAUDIOREF> NamespaceItem_2069
-        {
-            .m_Node = {
-                .m_Next = NamespaceItem_2070,
-                .m_Name = "m_dwRoomRef",
-                .m_Filter = 3
-            },
-            .m_VirtualTable = VirtualTable_DP__21,
+        static RTP::ZDataProperty<ZAUDIOREF> RoomRef {
+            .m_Node = { .m_Next = LastVisibleFrameCount, .m_Name = "m_dwRoomRef", .m_Filter = 3 },
+            .m_VirtualTable = &RTP::VirtualTables::Data_ZAUDIOREF,
             .m_Offset = CLASS_PROPERTY(ZROOM, m_dwRoomRef)
         };
 
-        static RTP::ZDataProperty<int> NamespaceItem_2068
-        {
-            .m_Node = {
-                .m_Next = NamespaceItem_2069,
-                .m_Name = "m_lSoundGraphId",
-                .m_Filter = 2
-            },
-            .m_VirtualTable = VirtualTable_DP__7,
+        static RTP::ZDataProperty<int> SoundGraphId {
+            .m_Node = { .m_Next = RoomRef, .m_Name = "m_lSoundGraphId", .m_Filter = 2 },
+            .m_VirtualTable = &RTP::VirtualTables::Data_int,
             .m_Offset = CLASS_PROPERTY(ZROOM, m_lSoundGraphId)
         };
 
-        static RTP::ZDataProperty<uint8_t> NamespaceItem_2067
-        {
-            .m_Node = {
-                .m_Next = NamespaceItem_2068,
-                .m_Name = "m_lNrNeighborRooms",
-                .m_Filter = 1
-            },
-            .m_VirtualTable = VirtualTable_DP__32,
+        static RTP::ZDataProperty<uint8_t> NeighborRoomCount {
+            .m_Node = { .m_Next = SoundGraphId, .m_Name = "m_lNrNeighborRooms", .m_Filter = 1 },
+            .m_VirtualTable = &RTP::VirtualTables::Data_uchar,
             .m_Offset = CLASS_PROPERTY(ZROOM, m_lNrNeighborRooms)
         };
 
-        static RTP::ZDataProperty<uint32_t> NamespaceItem_2065
-        {
-            .m_Node = {
-                .m_Next = NamespaceItem_2067,
-                .m_Name = "m_lNrExits",
-                .m_Filter = 1
-            },
-            .m_VirtualTable = VirtualTable_DP__6,
+        static RTP::ZDataProperty<uint32_t> ExitCount {
+            .m_Node = { .m_Next = NeighborRoomCount, .m_Name = "m_lNrExits", .m_Filter = 1 },
+            .m_VirtualTable = &RTP::VirtualTables::Data_uint,
             .m_Offset = CLASS_PROPERTY(ZROOM, m_lNrExits)
         };
     }
@@ -719,7 +827,7 @@ namespace Glacier
         0x0097B548, // OldClassInfoAddr
         "ZROOM", // FactoryName
         0x0076E998, // FactoryNameAddr
-        cProperties::NamespaceItem_2065, // FirstProperty
+        cProperties::ExitCount, // FirstProperty PC node 0x0080E33C
         0x0080E35C, // PropertiesAddr
         0x0097B4D4, // IdAddr
         0x0097B4D8  // MaskAddr

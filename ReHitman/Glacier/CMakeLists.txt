@@ -28,9 +28,6 @@ file(GLOB_RECURSE GLACIER_SOURCES CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/source/*.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source/*.h
 )
-# Registrar discovery below reads source contents, so changing a registration
-# macro in an existing file must also trigger CMake regeneration.
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${GLACIER_SOURCES})
 
 set(GLACIER_ASM_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/source/EventBase/ScriptCoroutineScheduler.asm
@@ -118,34 +115,12 @@ set(GLACIER_ALL_SOURCES ${GLACIER_SOURCES} ${GLACIER_ASM_SOURCES})
 
 option(REHITMAN_BUILD_TESTS "Build ReHitman tests" ON)
 
-# Game target
-# Material registration still lives in the exe until its TU can be moved here.
-list(FILTER GLACIER_ALL_SOURCES EXCLUDE REGEX "ZRenderMaterialClassesD3D\\.cpp$")
-
-# MSVC does not extract a static-library member solely for its CRT initializer.
-# Discover every geom registrar TU from the normal registration macros and put
-# those objects directly into final binaries. Adding another reversed class
-# requires no CMake update: using the standard macro is enough.
-set(GLACIER_REGISTRAR_SOURCES)
-foreach(source_file IN LISTS GLACIER_SOURCES)
-    file(READ "${source_file}" source_contents)
-    if(source_contents MATCHES "DECLARE_GEOM_CLASS_(IMPL|PURE_IMPL)[ \\t\\r\\n]*\\(" OR
-       source_contents MATCHES "REGISTER_GLACIER_GEOM_(CLASS|BASE_CLASS|PURE_CLASS)[ \\t\\r\\n]*\\(")
-        list(APPEND GLACIER_REGISTRAR_SOURCES "${source_file}")
-    endif()
-endforeach()
-
-set(GLACIER_ARCHIVE_SOURCES ${GLACIER_ALL_SOURCES})
-list(REMOVE_ITEM GLACIER_ARCHIVE_SOURCES ${GLACIER_REGISTRAR_SOURCES})
-
-add_library(GlacierRegistrars OBJECT ${GLACIER_REGISTRAR_SOURCES})
-add_library(Glacier STATIC
-    ${GLACIER_ARCHIVE_SOURCES}
-    $<TARGET_OBJECTS:GlacierRegistrars>
-)
+# Game target. Final executables link this archive with WHOLE_ARCHIVE so every
+# registration TU and its CRT initializer are retained.
+add_library(Glacier STATIC ${GLACIER_ALL_SOURCES})
 add_library(G1::Core ALIAS Glacier)
 
-foreach(glacier_target GlacierRegistrars Glacier)
+foreach(glacier_target Glacier)
     target_include_directories(${glacier_target} PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/include
         ${CMAKE_CURRENT_SOURCE_DIR}/../Modules/BinkVideoInterface
@@ -153,7 +128,7 @@ foreach(glacier_target GlacierRegistrars Glacier)
     )
 endforeach()
 
-foreach(glacier_target GlacierRegistrars Glacier)
+foreach(glacier_target Glacier)
     if(DXSDK_LIB_DIR)
         target_link_directories(${glacier_target} PUBLIC ${DXSDK_LIB_DIR})
     endif()
@@ -169,17 +144,12 @@ foreach(glacier_target GlacierRegistrars Glacier)
     )
 endforeach()
 
-# Test target: mirror the production split, but compile both halves with the
-# test assertion/runtime definitions.
+# Test target: compile the same sources with the test assertion/runtime definitions.
 if(REHITMAN_BUILD_TESTS)
-    add_library(GlacierTestRegistrars OBJECT ${GLACIER_REGISTRAR_SOURCES})
-    add_library(GlacierTest STATIC
-        ${GLACIER_ARCHIVE_SOURCES}
-        $<TARGET_OBJECTS:GlacierTestRegistrars>
-    )
+    add_library(GlacierTest STATIC ${GLACIER_ALL_SOURCES})
     add_library(G1::TestCore ALIAS GlacierTest)
 
-    foreach(test_target GlacierTestRegistrars GlacierTest)
+    foreach(test_target GlacierTest)
         target_include_directories(${test_target} PUBLIC
             ${CMAKE_CURRENT_SOURCE_DIR}/include
             ${CMAKE_CURRENT_SOURCE_DIR}/../Modules/BinkVideoInterface

@@ -2,9 +2,11 @@
 #include <Glacier/Serializer/ZSerializable.h>
 #include <Glacier/Serializer/ZPackedDictionary.h>
 #include <Glacier/Serializer/ZSerializerVisitor.h>
+#include <Glacier/RTP/Base.h>
 #include <Glacier/ZSTL/zstring.h>
 #include <Glacier/ZUniAssert.h>
 
+#include <cstdio>
 #include <cstring>
 
 
@@ -87,6 +89,21 @@ namespace Glacier
             return ZSuccess(true);
 
         const auto foundTag = static_cast<ZPackedStream::ETag>(m_DataStream->Get<uint8_t>());
+        if (foundTag != eTag)
+        {
+            const char* pszClass = RTP::GetSerializationClassContext();
+            const char* pszProperty = RTP::GetSerializationPropertyContext();
+            printf("ZPackedInput::CheckTag expected %s (%u), got %s (%u), type=0x%X content=%d, class=%s property=%s\n",
+                ZPackedStream::GetName(eTag),
+                static_cast<unsigned int>(eTag),
+                ZPackedStream::GetName(foundTag),
+                static_cast<unsigned int>(foundTag),
+                static_cast<unsigned int>(m_Type),
+                static_cast<int>(m_Content),
+                pszClass ? pszClass : "<unknown>",
+                pszProperty ? pszProperty : "<none>");
+        }
+
         return ZSuccess(foundTag == eTag);
     }
 
@@ -95,7 +112,7 @@ namespace Glacier
         if (!CheckType(TYPE_Dictionary))
             return ZSuccess(true);
 
-        const ZToken foundToken(m_DataStream->Get<uint32_t>());
+        const ZToken foundToken(m_DataStream->GetAndChangeEndiannessIfRequired<uint32_t>());
         return ZSuccess(foundToken == token || token == ZToken::Joker);
     }
 
@@ -421,6 +438,10 @@ namespace Glacier
         return true;
     }
 
+    // PC 0x00458A10. Consumes the array opcode, verifies the dictionary token and reads the
+    // element count. Retail never validates the opcode/count here (reads are discarded, the
+    // count parameter is unused), so the ZASSERTs below are stricter than the original binary
+    // and only exist to catch stream desyncs.
     void ZPackedInput::BeginArray(const ZToken token, const unsigned int count)
     {
         ZSuccess tag = token == ZToken::Void ? CheckTag(ZPackedStream::TAG_Array) : CheckTag(ZPackedStream::TAG_NamedArray);
@@ -434,11 +455,12 @@ namespace Glacier
 
         if (CheckType(TYPE_Tags))
         {
-            const uint32_t storedCount = m_DataStream->Get<uint32_t>();
+            const uint32_t storedCount = m_DataStream->GetAndChangeEndiannessIfRequired<uint32_t>();
             ZASSERT(storedCount == count);
         }
     }
 
+    // PC 0x00458A90. Consumes the end-of-array opcode (unchecked in retail).
     void ZPackedInput::EndArray()
     {
         ZSuccess tag = CheckTag(ZPackedStream::TAG_EndArray);

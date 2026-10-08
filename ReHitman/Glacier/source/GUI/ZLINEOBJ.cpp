@@ -1,4 +1,5 @@
 #include <Glacier/GUI/ZLINEOBJ.h>
+#include <Glacier/GUI/ZExtCharObj.h>
 #include <Glacier/GUI/Font/ZFONT.h>
 #include <Glacier/GUI/ZWINDOWS.h>
 #include <Glacier/Data/ZEngineDataBase.h>
@@ -186,9 +187,13 @@ namespace Glacier
         };
     }
 
-    DECLARE_GEOM_CLASS_IMPL(
-        ZLINEOBJ, ZCHAROBJ, 0x009A2BE8, "ZLINEOBJ", 0x0077E7E0,
-        cProperties::Width, 0x008121D8, 0x009A2B98, 0x009A2B9C
-    );
+    STATIC_CLASS_VAR_IMPL(ZLINEOBJ, const char*, FactoryName, 0x0077E7E0, "ZLINEOBJ");
+    STATIC_CLASS_VAR_IMPL(ZLINEOBJ, RTP::ZPropertyInfo, Info, 0x008121D8, (RTP::ZPropertyInfo {
+        .First = cProperties::Width,
+        .Super = &ZExtCharObj::Info,
+        .Name = ZLINEOBJ::FactoryName
+    }));
+    DECLARE_ID_AND_MASK_IMPL(ZLINEOBJ, 0x009A2B98, 0x009A2B9C);
+    REGISTER_GLACIER_GEOM_CLASS(ZLINEOBJ, ZCHAROBJ, ZLINEOBJ::m_TypeId, 0x009A2BE8);
 #   pragma endregion
 }

@@ -1,4 +1,12 @@
 #include <Glacier/Runtime/ZFactory.h>
+#include <Glacier/EventBase/ZBaseConRout.h>
+#include <Glacier/EventBase/ZEventBuffer.h>
+#include <Glacier/GUI/XMLInterface/System/ZAddResourcesFrontend.h>
+#include <Glacier/GUI/XMLInterface/ZXMLGUISystem.h>
+#include <Glacier/Filesystem/ZSysFileWintel.h>
+#include <Glacier/ZSetZDefine.h>
+#include <Glacier/ZSTL/CHUNK.h>
+#include <Tests/EngineFixture.h>
 #include <gtest/gtest.h>
 
 #include <cstdint>
@@ -97,6 +105,130 @@ TEST(ZFactory, ReturnsNullForUnknownProducer)
 
     EXPECT_EQ(factory.Find(0xFFFF), nullptr);
     EXPECT_EQ(factory.Create(0xFFFF), nullptr);
+}
+
+TEST(ZFactory, RegistersAddResourcesFrontendUnderBothOriginalNames)
+{
+    auto& factory = ZBaseConRout::GetFactory();
+    auto* qualified = factory.Find("ZGROUP_ZAddResourcesFrontend");
+    auto* shortName = factory.Find("ZAddResourcesFrontend");
+
+    ASSERT_NE(qualified, nullptr);
+    ASSERT_NE(shortName, nullptr);
+    EXPECT_STREQ(qualified->ClassInfoName(), "ZGROUP_ZAddResourcesFrontend");
+    EXPECT_STREQ(qualified->RoutName(), "ZAddResourcesFrontend");
+    EXPECT_STREQ(qualified->m_szGeomName, "ZGROUP");
+    EXPECT_EQ(qualified->Size(), 0x30u);
+    EXPECT_EQ(qualified->m_lPrio, 1);
+    EXPECT_EQ(qualified->RoutCases(), 0u);
+    EXPECT_EQ(shortName->Size(), qualified->Size());
+}
+
+using ZAddResourcesFrontendFactoryTest = Tests::EngineFixture;
+
+TEST_F(ZAddResourcesFrontendFactoryTest, LoaderFindsAddResourcesFrontendClassInfoExport)
+{
+    ZSysFileWintel files;
+    CHUNK classInfos(0, nullptr, 0);
+    files.LoadDllExports("Glacier.dlc", &classInfos, nullptr);
+
+    bool found = false;
+    for (CHUNKDATA* data = classInfos.DataFirst; data; data = data->Next)
+    {
+        const char* name = reinterpret_cast<const char*>(data->Data);
+        const char* at = std::strchr(name, '@');
+        ASSERT_NE(at, nullptr);
+        ASSERT_GT(at - name, 10);
+        EXPECT_EQ(std::strncmp(at - 10, "_ClassInfo", 10), 0);
+
+        if (std::strstr(name, "ZGROUP_ZAddResourcesFrontend_ClassInfo"))
+            found = true;
+    }
+
+    EXPECT_TRUE(found);
+}
+
+TEST_F(ZAddResourcesFrontendFactoryTest, CreatesAddResourcesFrontendWithOriginalProperties)
+{
+    ZEventBuffer eventBuffer(0x400);
+    ZBaseConRout* event = ZBaseConRout::GetFactory().Create("ZAddResourcesFrontend");
+
+    ASSERT_NE(event, nullptr);
+    auto* frontend = dynamic_cast<ZAddResourcesFrontend*>(event);
+    ASSERT_NE(frontend, nullptr);
+    EXPECT_EQ(&frontend->GetProperties(), &ZAddResourcesFrontend::Info);
+    EXPECT_EQ(frontend->GetRoutClassInfo()->Size(), sizeof(ZAddResourcesFrontend));
+
+    event->Delete();
+}
+
+TEST_F(ZAddResourcesFrontendFactoryTest, CreatesSetZDefineWithOriginalMetadataAndProperties)
+{
+    ZEventBuffer eventBuffer(0x400);
+    auto& factory = ZBaseConRout::GetFactory();
+    auto* qualified = factory.Find("ZGEOM_ZSetZDefine");
+    auto* shortName = factory.Find("ZSetZDefine");
+
+    ASSERT_NE(qualified, nullptr);
+    ASSERT_NE(shortName, nullptr);
+    EXPECT_STREQ(qualified->ClassInfoName(), "ZGEOM_ZSetZDefine");
+    EXPECT_STREQ(qualified->RoutName(), "ZSetZDefine");
+    EXPECT_STREQ(qualified->m_szGeomName, "ZGEOM");
+    EXPECT_EQ(qualified->Size(), sizeof(ZSetZDefine));
+    EXPECT_EQ(qualified->RoutCases(), 0x200u);
+    EXPECT_EQ(qualified->m_lPrio, 0);
+
+    ZBaseConRout* event = factory.Create("ZSetZDefine");
+    ASSERT_NE(event, nullptr);
+    auto* setZDefine = dynamic_cast<ZSetZDefine*>(event);
+    ASSERT_NE(setZDefine, nullptr);
+    EXPECT_EQ(&setZDefine->GetProperties(), &ZSetZDefine::Properties());
+    EXPECT_EQ(ZSetZDefine::Info.Super, &ZEventBase::Info);
+    ASSERT_NE(ZSetZDefine::Info.First, nullptr);
+    EXPECT_STREQ(ZSetZDefine::Info.First->m_Name, "m_bUseParent");
+    ASSERT_NE(ZSetZDefine::Info.First->m_Next, nullptr);
+    EXPECT_STREQ(ZSetZDefine::Info.First->m_Next->m_Name, "m_pszOptionalName");
+    EXPECT_EQ(ZSetZDefine::Info.First->m_Next->m_Next, nullptr);
+
+    event->Delete();
+}
+
+TEST(ZFactory, XMLGUISystemOverridesOriginalProperties)
+{
+    using GetPropertiesMethod = const RTP::ZPropertyInfo& (ZXMLGUISystem::*)() const;
+    static_assert(std::is_same_v<decltype(&ZXMLGUISystem::GetProperties), GetPropertiesMethod>);
+
+    EXPECT_EQ(&ZXMLGUISystem::Properties(), &ZXMLGUISystem::Info);
+    EXPECT_EQ(ZXMLGUISystem::Info.Super, &ZEventBase::Info);
+
+    const RTP::cNode* resources = ZXMLGUISystem::Info.First;
+    ASSERT_NE(resources, nullptr);
+    EXPECT_STREQ(resources->m_Name, "rResources");
+    EXPECT_EQ(resources->m_Filter, 1u);
+
+    const RTP::cNode* font = resources->m_Next;
+    ASSERT_NE(font, nullptr);
+    EXPECT_STREQ(font->m_Name, "rFont");
+    EXPECT_EQ(font->m_Filter, 1u);
+    EXPECT_EQ(font->m_Next, nullptr);
+}
+
+TEST_F(ZAddResourcesFrontendFactoryTest, DoInitKeepsNewEventAliveAtDefaultStatus)
+{
+    ZEventBuffer eventBuffer(0x400);
+    const ZEventBase::EStatus previousStatus = ZEventBase::m_DefaultStatus;
+    ZEventBase::SetPreferedStatus(ZEventBase::STATUS_New);
+
+    ZBaseConRout* event = ZBaseConRout::GetFactory().Create("ZAddResourcesFrontend");
+    ASSERT_NE(event, nullptr);
+
+    event->DoInit();
+
+    EXPECT_EQ(event->m_Status, ZEventBase::STATUS_New);
+    EXPECT_NE(dynamic_cast<ZAddResourcesFrontend*>(event), nullptr);
+
+    event->Delete();
+    ZEventBase::SetPreferedStatus(previousStatus);
 }
 
 TEST(ZFactory, HandlesUIntHashBucketCollisions)

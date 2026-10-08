@@ -1,7 +1,7 @@
+#include <Glacier/Audio/ZSDOwner.h>
 #include <BloodMoney/Game/ZItemUpgradeSelector.h>
 #include <BloodMoney/Game/ZHM3GameData.h>
 #include <BloodMoney/Game/Globals.h>
-#include <Glacier/Audio/ZSDOwner.h>
 #include <Glacier/Data/ZGameData.h>
 #include <Glacier/GUI/Control/ZBUTTON.h>
 #include <Glacier/GUI/XMLInterface/ZResourceManager.h>
@@ -10,6 +10,10 @@
 #include <Glacier/GUI/XMLInterface/System/ZGUIBase.h>
 #include <Glacier/System/ZSysInterfaceWintel.h>
 #include <cstdio>
+
+#ifdef PlaySound
+#undef PlaySound
+#endif
 
 namespace Hitman
 {
@@ -339,7 +343,7 @@ namespace Hitman
 
     void ZUpgradeSelector::Update(bool)
     {
-        const bool finished = m_EaseIn.MapFunction() >= 1.0f;
+        const bool finished = m_EaseIn.FrameUpdate();
         const bool wasAnimating = m_bAnimating;
         if (wasAnimating)
         {

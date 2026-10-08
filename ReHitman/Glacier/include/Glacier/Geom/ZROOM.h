@@ -125,6 +125,18 @@ namespace Glacier
         void SetFogColor(uint32_t lColor);
         ZBaseGeom** GetDynamicDrawGeomsLists(ZBaseGeom** pDrawGeomsList, ZBaseGeom** pDrawGeomsListEnd) const;
 
+        // RTP property accessors
+        void GetNotInRoomTree(bool& bNotInRoomTree);
+        void SetNotInRoomTree(const bool& bNotInRoomTree);
+        void GetDisableAudioEvents(bool& bDisableAudioEvents);
+        void SetDisableAudioEvents(const bool& bDisableAudioEvents);
+        void GetExitsOffset(int32_t& lOffset);
+        void SetExitsOffset(const int32_t& lOffset);
+        void GetNeighborsOffset(int32_t& lOffset);
+        void SetNeighborsOffset(const int32_t& lOffset);
+        void GetEnvironment(ZGEOMREF& rEnvironment);
+        void SetEnvironment(const ZGEOMREF& rEnvironment);
+
         // members
         uint32_t m_lNrExits;
         ZExit* m_pExits;

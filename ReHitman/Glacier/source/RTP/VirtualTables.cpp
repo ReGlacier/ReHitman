@@ -2,6 +2,8 @@
 #include <Glacier/RTP/VirtualTables.h>
 #include <Glacier/Geom/ZGEOM.h>
 #include <Glacier/Geom/ZBaseGeom.h>
+#include <Glacier/Geom/ZCAMERA.h>
+#include <Glacier/Geom/ZROOM.h>
 #include <Glacier/Geom/ZAllocMany.h>
 #include <Glacier/Serializer/ISerializerStream.h>
 #include <Glacier/System/ZSysInterface.h>
@@ -496,6 +498,8 @@ namespace Glacier::RTP
     template void SaveDataProperty<ZGEOMREF[64]>(ZDataProperty<ZGEOMREF[64]>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
     template void LoadDataProperty<ZBaseGeom*[2]>(ZDataProperty<ZBaseGeom*[2]>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
     template void SaveDataProperty<ZBaseGeom*[2]>(ZDataProperty<ZBaseGeom*[2]>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
+    template void LoadDataProperty<ZROOM*>(ZDataProperty<ZROOM*>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
+    template void SaveDataProperty<ZROOM*>(ZDataProperty<ZROOM*>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
 
     template void LoadVirtualProperty<bool>(ZVirtualProperty<bool>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
     template void SaveVirtualProperty<bool>(ZVirtualProperty<bool>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
@@ -535,6 +539,8 @@ namespace Glacier::RTP
     template void SaveVirtualProperty<float[9]>(ZVirtualProperty<float[9]>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
     template void LoadVirtualEnumProperty<EBoundingBox>(ZVirtualEnumProperty<EBoundingBox>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
     template void SaveVirtualEnumProperty<EBoundingBox>(ZVirtualEnumProperty<EBoundingBox>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
+    template void LoadVirtualEnumProperty<ZCamAspectParms>(ZVirtualEnumProperty<ZCamAspectParms>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
+    template void SaveVirtualEnumProperty<ZCamAspectParms>(ZVirtualEnumProperty<ZCamAspectParms>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
 
     namespace VirtualTables
     {
@@ -590,6 +596,7 @@ namespace Glacier::RTP
         tVirtualTable<ZDataProperty<ZGEOMREF[6]>> Data_ZGEOMREF_6 = MakeDataTable<ZGEOMREF[6]>();
         tVirtualTable<ZDataProperty<ZGEOMREF[64]>> Data_ZGEOMREF_64 = MakeDataTable<ZGEOMREF[64]>();
         tVirtualTable<ZDataProperty<ZBaseGeom*[2]>> Data_ZBaseGeom_ptr_2 = MakeDataTable<ZBaseGeom*[2]>();
+        tVirtualTable<ZDataProperty<ZROOM*>> Data_ZROOM_ptr = MakeDataTable<ZROOM*>();
 
         tVirtualTable<ZVirtualProperty<bool>> Virtual_bool = MakeVirtualTable<bool>();
         tVirtualTable<ZVirtualProperty<int>> Virtual_int = MakeVirtualTable<int>();

@@ -6,6 +6,9 @@
 
 namespace Glacier
 {
+    // PC concrete mesh destructors inline this empty intermediate destructor.
+    ZPrimAccessMesh::~ZPrimAccessMesh() = default;
+
     // ZPrimAccessMesh
     void ZPrimAccessMesh::ReleasePrim()
     {

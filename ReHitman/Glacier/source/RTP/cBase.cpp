@@ -13,7 +13,9 @@ namespace Glacier::RTP
 
     void cBase::LoadObject(IInputSerializerStream& stream)
     {
-        RTP::LoadSerializable(this, &GetProperties(), stream);
+        const ZPropertyInfo& properties = GetProperties();
+        RTP::BeginSerializationContext(properties);
+        RTP::LoadSerializable(this, &properties, stream);
     }
 
     void cBase::SaveObject(IOutputSerializerStream& stream) 

@@ -48,10 +48,10 @@ namespace Glacier
         bool bRes = ZEventBase::PostLoad(stream);
         auto iCurrentAttackStyle = static_cast<char>(m_eCurrentAttackStyle);
 
-        if (!stream.TestStreamFilter(ISerializerStream::CONTENT_SimpleRepack))
+        if (!stream.TestStreamFilter(1u << ISerializerStream::CONTENT_SavedGame))
             return bRes;
 
-        stream.Exchange("bRes", iCurrentAttackStyle);
+        stream.Exchange("m_eCurrentAttackStyle", iCurrentAttackStyle);
         m_eCurrentAttackStyle = static_cast<eAttackStyle>(iCurrentAttackStyle);
 
         if (iNrOfEngagedActors <= 0)

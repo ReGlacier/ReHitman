@@ -68,6 +68,11 @@ namespace Hitman
         int GetAvailableItem(int itemType, struct sSuitcaseItem& item) const;
         bool AddAvailableItem(struct sSuitcaseItem item, bool updateAvailable);
         void IncMoney(int amount);
+        bool IsProfileValid() const;
+        bool IsCompleted(int levelIndex) const;
+        int LevelNameToNum(const char* pszLevelName) const;
+        void ClearSuitcase();
+        bool GetNextSceneHideout(bool bResetProfileState);
 
         EBriefingDetailType m_eBriefingDetailType; //0x0000
         void* m_pCom; //0x0004

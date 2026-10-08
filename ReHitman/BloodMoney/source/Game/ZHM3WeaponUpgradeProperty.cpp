@@ -71,11 +71,10 @@ namespace Hitman
         case ePTImpact:
             return pTemplate->GetImpact();
         case ePTRecoilX:
-            return pTemplate->GetRecoilStrengthX();
         case ePTRecoilY:
             return pTemplate->GetRecoilStrengthY();
         case ePTRecoilXY:
-            return (pTemplate->GetRecoilStrengthX() + pTemplate->GetRecoilStrengthY()) * 0.5f;
+            return (pTemplate->GetRecoilStrengthY() + pTemplate->GetRecoilStrengthY()) * 0.5f;
         case ePTPrecisionDeg:
             return pWeapon->GetPrecisionDegrees();
         case ePTMuzzleVelocity:
@@ -86,7 +85,6 @@ namespace Hitman
         case ePTShotsPerMinute:
             return 60.0f / pTemplate->GetTimeBetweenShots();
         default:
-            ZASSERT(false);
             return 0.f;
         }
     }
@@ -197,7 +195,6 @@ namespace Hitman
             pTemplate->m_fTimeBetweenShots = 60.f / fValue;
             break;
         default:
-            ZASSERT(false);
             break;
         }
     }
@@ -205,6 +202,11 @@ namespace Hitman
 #   pragma region " --- RTTI --- "
     namespace cProperties
     {
+        using EPropertyFunc = ZHM3WeaponUpgradeProperty::EPropertyFunc;
+        using EPropertyType = ZHM3WeaponUpgradeProperty::EPropertyType;
+        using enum ZHM3WeaponUpgradeProperty::EPropertyFunc;
+        using enum ZHM3WeaponUpgradeProperty::EPropertyType;
+
         // "EPropertyFunc" (PC 0x809040).
         static Glacier::ZEnumEntry PropertyFuncEntries[] = {
             {nullptr, ePFSetValue, "ePFSetValue"},
@@ -257,13 +259,13 @@ namespace Hitman
 
     DEFINE_ROUT_CLASS(
         ZHM3WeaponUpgradeProperty, // Class
-        ZBaseConRout,              // BaseClass
-        ZHM3WeaponUpgradeProperty, // FactoryName
-        0,                         // RoutCases
+        ZGEOM,                     // BaseClass
+        WeaponUpgradeProperty,     // FactoryName
+        32,                        // RoutCases
         0,                         // Prio
         0x00809124,                // PropertiesAddr (ZHM3WeaponUpgradeProperty::Info)
         cProperties::Property,     // FirstProperty
-        Glacier::ZBaseConRout      // SuperClass
+        Glacier::ZEventBase        // SuperClass
     );
 
     STATIC_CLASS_VAR_IMPL(ZHM3WeaponUpgradeProperty, Glacier::ZMessageResolver, m_msgApplyUpgrade, 0x009B1E24, {"ApplyWeaponUpgrade"});

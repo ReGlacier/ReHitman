@@ -234,6 +234,10 @@ namespace Glacier::RTP
         STATIC_CLASS_VAR(cBase, ZPropertyInfo, Info);
     };
 
+    void BeginSerializationContext(const ZPropertyInfo& properties);
+    void SetSerializationPropertyContext(const char* propertyName);
+    const char* GetSerializationClassContext();
+    const char* GetSerializationPropertyContext();
     void LoadSerializable(ZSerializableBase* serializable, const ZPropertyInfo* properties, ISerializerStream& stream);
     void SaveSerializable(ZSerializableBase* serializable, const ZPropertyInfo* properties, ISerializerStream& stream);
     void LoadConstString(ISerializerStream& stream, const char* name, ZRTString& value);
@@ -241,4 +245,5 @@ namespace Glacier::RTP
 }
 
 #define CLASS_PROPERTY(Class, Member) \
-    reinterpret_cast<decltype(std::declval<Class>().Member)*>(offsetof(Class, Member))
+    reinterpret_cast<decltype(std::declval<Class>().Member)*>( \
+        offsetof(Class, Member) - Glacier::RTP::SerializableSubobjectDelta<Class>())

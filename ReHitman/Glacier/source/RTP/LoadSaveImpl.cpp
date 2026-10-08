@@ -5,6 +5,33 @@
 
 namespace Glacier::RTP
 {
+    namespace
+    {
+        const char* g_pszSerializationClass = nullptr;
+        const char* g_pszSerializationProperty = nullptr;
+    }
+
+    void BeginSerializationContext(const ZPropertyInfo& properties)
+    {
+        g_pszSerializationClass = properties.Name;
+        g_pszSerializationProperty = nullptr;
+    }
+
+    void SetSerializationPropertyContext(const char* propertyName)
+    {
+        g_pszSerializationProperty = propertyName;
+    }
+
+    const char* GetSerializationClassContext()
+    {
+        return g_pszSerializationClass;
+    }
+
+    const char* GetSerializationPropertyContext()
+    {
+        return g_pszSerializationProperty;
+    }
+
     namespace 
     {
         inline cProperty* AsProperty(cNode* node)
@@ -31,6 +58,7 @@ namespace Glacier::RTP
         {
             if (IsAllowedProperty(property, stream))
             {
+                SetSerializationPropertyContext(property->m_Name);
                 AsProperty(property)->m_VirtualTable->Load(property, &stream, serializable);
             }
         }

@@ -48,13 +48,19 @@ namespace Glacier
         TIMETYPE m_StartTime;
         TIMETYPE m_TimeInterval;
 
-        virtual float MapFunction();
+        bool FrameUpdate();
+
+    protected:
+        virtual float MapFunction(float fValue);
     };
     RE_VERIFY_SIZE(ZMapping, 0x1C);
 
     struct ZEaseIn : public ZMapping
     {
         int32_t m_iPolyDegree;
+
+    protected:
+        float MapFunction(float fValue) override;
     };
     RE_VERIFY_SIZE(ZEaseIn, 0x20);
 
@@ -87,8 +93,9 @@ namespace Glacier
     };
     RE_VERIFY_SIZE(ZMenu3DCam, 0xAC);
 
-    struct ZResourceManager
+    class ZResourceManager
     {
+    public:
         ZWINGROUP* m_pWinGroupLineObjs;
         ZWINGROUP* m_pWinGroupButtons;
         ZWINGROUP* m_pWinGroupSlider;

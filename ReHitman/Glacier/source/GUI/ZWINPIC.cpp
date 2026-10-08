@@ -126,23 +126,31 @@ namespace Glacier
 #   pragma region " --- RTTI --- "
     namespace cProperties
     {
-        static RTP::ZDataProperty<uint32_t> Modifications
-        {
-            .m_Node = { .m_Next = nullptr, .m_Name = "m_dwModifications", .m_Filter = 2 },
-            .m_VirtualTable = VirtualTable_DP__6,
-            .m_Offset = CLASS_PROPERTY(ZWINPIC, m_dwModifications)
-        };
-
         static RTP::ZDataProperty<float[4]> UVModified
         {
-            .m_Node = { .m_Next = Modifications, .m_Name = "m_v4UVModified", .m_Filter = 2 },
+            .m_Node = { .m_Next = nullptr, .m_Name = "m_v4UVModified", .m_Filter = 2 },
             .m_VirtualTable = VirtualTable_DP__24,
             .m_Offset = reinterpret_cast<float(*)[4]>(CLASS_PROPERTY(ZWINPIC, m_v4UVModified))
         };
 
+        static RTP::ZDataProperty<uint32_t> Modifications
+        {
+            .m_Node = { .m_Next = UVModified, .m_Name = "m_dwModifications", .m_Filter = 2 },
+            .m_VirtualTable = VirtualTable_DP__6,
+            .m_Offset = CLASS_PROPERTY(ZWINPIC, m_dwModifications)
+        };
+
+        static RTP::ZVirtualProperty<uint32_t> PicResourcePrim
+        {
+            .m_Node = { .m_Next = Modifications, .m_Name = "PicResourcePrim", .m_Filter = 1 },
+            .m_VirtualTable = VirtualTable_VP__6,
+            .m_Get = &ZWINPIC::GetPicResourcePrim,
+            .m_Set = &ZWINPIC::SetPicResourcePrim
+        };
+
         static RTP::ZDataProperty<uint32_t> OriginalSizeY
         {
-            .m_Node = { .m_Next = UVModified, .m_Name = "m_iOriginalSizeY", .m_Filter = 1 },
+            .m_Node = { .m_Next = PicResourcePrim, .m_Name = "m_iOriginalSizeY", .m_Filter = 1 },
             .m_VirtualTable = VirtualTable_DP__6,
             .m_Offset = CLASS_PROPERTY(ZWINPIC, m_iOriginalSizeY)
         };
@@ -153,14 +161,6 @@ namespace Glacier
             .m_VirtualTable = VirtualTable_DP__6,
             .m_Offset = CLASS_PROPERTY(ZWINPIC, m_iOriginalSizeX)
         };
-
-        static RTP::ZVirtualProperty<uint32_t> PicResourcePrim
-        {
-            .m_Node = { .m_Next = OriginalSizeX, .m_Name = "PicResourcePrim", .m_Filter = 1 },
-            .m_VirtualTable = VirtualTable_VP__6,
-            .m_Get = &ZWINPIC::GetPicResourcePrim,
-            .m_Set = &ZWINPIC::SetPicResourcePrim
-        };
     }
 
     DECLARE_GEOM_CLASS_IMPL(
@@ -169,7 +169,7 @@ namespace Glacier
         0x009A2F70,
         "ZWINPIC",
         0x007802E0,
-        cProperties::PicResourcePrim,
+        cProperties::OriginalSizeX,
         0x00807580,
         0x009A2F20,
         0x009A2F24

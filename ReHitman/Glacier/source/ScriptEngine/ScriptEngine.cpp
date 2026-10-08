@@ -389,7 +389,10 @@ namespace Glacier
 
     void ScriptEngine::DestroyScriptMessages()
     {
-        ZASSERT(g_pZScriptC_Messages != nullptr);
+        // TODO: Finish me after the static ZScriptC_ZMessages and Uniques data is restored.
+        if (!g_pZScriptC_Messages)
+            return;
+
         g_pZScriptC_Messages = nullptr;
         g_pZScriptC_Uniques = nullptr;
     }
@@ -630,6 +633,13 @@ namespace Glacier
     void ScriptEngine::InstallScriptMessages(ZScriptC_ZMessage* pMsg, const char** pUniques)
     {
         ZASSERT(g_pZScriptC_Messages == nullptr);
+
+        // TODO: Finish me after the static ZScriptC_ZMessages and Uniques data is restored.
+        // Publishing the currently zero-initialized placeholder makes every message lookup
+        // dereference a null m_pKeys pointer. Leave the registry detached so callers use
+        // ZEngineDataBase's dynamic message registry instead.
+        if (!pMsg || !pUniques || !pMsg->m_pKeys || !pMsg->m_pIndexes)
+            return;
 
         g_pZScriptC_Messages = pMsg;
         g_pZScriptC_Uniques = pUniques;

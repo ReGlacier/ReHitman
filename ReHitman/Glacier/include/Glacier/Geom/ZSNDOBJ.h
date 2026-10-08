@@ -16,6 +16,10 @@ namespace Glacier
         DECLARE_GEOM_CLASS(ZSNDOBJ, 0x200012u);
 
         // vftable
+        const RTP::ZPropertyInfo& GetProperties() const override;
+        uint32_t GetObjectId() const override;
+        void GetObjectIdAndMask(uint32_t& id, uint32_t& mask) const override;
+        ZGEOMCLASSINFO* GetOldClassInfo() const override;
         virtual void ModifyGeomCon(int AddBits, int RemoveBits);
 
         // methods
@@ -26,8 +30,8 @@ namespace Glacier
         ZSoundObject* GetSoundObject();
 
         // data (total size is 0x1C, base size is 0x10)
-        int m_AudioRef;
-        int m_rZSoundRef;
+        ZAUDIOREF m_AudioRef;
+        SREF m_rZSoundRef;
         bool m_bPlayable;
         bool m_bActive;
         RE_ADD_PADDING(2);

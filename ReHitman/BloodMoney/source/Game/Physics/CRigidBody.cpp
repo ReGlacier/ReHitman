@@ -42,6 +42,8 @@
 
 namespace Hitman
 {
+    using Glacier::ZBaseConRout;
+
     // ---------------------------------------------------------------------------------------------
     // Statics
     // ---------------------------------------------------------------------------------------------
@@ -91,7 +93,7 @@ namespace Hitman
         static Glacier::RTP::ZDataProperty<int32_t> Property_fLastHitTime{
             .m_Node = {.m_Next = Property_iImpactNum, .m_Name = "m_fLastHitTime", .m_Filter = 2},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_int,
-            .m_Offset = reinterpret_cast<int32_t*>(offsetof(CRigidBody, m_fLastHitTime))};
+            .m_Offset = reinterpret_cast<int32_t*>(CLASS_PROPERTY(CRigidBody, m_fLastHitTime))};
 
         static Glacier::RTP::ZDataProperty<float> Property_fLastNrg{
             .m_Node = {.m_Next = Property_fLastHitTime, .m_Name = "m_fLastNrg", .m_Filter = 2},
@@ -111,22 +113,22 @@ namespace Hitman
         static Glacier::RTP::ZDataProperty<float[3]> Property_OldPos{
             .m_Node = {.m_Next = Property_nTimeOut, .m_Name = "m_OldPos", .m_Filter = 2},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_float_3,
-            .m_Offset = reinterpret_cast<float(*)[3]>(offsetof(CRigidBody, m_OldPos))};
+            .m_Offset = reinterpret_cast<float(*)[3]>(CLASS_PROPERTY(CRigidBody, m_OldPos))};
 
         static Glacier::RTP::ZDataProperty<float[3]> Property_QPos{
             .m_Node = {.m_Next = Property_OldPos, .m_Name = "m_QPos", .m_Filter = 2},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_float_3,
-            .m_Offset = reinterpret_cast<float(*)[3]>(offsetof(CRigidBody, m_QPos))};
+            .m_Offset = reinterpret_cast<float(*)[3]>(CLASS_PROPERTY(CRigidBody, m_QPos))};
 
         static Glacier::RTP::ZDataProperty<float[9]> Property_QMat{
             .m_Node = {.m_Next = Property_QPos, .m_Name = "m_QMat", .m_Filter = 2},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_float_9,
-            .m_Offset = reinterpret_cast<float(*)[9]>(offsetof(CRigidBody, m_QMat))};
+            .m_Offset = reinterpret_cast<float(*)[9]>(CLASS_PROPERTY(CRigidBody, m_QMat))};
     }
 
     DEFINE_ROUT_CLASS(
         CRigidBody,    // Class
-        Glacier::ZBaseConRout,  // BaseClass
+        ZBaseConRout,  // BaseClass
         CRigidBody,    // FactoryName
         0,             // RoutCases
         0,             // Prio

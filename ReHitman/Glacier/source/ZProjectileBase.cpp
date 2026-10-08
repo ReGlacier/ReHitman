@@ -1,8 +1,23 @@
 #include <Glacier/ZProjectileBase.h>
 
+#include <Glacier/Audio/ZSoundObject.h>
 #include <Glacier/Com/CCom.h>
 #include <Glacier/Data/ZEngineDataBase.h>
+#include <Glacier/Data/ZGameData.h>
+#include <Glacier/Data/ZGameStats.h>
+#include <Glacier/GameBase/ZActor.h>
+#include <Glacier/GameBase/ZPlayer.h>
+#include <Glacier/Geom/ZBaseGeom.h>
+#include <Glacier/Geom/ZBloodStains.h>
+#include <Glacier/Geom/ZGROUP.h>
+#include <Glacier/Geom/ZProjectMarks.h>
+#include <Glacier/Geom/ZROOM.h>
+#include <Glacier/IK/ZLNKOBJ.h>
+#include <Glacier/Items/ZItemTemplateAmmo.h>
+#include <Glacier/Items/ZItemTemplateWeapon.h>
+#include <Glacier/Items/ZItemWeapon.h>
 #include <Glacier/Materials/BS_Runtime.h>
+#include <Glacier/Render/Draw/IDraw.h>
 #include <Glacier/RTP/VirtualTables.h>
 #include <Glacier/Runtime/Macro.h>
 #include <Glacier/System/ZSysInterface.h>
@@ -44,6 +59,396 @@ namespace Glacier
     const RTP::ZPropertyInfo& ZProjectileBase::GetProperties() const
     {
         return ZProjectileBase::Info;
+    }
+
+    // PC 0x53F3B0.
+    void ZProjectileBase::SetTarget(const float* pTarget)
+    {
+        ZASSERT(m_pBaseGeom);
+
+        ZVector3 rootPoint {};
+        m_pBaseGeom->GetRootPoint(rootPoint);
+
+        ZVector3 direction {
+            pTarget[0] - rootPoint.x,
+            pTarget[1] - rootPoint.y,
+            pTarget[2] - rootPoint.z
+        };
+
+        ZASSERT(m_pBaseGeom->m_baseGeom);
+        ZGROUP* pParentGroup = m_pBaseGeom->m_baseGeom->ParentGroup();
+        ZASSERT(pParentGroup);
+        pParentGroup->GetLocalPoint(direction);
+        vnorm(direction.Get());
+        vneg(direction.Get());
+
+        ZMat3x3 matrix;
+        createmat(matrix.data, direction.Get(), nullptr);
+
+        const ZVector3 oldRow0 { &matrix.data[0] };
+        const ZVector3 oldRow1 { &matrix.data[3] };
+        const ZVector3 oldRow2 { &matrix.data[6] };
+        matrix.SetRow(0, oldRow1);
+        matrix.SetRow(1, oldRow2);
+        matrix.SetRow(2, oldRow0);
+
+        m_pBaseGeom->SetMat(matrix);
+    }
+
+    // PC 0x53F4B0, inlined here because it is private to projectile setup.
+    static void SetProjectilePrecision(ZGEOM* pProjectile, float fPrecision)
+    {
+        ZASSERT(pProjectile);
+
+        ZMat3x3 matrix;
+        ZVector3 position;
+        pProjectile->GetMatPos(matrix, position);
+
+        ZMat3x3 rotation;
+        mreset(rotation.data);
+        const ZVector3 firstAxis { &matrix.data[0] };
+        mrotaxis(rotation.data, g_pSysInterface->FRand1(const_cast<char*>(__FILE__), __LINE__) * fPrecision,
+            firstAxis.x, firstAxis.y, firstAxis.z);
+        mmmul(matrix.data, rotation.data);
+
+        mreset(rotation.data);
+        const ZVector3 secondAxis { &matrix.data[3] };
+        mrotaxis(rotation.data, g_pSysInterface->FRand1(const_cast<char*>(__FILE__), __LINE__) * fPrecision,
+            secondAxis.x, secondAxis.y, secondAxis.z);
+        mmmul(matrix.data, rotation.data);
+
+        pProjectile->SetMat(matrix);
+    }
+
+    static ZGEOM* SelectImpactGeom(ZGEOM* pImpactTemplate, bool& bQuarterVariant)
+    {
+        bQuarterVariant = true;
+        if (!pImpactTemplate || !pImpactTemplate->IsDerivedFrom<ZGROUP>())
+            return pImpactTemplate;
+
+        ZGROUP* pGroup = static_cast<ZGROUP*>(pImpactTemplate);
+        if (!pGroup->m_pGroupFirst || !pGroup->m_NrAttachGeom)
+            return nullptr;
+
+        const uint32_t lRandom = static_cast<uint32_t>(g_pSysInterface->Rand(const_cast<char*>(__FILE__), __LINE__));
+        uint32_t lIndex = static_cast<uint32_t>(
+            static_cast<float>(lRandom) * static_cast<float>(pGroup->m_NrAttachGeom) * (1.0f / 32768.0f));
+        if (lIndex >= pGroup->m_NrAttachGeom)
+            lIndex = pGroup->m_NrAttachGeom - 1;
+
+        bQuarterVariant = (lIndex & 3u) == 0;
+        ZBaseGeom* pChild = pGroup->m_pGroupFirst;
+        while (pChild && lIndex--)
+            pChild = pChild->Next();
+
+        return pChild ? pChild->GetGeom() : nullptr;
+    }
+
+    static ZREF GetSceneProperty(BS_Runtime::ZMaterialDescriptionDB& materialDb, int32_t lMaterialId,
+        int32_t lPropertyId, int32_t lEnumId)
+    {
+        if (!lMaterialId)
+            return 0;
+
+        return *materialDb.GetProperty<ZREF>(BS_Runtime::PT_ResID_Scene, lMaterialId, lPropertyId, lEnumId);
+    }
+
+    static ZREF GetSceneProperty(BS_Runtime::ZMaterialDescriptionDB& materialDb, int32_t lMaterialId,
+        int32_t lPropertyId)
+    {
+        if (!lMaterialId)
+            return 0;
+
+        return *materialDb.GetProperty<ZREF>(BS_Runtime::PT_ResID_Scene, lMaterialId, lPropertyId);
+    }
+
+    static float GetFloatProperty(BS_Runtime::ZMaterialDescriptionDB& materialDb, int32_t lMaterialId,
+        int32_t lPropertyId, int32_t lEnumId)
+    {
+        if (!lMaterialId)
+            return 0.0f;
+
+        return *materialDb.GetProperty<float>(BS_Runtime::PT_Float, lMaterialId, lPropertyId, lEnumId);
+    }
+
+    static bool AddProjectedMark(ZProjectMarks* pMarks, const COLI& coli, uint32_t lSourcePrim,
+        float fSize, float fRotation = 0.0f)
+    {
+        if (!pMarks || !lSourcePrim)
+            return false;
+
+        IDraw* pDraw = IDraw::Instance();
+        if (!pDraw)
+            return false;
+
+        return pDraw->AddMark(coli.cp.Get(), coli.ln.Get(), pMarks->m_lArrayIndex, lSourcePrim,
+            fSize, fSize, nullptr, pMarks->m_bStoreUV, fRotation) != 0;
+    }
+
+    static bool ProjectBloodMark(ZBloodStains* pBloodStains, const ZVector3& vPosition,
+        const ZVector3& vDirection, uint32_t lSourcePrim, float fSize)
+    {
+        COLI coli;
+        coli.lp = vPosition;
+        coli.ln = vDirection;
+        coli.m_bBothSides = true;
+
+        if (!ZROOT->ChkLineColi(&coli, GT_StdObjs, 3, -1, true, false))
+            return false;
+
+        return AddProjectedMark(pBloodStains, coli, lSourcePrim, fSize);
+    }
+
+    static void SwapImpactMatrixAxes(ZMat3x3& matrix)
+    {
+        const ZVector3 firstAxis { &matrix.data[0] };
+        matrix.SetRow(0, ZVector3 { &matrix.data[3] });
+        matrix.SetRow(1, firstAxis);
+        vneg(matrix.data);
+    }
+
+    // PC 0x53FB80.
+    void ZProjectileBase::SetProjectileInfo(const CProjectileActivate* pInfo)
+    {
+        ZASSERT(pInfo);
+
+        m_rWeapon = pInfo->m_rWeapon;
+        m_rWeaponOwner = pInfo->m_rOwner;
+
+        ZGEOM* pOwner = ZGEOM::RefToPtr(m_rWeaponOwner);
+        m_bOwnerIsPlayer = pOwner && pOwner->IsDerivedFrom<ZPlayer>();
+
+        if (pInfo->m_bExplodeOnImpact)
+            m_lStatusFlag |= 0x20u;
+        else
+            m_lStatusFlag &= ~0x20u;
+
+        if (pInfo->m_vTarget.x != 0.0f || pInfo->m_vTarget.y != 0.0f || pInfo->m_vTarget.z != 0.0f)
+            SetTarget(pInfo->m_vTarget.Get());
+
+        SetProjectilePrecision(m_pBaseGeom, pInfo->m_fPrecision);
+        m_eAmmoMaterialEnumId = pInfo->m_eAmmoMaterialEnumId;
+        m_pWeaponTemplate = pInfo->m_pWeaponTemplate;
+
+        if (pInfo->m_bCanPenetrate)
+            m_lStatusFlag |= 1u;
+        else
+            m_lStatusFlag &= ~1u;
+
+        g_pGameData->GetStats().IncreaseCurrentShotCount();
+    }
+
+    // PC 0x53FF10.
+    void ZProjectileBase::ShotImpact(COLI* pColi)
+    {
+        ZASSERT(pColi);
+        g_pGameData->GetStats().DecreaseCurrentShotCount();
+
+        const int32_t lMaterialId = pColi->m_iColiMaterialDescId
+            ? static_cast<int32_t>(pColi->m_iColiMaterialDescId)
+            : 1;
+        const int32_t lAmmoMaterialId = static_cast<int32_t>(m_eAmmoMaterialEnumId);
+
+        ZGEOM* pHitGeom = ZGEOM::RefToPtr(pColi->ColiRef);
+        if (!pHitGeom)
+            return;
+
+        ZROOM* pOwnerRoom = pHitGeom->BaseGeom()->GetOwnerRoom();
+        ZASSERT(pOwnerRoom);
+
+        BS_Runtime::ZMaterialDescriptionDB& materialDb = BS_Runtime::ZMaterialDescriptionDB::Instance();
+        ZItemWeapon* pWeapon = nullptr;
+        ZItemTemplateAmmo* pAmmoTemplate = nullptr;
+        ZGEOM* pWeaponGeom = ZGEOM::RefToPtr(m_rWeapon);
+        if (pWeaponGeom && pWeaponGeom->IsDerivedFrom<ZItemWeapon>())
+        {
+            pWeapon = static_cast<ZItemWeapon*>(pWeaponGeom);
+            pAmmoTemplate = pWeapon->GetAmmoTemplate();
+        }
+
+        if (g_pSysInterface->m_pSoundDll && pAmmoTemplate && pAmmoTemplate->m_bUseImpactSound
+            && m_MaterialProperty_SoundEnter != -1)
+        {
+            ZVector3 vSoundPosition = pColi->cp;
+            pOwnerRoom->GetLocalPoint(vSoundPosition);
+
+            ZMat3x3 soundMatrix;
+            mreset(soundMatrix.data);
+            soundMatrix.data[0] = 0.0f;
+            soundMatrix.data[1] = 0.0f;
+            soundMatrix.data[2] = 1.0f;
+
+            const int lSoundIndex = *materialDb.GetProperty<int>(
+                BS_Runtime::PT_ResID_Audio, lMaterialId, m_MaterialProperty_SoundEnter);
+            const SREF rSound = pOwnerRoom->AddSound3d(soundMatrix.data, vSoundPosition.Get(),
+                lSoundIndex, 11, pColi->ColiRef, 0);
+            if (ZSoundObject* pSound = g_pEngineData->SRefToPtr(rSound))
+                pSound->m_lSoundFlags &= ~4u;
+        }
+
+        if (m_MaterialProperty_BulletHole != -1 && m_MaterialProperty_BulletHoleSize != -1)
+        {
+            const ZREF rBulletTemplate = GetSceneProperty(materialDb, lMaterialId,
+                m_MaterialProperty_BulletHole, lAmmoMaterialId);
+            float fBulletSize = GetFloatProperty(materialDb, lMaterialId,
+                m_MaterialProperty_BulletHoleSize, lAmmoMaterialId);
+            if (m_MaterialProperty_BulletHoleSizeVariation != -1)
+            {
+                const float fVariation = GetFloatProperty(materialDb, lMaterialId,
+                    m_MaterialProperty_BulletHoleSizeVariation, lAmmoMaterialId);
+                if (fVariation != 0.0f)
+                    fBulletSize *= 1.0f - g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__) * fVariation;
+            }
+            if (fBulletSize < 2.0f)
+                fBulletSize = 2.0f;
+
+            ZGEOM* pMarksGeom = ZGEOM::RefToPtr(m_rBulletMarks);
+            ZGEOM* pBulletTemplate = ZGEOM::RefToPtr(rBulletTemplate);
+            bool bQuarterVariant = true;
+            pBulletTemplate = SelectImpactGeom(pBulletTemplate, bQuarterVariant);
+            if (pMarksGeom && pMarksGeom->IsDerivedFrom<ZProjectMarks>() && pBulletTemplate
+                && pBulletTemplate->BaseGeom()->m_lPrim)
+            {
+                if (pHitGeom->IsDerivedFrom<ZLNKOBJ>() && pBulletTemplate->IsDerivedFrom<ZLNKOBJ>())
+                {
+                    if (IDraw* pDraw = IDraw::Instance())
+                    {
+                        pDraw->AddBoneMark(pHitGeom->BaseGeom(), pColi->cp.Get(), pColi->ln.Get(),
+                            fBulletSize, pColi->m_BoneId, pBulletTemplate->BaseGeom()->m_lPrim);
+                    }
+                }
+                else
+                {
+                    AddProjectedMark(static_cast<ZProjectMarks*>(pMarksGeom), *pColi,
+                        pBulletTemplate->BaseGeom()->m_lPrim, fBulletSize);
+                }
+            }
+        }
+
+        if (!g_pSysInterface->m_bWantBlood && pHitGeom->IsDerivedFrom<ZLNKOBJ>())
+            return;
+
+        if (pHitGeom->IsDerivedFrom<ZActor>() || pHitGeom->IsDerivedFrom<ZPlayer>())
+        {
+            ZLNKOBJ* pLnkObj = static_cast<ZLNKOBJ*>(pHitGeom);
+            if (pLnkObj->WantBloodOnHit() && m_MaterialProperty_BloodSplatter != -1)
+            {
+                const ZREF rBloodTemplate = GetSceneProperty(
+                    materialDb, lMaterialId, m_MaterialProperty_BloodSplatter);
+                ZGEOM* pBloodTemplate = ZGEOM::RefToPtr(rBloodTemplate);
+                bool bQuarterVariant = true;
+                pBloodTemplate = SelectImpactGeom(pBloodTemplate, bQuarterVariant);
+
+                ZGEOM* pBloodMarksGeom = ZGEOM::RefToPtr(m_rBloodSplatters);
+                const bool bWeaponAllowsBlood = !m_pWeaponTemplate || !pWeapon
+                    || m_pWeaponTemplate->CalcDamage(pWeapon, vlen(pColi->ln.Get())) != 0.0;
+                if (pBloodMarksGeom && pBloodMarksGeom->IsDerivedFrom<ZBloodStains>()
+                    && pBloodTemplate && pBloodTemplate->BaseGeom()->m_lPrim && bWeaponAllowsBlood)
+                {
+                    float fMarkSize = m_pWeaponTemplate && pWeapon
+                        ? static_cast<float>(m_pWeaponTemplate->CalcDamage(pWeapon, vlen(pColi->ln.Get())))
+                            * (1.0f / 78.0f)
+                        : 10.0f;
+                    if (lAmmoMaterialId == 7)
+                        fMarkSize *= 10.0f;
+                    if (fMarkSize < 10.0f)
+                        fMarkSize = 10.0f;
+                    else if (fMarkSize > 100.0f)
+                        fMarkSize = 100.0f;
+
+                    ZBloodStains* pBloodStains = static_cast<ZBloodStains*>(pBloodMarksGeom);
+                    ZVector3 vPosition = pColi->cp;
+                    ZVector3 vDirection = pColi->ln;
+                    vnorm(vDirection.Get());
+                    vscalar(vDirection.Get(), 350.0f);
+                    if (!ProjectBloodMark(pBloodStains, vPosition, vDirection,
+                        pBloodTemplate->BaseGeom()->m_lPrim, fMarkSize))
+                    {
+                        vDirection.y -= 100.0f;
+                        ProjectBloodMark(pBloodStains, vPosition, vDirection,
+                            pBloodTemplate->BaseGeom()->m_lPrim, fMarkSize);
+                    }
+
+                    ProjectBloodMark(pBloodStains, vPosition, ZVector3 { 0.0f, -150.0f, 0.0f },
+                        pBloodTemplate->BaseGeom()->m_lPrim, fMarkSize);
+                }
+            }
+        }
+
+        if (m_MaterialProperty_DebrisEnter != -1)
+        {
+            const ZREF rImpact = GetSceneProperty(materialDb, lMaterialId,
+                m_MaterialProperty_DebrisEnter, lAmmoMaterialId);
+            ZGEOM* pImpact = ZGEOM::RefToPtr(rImpact);
+            if (pImpact && pImpact->IsDerivedFrom<ZGROUP>())
+            {
+                ZVector3 vEdge0 = pColi->vP2 - pColi->vP1;
+                ZVector3 vEdge1 = pColi->vP3 - pColi->vP1;
+                ZVector3 vTriangleNormal;
+                vcross(vTriangleNormal.Get(), vEdge1.Get(), vEdge0.Get());
+                vnorm(vTriangleNormal.Get());
+
+                ZVector3 vShotDirection = pColi->ln;
+                pHitGeom->Zvmmul(vShotDirection);
+                vnorm(vShotDirection.Get());
+                vneg(vShotDirection.Get());
+
+                const float fDot = vdot(vTriangleNormal.Get(), vShotDirection.Get());
+                ZVector3 vProjected = vTriangleNormal * fDot;
+                ZVector3 vRemainder = vShotDirection - vProjected;
+                ZVector3 vImpactDirection = vProjected
+                    + vRemainder * -g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__);
+
+                constexpr float fDegreesToRadians = 0.017453292f;
+                ZVector3 vRandomRotation {
+                    (g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__) - 0.5f) * 45.0f * fDegreesToRadians,
+                    (g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__) - 0.5f) * 45.0f * fDegreesToRadians,
+                    (g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__) - 0.5f) * 45.0f * fDegreesToRadians
+                };
+                vrot(vImpactDirection.Get(), vRandomRotation.Get());
+                pHitGeom->GetRootVect(vImpactDirection);
+
+                ZMat3x3 impactMatrix;
+                createmat(impactMatrix.data, vImpactDirection.Get(), nullptr);
+                SwapImpactMatrixAxes(impactMatrix);
+
+                ZVector3 vImpactPosition = pColi->cp;
+                pOwnerRoom->GetLocalMatPos(impactMatrix, vImpactPosition);
+                pImpact->DuplicateInit(pOwnerRoom, &impactMatrix, &vImpactPosition, nullptr, true);
+            }
+        }
+
+        if (m_MaterialProperty_DebrisExit != -1)
+        {
+            const ZREF rImpact = GetSceneProperty(materialDb, lMaterialId, m_MaterialProperty_DebrisExit);
+            ZGEOM* pImpact = ZGEOM::RefToPtr(rImpact);
+            if (pImpact && pImpact->IsDerivedFrom<ZGROUP>())
+            {
+                COLI exitColi;
+                exitColi.ln = pColi->ln;
+                exitColi.m_bBothSides = true;
+                vsetlen(exitColi.ln.Get(), 100.0f);
+                exitColi.lp = pColi->cp + exitColi.ln;
+                vneg(exitColi.ln.Get());
+                pHitGeom->Zvmmul(exitColi.ln);
+                pHitGeom->GetLocalPoint(exitColi.lp);
+
+                if (pHitGeom->ChkLineColi(&exitColi, false))
+                {
+                    ZVector3 vImpactDirection = exitColi.ln;
+                    vneg(vImpactDirection.Get());
+                    ZVector3 vImpactPosition = exitColi.cp;
+                    pHitGeom->GetRootPoint(vImpactPosition);
+                    pHitGeom->GetRootVect(vImpactDirection);
+
+                    ZMat3x3 impactMatrix;
+                    createmat(impactMatrix.data, vImpactDirection.Get(), nullptr);
+                    SwapImpactMatrixAxes(impactMatrix);
+                    pOwnerRoom->GetLocalMatPos(impactMatrix, vImpactPosition);
+                    pImpact->DuplicateInit(pOwnerRoom, &impactMatrix, &vImpactPosition, nullptr, true);
+                }
+            }
+        }
     }
 
     // PC 0x53F130 / PS2 0x2E22A0 / iOS 0x10031BC0C. The PC registers the messages through

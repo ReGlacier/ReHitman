@@ -287,62 +287,57 @@ namespace Glacier
 
     void ZEventBase::ChangeStatus(EStatus status, bool allowed_to_destroy)
     {
-        std::ignore = allowed_to_destroy; // always allowed to destroy
+        EStatus finalStatus = status;
 
-        if (m_Status >= EStatus::STATUS_PostInit2 && m_Status < EStatus::STATUS_End)
+        // PC 0x4E0DA0: requests through STATUS_OK advance normally. Removing an
+        // event that has not completed initialization skips directly to STATUS_End.
+        if (status <= EStatus::STATUS_OK || m_Status >= EStatus::STATUS_PostInit2)
         {
-            do
+            while (m_Status < finalStatus)
             {
-                const auto eNextStatus = static_cast<EStatus>(m_Status + 1);
+                const auto nextStatus = static_cast<EStatus>(m_Status + 1);
 
                 switch (m_Status)
                 {
                     case EStatus::STATUS_New:
-                    {
                         Init();
-                    }
-                    break;
+                        break;
                     case EStatus::STATUS_Init:
-                    {
                         Init2();
-                    }
-                    break;
+                        break;
                     case EStatus::STATUS_Loaded:
-                    {
-                        PostInit2();
-                    }
-                    break;
+                        PostInit();
+                        break;
                     case EStatus::STATUS_PostInit:
-                    {
                         PostInit2();
-                    }
-                    break;
+                        break;
                     case EStatus::STATUS_Remove:
-                    {
                         End();
-                    }
-                    break;
-                    default: break;
+                        break;
+                    default:
+                        break;
                 }
 
-                if (m_Status < eNextStatus)
+                const EStatus callbackStatus = m_Status;
+                if (callbackStatus >= nextStatus)
                 {
-                    m_Status = eNextStatus;
+                    if (callbackStatus == EStatus::STATUS_Remove && finalStatus < EStatus::STATUS_Remove)
+                        finalStatus = EStatus::STATUS_End;
+                }
+                else
+                {
+                    m_Status = nextStatus;
                 }
             }
-            while (m_Status < EStatus::STATUS_End);
         }
         else
         {
             m_Status = EStatus::STATUS_End;
         }
 
-        if (m_Status == EStatus::STATUS_End)
+        if (m_Status == EStatus::STATUS_End && allowed_to_destroy)
         {
-            // Call self dtor
             this->~ZEventBase();
-
-            // Release memory from me
             ZEventBuffer::Instance().FreeEventRam(this);
         }
     }

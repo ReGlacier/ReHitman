@@ -36,7 +36,7 @@ namespace Glacier
     {
         const bool bResult = ZEventBase::PostLoad(stream);
 
-        if (!stream.TestStreamFilter(ISerializerStream::CONTENT_SimpleRepack))
+        if (!stream.TestStreamFilter(1u << ISerializerStream::CONTENT_SavedGame))
         {
             return bResult;
         }
@@ -51,7 +51,7 @@ namespace Glacier
 
     void ZActorCommunication::PostSave(ISerializerStream& stream)
     {
-        if (!stream.TestStreamFilter(ISerializerStream::CONTENT_SimpleRepack))
+        if (!stream.TestStreamFilter(1u << ISerializerStream::CONTENT_SavedGame))
         {
             return;
         }

@@ -18,7 +18,7 @@ namespace Hitman
         static const char* const buttonNames[] = {
             "UpgradeBuy", "ImprovedEquipped", "UpgradeUnequip", "UpgradeEquip", "NotAvailable"
         };
-        auto* resources = ::g_pSysInterface->m_pEngineData->m_pLocaleResources;
+        auto* resources = Glacier::g_pSysInterface->m_pEngineData->m_pLocaleResources;
         return Glacier::zstring(resources->GetResourceText("AllLevels/Interface/Buttons/", buttonNames[GetState(index)]));
     }
 

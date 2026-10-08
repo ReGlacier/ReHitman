@@ -4,13 +4,41 @@
 #include <Glacier/Geom/ZGROUP.h>
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/System/ZSysInterface.h>
+#include <Glacier/RTP/VirtualTables.h>
 
 
 namespace Glacier
 {
+    namespace cProperties
+    {
+        static RTP::ZDataProperty<bool> Active {
+            .m_Node = { .m_Next = nullptr, .m_Name = "m_bActive", .m_Filter = 2 },
+            .m_VirtualTable = &RTP::VirtualTables::Data_bool,
+            .m_Offset = CLASS_PROPERTY(ZSNDOBJ, m_bActive)
+        };
+
+        static RTP::ZDataProperty<bool> Playable {
+            .m_Node = { .m_Next = Active, .m_Name = "m_bPlayable", .m_Filter = 2 },
+            .m_VirtualTable = &RTP::VirtualTables::Data_bool,
+            .m_Offset = CLASS_PROPERTY(ZSNDOBJ, m_bPlayable)
+        };
+
+        static RTP::ZDataProperty<uint32_t> SoundRef {
+            .m_Node = { .m_Next = Playable, .m_Name = "m_rZSoundRef", .m_Filter = 2 },
+            .m_VirtualTable = &RTP::VirtualTables::Data_uint,
+            .m_Offset = CLASS_PROPERTY(ZSNDOBJ, m_rZSoundRef)
+        };
+
+        static RTP::ZDataProperty<ZAUDIOREF> AudioRef {
+            .m_Node = { .m_Next = SoundRef, .m_Name = "m_AudioRef", .m_Filter = 3 },
+            .m_VirtualTable = &RTP::VirtualTables::Data_ZAUDIOREF,
+            .m_Offset = reinterpret_cast<ZAUDIOREF*>(CLASS_PROPERTY(ZSNDOBJ, m_AudioRef))
+        };
+    }
+
     DECLARE_GEOM_CLASS_IMPL(
         ZSNDOBJ, ZSTDOBJ, 0, "ZSNDOBJ", 0,
-        nullptr, 0, 0, 0
+        cProperties::AudioRef, 0x008093E0, 0x0097B5F8, 0x0097B5FC
     );
 
     ZSNDOBJ::ZSNDOBJ(const char* psName, ZBaseGeom* pBaseGeom)
@@ -20,6 +48,27 @@ namespace Glacier
         , m_bPlayable(false)
         , m_bActive(false)
     {
+    }
+
+    const RTP::ZPropertyInfo& ZSNDOBJ::GetProperties() const
+    {
+        return ZSNDOBJ::Info;
+    }
+
+    uint32_t ZSNDOBJ::GetObjectId() const
+    {
+        return ZSNDOBJ::m_Id;
+    }
+
+    void ZSNDOBJ::GetObjectIdAndMask(uint32_t& id, uint32_t& mask) const
+    {
+        id = ZSNDOBJ::m_Id;
+        mask = ZSNDOBJ::m_Mask;
+    }
+
+    ZGEOMCLASSINFO* ZSNDOBJ::GetOldClassInfo() const
+    {
+        return ZSNDOBJ::m_OldClassInfo;
     }
 
     // PC 0x4F9C30. The sound object drops its collision bits unconditionally.

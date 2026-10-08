@@ -264,6 +264,70 @@ namespace Hitman
         SetProfileInt(*this, 0x74, money < 0 ? 0 : money);
     }
 
+    bool ZLevelLinking::IsProfileValid() const
+    {
+        return m_Profile[0] != 0;
+    }
+
+    bool ZLevelLinking::IsCompleted(int levelIndex) const
+    {
+        ZASSERT(static_cast<uint32_t>(levelIndex) <= 12);
+        if (levelIndex == 0)
+            return m_Profile[0x5C08] != 0;
+        return (ProfileInt(*this, 0x40) & (1 << levelIndex)) != 0;
+    }
+
+    int ZLevelLinking::LevelNameToNum(const char* pszLevelName) const
+    {
+        static const char* const s_asLevelName[]{
+            "M00", "M01", "M03", "M04", "M05", "M06", "M02",
+            "M08", "M09", "M10", "M11", "M12", "M13"};
+
+        for (int i = 0; i < 13; ++i)
+        {
+            if (_stricmp(pszLevelName, s_asLevelName[i]) == 0)
+                return i;
+        }
+        return -1;
+    }
+
+    void ZLevelLinking::ClearSuitcase()
+    {
+        const int count = ProfileInt(*this, 0x70);
+        auto* entries = m_Profile + kProfileStride * ProfileDifficulty(*this) + 0xE20;
+        bool changed = false;
+        for (int i = 0; i < count; ++i)
+        {
+            auto* pInSuitcase = entries + i * sizeof(sSuitcaseItem) + 0x18;
+            if (*pInSuitcase)
+            {
+                *pInSuitcase = 0;
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            SetProfileInt(*this, 0x6C, 0);
+            auto* pGlobalCom = Glacier::ZEngineDataBase::GetGlobalCom();
+            m_pCom = pGlobalCom;
+            pGlobalCom->SetVal("dataProfile", reinterpret_cast<const char*>(m_Profile), 24208);
+        }
+    }
+
+    bool ZLevelLinking::GetNextSceneHideout(bool bResetProfileState)
+    {
+        constexpr int kNextSceneHideoutOffset = 23561;
+        const bool result = m_Profile[kNextSceneHideoutOffset] != 0;
+        if (bResetProfileState)
+            m_Profile[kNextSceneHideoutOffset] = 0;
+
+        auto* pGlobalCom = Glacier::ZEngineDataBase::GetGlobalCom();
+        m_pCom = pGlobalCom;
+        pGlobalCom->SetVal("dataProfile", reinterpret_cast<const char*>(m_Profile), 24208);
+        return result;
+    }
+
     uint32_t ZMoneySystem::UpgradePrice(int tier) const
     {
         ZASSERT(static_cast<uint32_t>(tier) <= 4);

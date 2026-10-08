@@ -3,6 +3,8 @@
 
 namespace Glacier
 {
+    class ZMatPosAnim;
+    class ZRunMatPosAnim;
     struct ZPoseBone;
 }
 
