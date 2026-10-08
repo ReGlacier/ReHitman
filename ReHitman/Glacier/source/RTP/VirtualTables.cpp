@@ -10,6 +10,8 @@
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/ZSTL/ZRTStringObject.h>
 #include <Glacier/ZAction.h>
+#include <BloodMoney/Game/CMapObject.h>
+#include <BloodMoney/Game/CMapText.h>
 #include <BloodMoney/Game/Doors/CDoorBase.h>
 #include <type_traits>
 
@@ -541,6 +543,12 @@ namespace Glacier::RTP
     template void SaveVirtualProperty<float[4]>(ZVirtualProperty<float[4]>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
     template void LoadVirtualProperty<float[9]>(ZVirtualProperty<float[9]>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
     template void SaveVirtualProperty<float[9]>(ZVirtualProperty<float[9]>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
+    template void LoadVirtualProperty<ZBitfield<Hitman::EAnimMode>>(ZVirtualProperty<ZBitfield<Hitman::EAnimMode>>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
+    template void SaveVirtualProperty<ZBitfield<Hitman::EAnimMode>>(ZVirtualProperty<ZBitfield<Hitman::EAnimMode>>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
+    template void LoadVirtualEnumProperty<Hitman::CMapObject::EIconType>(ZVirtualEnumProperty<Hitman::CMapObject::EIconType>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
+    template void SaveVirtualEnumProperty<Hitman::CMapObject::EIconType>(ZVirtualEnumProperty<Hitman::CMapObject::EIconType>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
+    template void LoadVirtualEnumProperty<Hitman::EIconAlignment>(ZVirtualEnumProperty<Hitman::EIconAlignment>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
+    template void SaveVirtualEnumProperty<Hitman::EIconAlignment>(ZVirtualEnumProperty<Hitman::EIconAlignment>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
     template void LoadVirtualEnumProperty<Hitman::EInitialDoorState>(ZVirtualEnumProperty<Hitman::EInitialDoorState>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
     template void SaveVirtualEnumProperty<Hitman::EInitialDoorState>(ZVirtualEnumProperty<Hitman::EInitialDoorState>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
     template void LoadVirtualEnumProperty<EBoundingBox>(ZVirtualEnumProperty<EBoundingBox>* pProperty, ISerializerStream& stream, ZSerializableBase& object);

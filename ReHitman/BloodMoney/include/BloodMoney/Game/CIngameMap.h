@@ -1,117 +1,88 @@
 #pragma once
 
-#include <Glacier/Glacier.h>
-#include <Glacier/ReGlacier.h>
+#include <BloodMoney/Game/CMapIconDraw.h>
+#include <BloodMoney/Game/SIconBase.h>
+#include <BloodMoney/Game/SMapGroup.h>
 #include <Glacier/Action/ActionInterface.h>
-#include <Glacier/ZSTL/ZRTTI.h>
-#include <Glacier/ZSTL/ZMath.h>
-#include <Glacier/ZSTL/REFTAB.h>
-#include <Glacier/ZSTL/REFTAB32.h>
-#include <Glacier/ZSTL/ZStackArray.h>
-#include <Glacier/GUI/ZWinEvents.h>
-#include <Glacier/Render/Sprite/SSpriteArrayElementRaw.h>
-#include <Glacier/Render/Sprite/SSpriteArray.h>
-#include <Glacier/Geom/ZSTDOBJ.h>
 #include <Glacier/GUI/CWinEvent.h>
 #include <Glacier/GUI/ZWINDOW.h>
-#include <Glacier/GUI/ZCHAROBJ.h>
-#include <BloodMoney/Game/SMapGroup.h>
-#include <BloodMoney/Game/SIconBase.h>
+#include <Glacier/Runtime/Macro.h>
+#include <Glacier/ZSTL/REFTAB.h>
+#include <Glacier/ZSTL/REFTAB32.h>
+#include <Glacier/ZSTL/TIMETYPE.h>
+#include <Glacier/ZSTL/ZMath.h>
 
-
-
-#ifdef small // thx msvc
-#   undef small
-#endif
+namespace Glacier
+{
+    class ISerializerStream;
+    class ZGEOM;
+    struct ZGEOMREF;
+}
 
 namespace Hitman
 {
-    enum EAnimMode
-    {
-        none = 0,
-        scale = 1,
-        jump = 2,
-        alpha = 4,
-        saturation = 8,
-        big = 16,
-        small = 32
-    };
-
-    struct SIconDef
-    {
-        uint16_t  u;
-        uint16_t  v;
-        uint16_t  w;
-        uint16_t  h;
-        uint32_t  iColor;
-        EAnimMode eAnimMode;
-        bool      bRotate;
-        int8_t    iMaxDifficulty;
-        RE_ADD_PADDING(2);
-    };
-    RE_VERIFY_SIZE(SIconDef, 0x14);
-
-    struct SMapText : public SIconBase
-    {
-        char szText[128];
-        uint32_t   iColor;
-        EAnimMode eAnimMode;
-        float     fSize;
-        int8_t    iAlignment;
-        bool      bRotate;
-        RE_ADD_PADDING(2);
-    }; //Size: 0x0098 (see CIngameMap::AddText at 00663E20 for details)
-    RE_VERIFY_SIZE(SMapText, 0x98); // Verified
-
-    struct SIconInstance : public SIconBase
-    {
-        uint32_t iIconIndex;
-    };
-    RE_VERIFY_SIZE(SIconInstance, 0xC);
-
-    struct CMapIconDraw : public Glacier::ZSTDOBJ
-    {
-        struct SMatPos
-        {
-            Glacier::ZVector3 vPos;
-            Glacier::ZMat3x3 mPos;
-        };
-        RE_VERIFY_SIZE(SMatPos, 0x30);
-
-        struct SIconInfo
-        {
-            uint32_t m_iIcon;
-            Glacier::ZREF m_rBaseGeom;
-            SMatPos m_sLastPos;
-        };
-        RE_VERIFY_SIZE(SIconInfo, 0x38);
-
-        // Size: 0x4bac (19372) bytes
-        Glacier::ZStackArray<256, CMapIconDraw::SIconInfo> m_Icons;
-        Glacier::ZStackArray<32, SMapText> m_Texts;
-        Glacier::ZStackArray<32, Glacier::ZCHAROBJ*> m_TextObjects;
-        uint32_t* m_pPrims;
-        Glacier::SSpriteArray* m_pSpriteArrays;
-        Glacier::SSpriteArrayElementRaw* m_pSprites;
-        float m_fScale;
-    };
-    RE_VERIFY_SIZE(CMapIconDraw, 0x4BAC);
-
     class CIngameMap : public Glacier::CWinEvent<Glacier::ZWINDOW>
     {
     public:
-        //vftable
-        virtual void AddMapGroup(uint16_t,char const*,uint16_t);
-        virtual void OpenMap(void);
-        virtual void CloseMap(void);
-        virtual void AddIcon(SIconInstance*,bool);
-        virtual SIconInstance* GetIcon(uint16_t);
-        virtual void RemoveIcon(SIconInstance*);
-        virtual SMapText* AddText(SMapText const*);
-        virtual void RemoveText(SMapText const*);
-        virtual void NotifyUpdate(uint16_t);
+        DECLARE_ROUT_CLASS(CIngameMap, ZWINDOW, IngameMap, 32, 0);
 
-        //data (total size is 0x2C4, CWinEvent<ZWINDOW> : ZEventBase size is 0x30)
+        CIngameMap();
+        ~CIngameMap() override;
+
+        bool PostLoad(Glacier::ISerializerStream& stream) override;
+        const Glacier::RTP::ZPropertyInfo& GetProperties() const override;
+        void CopyData(const Glacier::ZEventBase* source) override;
+        void PostInit() override;
+        void Init2() override;
+        void LoadSave(Glacier::ISerializerStream& stream, bool saving) override;
+        void FrameUpdate() override;
+        void End() override;
+
+        bool OnCommand(uint32_t command) override;
+        bool OnWindowOpen(uint32_t windowId, bool push) override;
+        bool OnWindowClose(uint32_t windowId, bool pop) override;
+        bool OnKeyDown(uint32_t key) override;
+        bool OnKeyUp(uint32_t key) override;
+
+        virtual void AddMapGroup(uint32_t worldGroup, const char* name, uint32_t mapGroup);
+        virtual void OpenMap();
+        virtual void CloseMap();
+        virtual void AddIcon(SIconInstance* icon, bool ignoreDifficulty);
+        virtual SIconInstance* GetIcon(uint32_t geomRef);
+        virtual void RemoveIcon(SIconInstance* icon);
+        virtual SMapText* AddText(const SMapText* text);
+        virtual void RemoveText(const SMapText* text);
+        virtual void NotifyUpdate(uint32_t hintObject);
+
+        void LoadSaveSelfOnly(Glacier::ISerializerStream& stream, bool saving);
+        void ReassignCurrentMapAfterLoad();
+
+    public:
+        void GetLegendGroup(Glacier::ZGEOMREF& group);
+        void SetLegendGroup(const Glacier::ZGEOMREF& group);
+
+    private:
+        void PositionUpdate();
+        void ActivateIcons(bool active);
+        void InitMapButtons();
+        void MapZoomIn();
+        void MapZoomOut();
+        void MapMove();
+        void CloseMapList();
+        void OpenMapList();
+        void UpdateMapPosition(float x, float y, float scale, bool centerMouse);
+        void UpdateIconPositions(float scale);
+        bool IsIconVisible(const SIconBase* icon, SMapGroup* mapGroup);
+        SMapGroup* GetCurrentMap() const;
+        void SetCurrentMap(SMapGroup* mapGroup, bool legend);
+        SMapGroup* FindMapGroup(Glacier::ZGEOM* geom);
+        void HideAll();
+        void SetButtonTextId(uint32_t buttonIndex, const char* textId);
+        void InitZoomPanLimits();
+        void ScaleSubs();
+        void ShowMouse(bool show);
+
+    public:
         Glacier::Action::ZHandle m_ahLegend;
         Glacier::Action::ZHandle m_ahSelect;
         Glacier::Action::ZHandle m_ahCamLeft;
@@ -182,5 +153,6 @@ namespace Hitman
         Glacier::ZREF m_rHintObject;
         Glacier::TIMETYPE m_fHintTimeout;
     };
-    RE_VERIFY_SIZE(CIngameMap, 0x2C4); // Verified
+
+    RE_VERIFY_SIZE(CIngameMap, 0x2C4);
 }
