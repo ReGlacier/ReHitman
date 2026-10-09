@@ -2,6 +2,7 @@
 
 #include <Glacier/CBaseEvent.h>
 #include <Glacier/Geom/ZSTDOBJ.h>
+#include <Glacier/RTP/PropertyTypes.h>
 #include <Glacier/Runtime/Macro.h>
 #include <Glacier/ZMessageResolver.h>
 
@@ -29,7 +30,7 @@ namespace Glacier
         void FrameUpdate() override;
         int Command(ZMSGID command, ZDATA data) override;
 
-        ZMSGID m_msgActivate;
+        ZMsg m_msgActivate;
         RE_ADD_PADDING(2);
         float m_fFrameNr;
         uint32_t m_lFrameStart;

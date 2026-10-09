@@ -1112,7 +1112,7 @@ namespace Glacier
     {
         if ((Control() & ZCOWNERDRAW) == 0)
         {
-            if ((Control() & ZCDYNAMIC) == 0)
+            if ((Control() & ZCDYNAMIC) != 0)
             {
                 DynamicPosChanged();
             }
@@ -1127,7 +1127,7 @@ namespace Glacier
     {
         ZASSERT(!(Control() & ZCOWNERDRAW));
 
-        if (Control())
+        if (Control() & ZCCOLIMASK)
         {
             auto* pDynamicTreeGroup = ParentGroup()->GetDynamicTreeGroup();
 
@@ -1524,7 +1524,7 @@ namespace Glacier
         ZASSERT(Control() & ZCDYNAMIC);
         ZASSERT(!m_pDynId);
 
-        if (Control())
+        if (Control() & ZCCOLIMASK)
         {
             auto* pDynamicTreeGroup = ParentGroup()->GetDynamicTreeGroup();
             if (pDynamicTreeGroup)
@@ -1536,21 +1536,24 @@ namespace Glacier
 
     void ZBaseGeom::DetachFromDynamicContainer(ZGROUP* pOldParent)
     {
-        if (m_pDynId && !m_lControl)
+        ZASSERT(Control() & ZCDYNAMIC);
+
+        if (m_pDynId)
         {
+            ZASSERT(Control() & ZCCOLIMASK);
+
             if (!pOldParent)
             {
-                if (m_pParent)
-                {
-                    pOldParent = reinterpret_cast<ZGROUP*>(m_pParent->m_pExtraGeom);
-                }
+                pOldParent = ParentGroup();
             }
 
-            auto* pDynTreeGroup = pOldParent->GetDynamicTreeGroup();
-            if (pDynTreeGroup)
+            if (pOldParent)
             {
-                pDynTreeGroup->RemoveDynamicGeom(this);
-                m_pDynId = nullptr;
+                if (auto* pDynTreeGroup = pOldParent->GetDynamicTreeGroup())
+                {
+                    pDynTreeGroup->RemoveDynamicGeom(this);
+                    m_pDynId = nullptr;
+                }
             }
         }
     }
@@ -1634,7 +1637,7 @@ namespace Glacier
         if (!m_pExtraGeom)
             return false;
 
-        if (!m_pExtraGeom->m_pExData)
+        if (!m_pExtraGeom->m_pExData || reinterpret_cast<std::intptr_t>(m_pExtraGeom->m_pExData) == static_cast<std::intptr_t>(-2))
             return false;
 
         return m_pExtraGeom->m_pExData->_Events.ChkEvents();

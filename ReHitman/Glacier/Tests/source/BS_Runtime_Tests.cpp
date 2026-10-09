@@ -39,10 +39,9 @@ namespace
         uint32_t DataRegion = 0;
     };
 
-    // Builds an in-memory MaterialDescription database matching the layout the
-    // reversed BS_Runtime code expects. SRoot/ZReference offsets are relative to
-    // the bytestream base; ZArray::m_Data and ZStream::m_Data are stored as
-    // absolute pointers (the code dereferences them directly).
+    // Builds an in-memory MaterialDescription database matching the serialized
+    // PC layout. SRoot/ZReference offsets are relative to the bytestream base;
+    // ZArray elements follow the 4-byte count and ZStream is the payload itself.
     BuiltDB BuildMaterialDB(
         const std::vector<MaterialDefDesc>& materials,
         const std::vector<PropertyDefDesc>& properties,
@@ -56,11 +55,11 @@ namespace
 
         const uint32_t root = 0;
         const uint32_t materialDefArray = 0x18;
-        const uint32_t materialDefs = materialDefArray + 8;
+        const uint32_t materialDefs = materialDefArray + 4;
         const uint32_t propertyDefArray = materialDefs + nMaterials * 8;
-        const uint32_t propertyDefs = propertyDefArray + 8;
+        const uint32_t propertyDefs = propertyDefArray + 4;
         const uint32_t enumDefArray = propertyDefs + nProperties * 16;
-        const uint32_t enumDefs = enumDefArray + 8;
+        const uint32_t enumDefs = enumDefArray + 4;
 
         std::vector<std::string> strings;
         auto stringId = [&strings](const std::string& s) {
@@ -91,8 +90,8 @@ namespace
             for (const auto& v : e.Values)
                 enumValueNameIds.push_back(stringId(v));
 
-        // Enum value arrays are laid out one after another: each is a ZArray
-        // header (8 bytes) followed by its SEnumValueDef elements (8 bytes each).
+        // Enum value arrays are laid out one after another: each is a 4-byte
+        // count followed by its SEnumValueDef elements (8 bytes each).
         uint32_t valueArrayCursor = enumDefs + nEnums * 8;
         std::vector<uint32_t> enumValueArrayOffsets;
         std::vector<uint32_t> enumValueSizes;
@@ -100,11 +99,11 @@ namespace
         {
             enumValueArrayOffsets.push_back(valueArrayCursor);
             enumValueSizes.push_back(static_cast<uint32_t>(e.Values.size()));
-            valueArrayCursor += 8 + static_cast<uint32_t>(e.Values.size()) * 8;
+            valueArrayCursor += 4 + static_cast<uint32_t>(e.Values.size()) * 8;
         }
 
         const uint32_t stringTable = valueArrayCursor;
-        const uint32_t stringRefs = stringTable + 8;
+        const uint32_t stringRefs = stringTable + 4;
         const uint32_t stringsStart = stringRefs + static_cast<uint32_t>(strings.size()) * 4;
 
         uint32_t stringsData = stringsStart;
@@ -112,7 +111,7 @@ namespace
             stringsData += static_cast<uint32_t>(s.size()) + 1;
 
         const uint32_t materialDataStream = stringsData;
-        const uint32_t dataRegion = materialDataStream + 4;
+        const uint32_t dataRegion = materialDataStream;
 
         BuiltDB db;
         db.Buffer.resize(dataRegion + materialData.size());
@@ -125,10 +124,6 @@ namespace
         auto writeU32 = [&writeAt](uint32_t offset, uint32_t value) {
             writeAt(offset, &value, sizeof(value));
         };
-        auto writePtr = [base, &writeAt](uint32_t offset, uint32_t target) {
-            const uintptr_t addr = reinterpret_cast<uintptr_t>(base) + target;
-            writeAt(offset, &addr, sizeof(addr));
-        };
 
         // SRoot
         writeU32(root + 0x00, materialDefArray);
@@ -140,7 +135,6 @@ namespace
 
         // Material definitions
         writeU32(materialDefArray + 0x00, nMaterials);
-        writePtr(materialDefArray + 0x04, materialDefs);
         for (uint32_t i = 0; i < nMaterials; ++i)
         {
             const uint32_t off = materialDefs + i * 8;
@@ -150,7 +144,6 @@ namespace
 
         // Property definitions
         writeU32(propertyDefArray + 0x00, nProperties);
-        writePtr(propertyDefArray + 0x04, propertyDefs);
         for (uint32_t i = 0; i < nProperties; ++i)
         {
             const uint32_t off = propertyDefs + i * 16;
@@ -162,20 +155,18 @@ namespace
 
         // Enum definitions and their value arrays
         writeU32(enumDefArray + 0x00, nEnums);
-        writePtr(enumDefArray + 0x04, enumDefs);
         uint32_t enumValueNameCursor = 0;
         for (uint32_t i = 0; i < nEnums; ++i)
         {
             const uint32_t nValues = enumValueSizes[i];
             const uint32_t valueArrayHeader = enumValueArrayOffsets[i];
-            const uint32_t valueElements = valueArrayHeader + 8;
+            const uint32_t valueElements = valueArrayHeader + 4;
 
             const uint32_t off = enumDefs + i * 8;
             writeU32(off + 0x00, static_cast<uint32_t>(enumNameIds[i]));
             writeU32(off + 0x04, valueArrayHeader);
 
             writeU32(valueArrayHeader + 0x00, nValues);
-            writePtr(valueArrayHeader + 0x04, valueElements);
 
             for (uint32_t v = 0; v < nValues; ++v)
             {
@@ -189,7 +180,6 @@ namespace
 
         // String DB
         writeU32(stringTable + 0x00, static_cast<uint32_t>(strings.size()));
-        writePtr(stringTable + 0x04, stringRefs);
         uint32_t stringCursor = stringsStart;
         for (size_t i = 0; i < strings.size(); ++i)
         {
@@ -198,8 +188,7 @@ namespace
             stringCursor += static_cast<uint32_t>(strings[i].size()) + 1;
         }
 
-        // Material data stream (ZStream) and payload
-        writePtr(materialDataStream, dataRegion);
+        // Material data stream (ZStream) is the payload itself.
         std::memcpy(base + dataRegion, materialData.data(), materialData.size());
 
         return db;
@@ -347,4 +336,6 @@ TEST(BS_Runtime_NameLookup, PropertyMaterialAndEnumByName)
     EXPECT_EQ(desc.GetMaterialDescriptionId("Metal").m_Value, 1);
     EXPECT_STREQ(desc.GetMaterialDescriptionName(TMaterialDescID{ 1 }), "Metal");
     EXPECT_EQ(desc.GetEnumId("EType", "High").m_Value, 1);
+    EXPECT_EQ(desc.GetPropertyId("Missing"), -1);
+    EXPECT_EQ(desc.GetMaterialDescriptionId("Missing").m_Value, -1);
 }

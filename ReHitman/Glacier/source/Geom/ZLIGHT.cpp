@@ -308,7 +308,8 @@ namespace Glacier
 
     void ZLIGHT::SetStaticShadowList(const REFTAB32& aStaticList)
     {
-        if (!aStaticList.Count())
+        const uint32_t lStaticShadowCount = aStaticList.Count();
+        if (!lStaticShadowCount)
         {
             return;
         }
@@ -318,20 +319,16 @@ namespace Glacier
             ZUniMemory::Free(m_pStaticShadowList);
         }
 
-        m_pStaticShadowList = (uint32_t*)ZUniMemory::Allocate(sizeof(uint32_t) * aStaticList.Count() + 1);
-        uint32_t lInsertIndex = 1u;
+        m_pStaticShadowList = static_cast<uint32_t*>(
+            ZUniMemory::Allocate(sizeof(uint32_t) * (lStaticShadowCount + 1)));
+        *m_pStaticShadowList = lStaticShadowCount;
 
-        for (auto it = aStaticList.As<ZREF>().begin(); it != aStaticList.As<ZREF>().end();)
+        uint32_t lInsertIndex = 1u;
+        for (auto it = aStaticList.As<ZREF>().begin(); it != aStaticList.As<ZREF>().end(); ++it)
         {
-            auto* pGeom = ref_cast<ZGEOM>(*it);
-            if (pGeom)
+            if (ref_cast<ZGEOM>(*it))
             {
-                m_pExcludeList[lInsertIndex++] = *it;
-                ++it;
-            }
-            else
-            {
-                it.Erase();
+                m_pStaticShadowList[lInsertIndex++] = *it;
             }
         }
     }

@@ -2606,12 +2606,12 @@ namespace Glacier
 
         if (g_pSysInterface->GetOption("PrintEngineInfo", nullptr))
         {
-            ZINFO("Number of Packed Geoms: %d", lNumberOfPackedGeoms);
+            ZINFO("Number of Packed Geoms: %d\n", lNumberOfPackedGeoms);
         }
 
         if (g_pSysInterface->GetOption("PrintEngineInfo", nullptr))
         {
-            ZINFO("Highest used geomnumber: %d", pGms->m_iHighestGeomNr);
+            ZINFO("Highest used geomnumber: %d\n", pGms->m_iHighestGeomNr);
         }
 
         // Compute the four ZGeomBuffer pool sizes. The base/extra pools are

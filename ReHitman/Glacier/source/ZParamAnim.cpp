@@ -239,48 +239,48 @@ namespace Glacier
         };
         static ZEnumInfo PhaseInfo{&PhaseEntries[2], "ZParamAnim::EPhase", sizeof(ZParamAnim::EPhase)};
 
-        static RTP::ZDataProperty<bool> Delete{
-            .m_Node = {.m_Next = nullptr, .m_Name = "m_bDelete", .m_Filter = 3},
-            .m_VirtualTable = &RTP::VirtualTables::Data_bool,
-            .m_Offset = CLASS_PROPERTY(ZParamAnim, m_bDelete)};
-        static RTP::ZDataProperty<TIMETYPE> PauseTime{
-            .m_Node = {.m_Next = Delete, .m_Name = "m_dPauseTime", .m_Filter = 2},
-            .m_VirtualTable = &RTP::VirtualTables::Data_TIMETYPE,
-            .m_Offset = CLASS_PROPERTY(ZParamAnim, m_dPauseTime)};
-        static RTP::ZDataProperty<TIMETYPE> StartTime{
-            .m_Node = {.m_Next = PauseTime, .m_Name = "m_dStartTime", .m_Filter = 2},
-            .m_VirtualTable = &RTP::VirtualTables::Data_TIMETYPE,
-            .m_Offset = CLASS_PROPERTY(ZParamAnim, m_dStartTime)};
-        static RTP::ZDataProperty<float> StartFrameTime{
-            .m_Node = {.m_Next = StartTime, .m_Name = "m_fStartFrameTime", .m_Filter = 3},
-            .m_VirtualTable = &RTP::VirtualTables::Data_float,
-            .m_Offset = CLASS_PROPERTY(ZParamAnim, m_fStartFrameTime)};
-        static RTP::ZDataProperty<float> EndFrameTime{
-            .m_Node = {.m_Next = StartFrameTime, .m_Name = "m_fEndFrameTime", .m_Filter = 3},
-            .m_VirtualTable = &RTP::VirtualTables::Data_float,
-            .m_Offset = CLASS_PROPERTY(ZParamAnim, m_fEndFrameTime)};
-        static RTP::ZDataProperty<ZMsg> Activate{
-            .m_Node = {.m_Next = EndFrameTime, .m_Name = "m_msgActivate", .m_Filter = 3},
-            .m_VirtualTable = &RTP::VirtualTables::Data_ZMsg,
-            .m_Offset = CLASS_PROPERTY(ZParamAnim, m_msgActivate)};
-        static RTP::ZDataProperty<bool> RunOffScreen{
-            .m_Node = {.m_Next = Activate, .m_Name = "m_bRunOffScreen", .m_Filter = 3},
-            .m_VirtualTable = &RTP::VirtualTables::Data_bool,
-            .m_Offset = CLASS_PROPERTY(ZParamAnim, m_bRunOffScreen)};
-        static RTP::ZDataProperty<bool> Loop{
-            .m_Node = {.m_Next = RunOffScreen, .m_Name = "m_bLoop", .m_Filter = 3},
-            .m_VirtualTable = &RTP::VirtualTables::Data_bool,
-            .m_Offset = CLASS_PROPERTY(ZParamAnim, m_bLoop)};
-        static RTP::ZDataProperty<float> FPS{
-            .m_Node = {.m_Next = Loop, .m_Name = "m_fFPS", .m_Filter = 3},
-            .m_VirtualTable = &RTP::VirtualTables::Data_float,
-            .m_Offset = CLASS_PROPERTY(ZParamAnim, m_fFPS)};
         static RTP::ZEnumProperty Phase{
-            .m_Node = {.m_Next = FPS, .m_Name = "m_Phase", .m_Filter = 3},
+            .m_Node = {.m_Next = nullptr, .m_Name = "m_Phase", .m_Filter = 3},
             .m_VirtualTable = &RTP::VirtualTables::Enum,
             .m_Offset = CLASS_PROPERTY(ZParamAnim, m_Phase),
             .m_Info = &PhaseInfo};
+        static RTP::ZDataProperty<float> FPS{
+            .m_Node = {.m_Next = Phase, .m_Name = "m_fFPS", .m_Filter = 3},
+            .m_VirtualTable = &RTP::VirtualTables::Data_float,
+            .m_Offset = CLASS_PROPERTY(ZParamAnim, m_fFPS)};
+        static RTP::ZDataProperty<bool> Loop{
+            .m_Node = {.m_Next = FPS, .m_Name = "m_bLoop", .m_Filter = 3},
+            .m_VirtualTable = &RTP::VirtualTables::Data_bool,
+            .m_Offset = CLASS_PROPERTY(ZParamAnim, m_bLoop)};
+        static RTP::ZDataProperty<bool> RunOffScreen{
+            .m_Node = {.m_Next = Loop, .m_Name = "m_bRunOffScreen", .m_Filter = 3},
+            .m_VirtualTable = &RTP::VirtualTables::Data_bool,
+            .m_Offset = CLASS_PROPERTY(ZParamAnim, m_bRunOffScreen)};
+        static RTP::ZDataProperty<ZMsg> Activate{
+            .m_Node = {.m_Next = RunOffScreen, .m_Name = "m_msgActivate", .m_Filter = 3},
+            .m_VirtualTable = &RTP::VirtualTables::Data_ZMsg,
+            .m_Offset = CLASS_PROPERTY(ZParamAnim, m_msgActivate)};
+        static RTP::ZDataProperty<float> EndFrameTime{
+            .m_Node = {.m_Next = Activate, .m_Name = "m_fEndFrameTime", .m_Filter = 3},
+            .m_VirtualTable = &RTP::VirtualTables::Data_float,
+            .m_Offset = CLASS_PROPERTY(ZParamAnim, m_fEndFrameTime)};
+        static RTP::ZDataProperty<float> StartFrameTime{
+            .m_Node = {.m_Next = EndFrameTime, .m_Name = "m_fStartFrameTime", .m_Filter = 3},
+            .m_VirtualTable = &RTP::VirtualTables::Data_float,
+            .m_Offset = CLASS_PROPERTY(ZParamAnim, m_fStartFrameTime)};
+        static RTP::ZDataProperty<TIMETYPE> StartTime{
+            .m_Node = {.m_Next = StartFrameTime, .m_Name = "m_dStartTime", .m_Filter = 2},
+            .m_VirtualTable = &RTP::VirtualTables::Data_TIMETYPE,
+            .m_Offset = CLASS_PROPERTY(ZParamAnim, m_dStartTime)};
+        static RTP::ZDataProperty<TIMETYPE> PauseTime{
+            .m_Node = {.m_Next = StartTime, .m_Name = "m_dPauseTime", .m_Filter = 2},
+            .m_VirtualTable = &RTP::VirtualTables::Data_TIMETYPE,
+            .m_Offset = CLASS_PROPERTY(ZParamAnim, m_dPauseTime)};
+        static RTP::ZDataProperty<bool> Delete{
+            .m_Node = {.m_Next = PauseTime, .m_Name = "m_bDelete", .m_Filter = 3},
+            .m_VirtualTable = &RTP::VirtualTables::Data_bool,
+            .m_Offset = CLASS_PROPERTY(ZParamAnim, m_bDelete)};
     }
 
-    DEFINE_ROUT_CLASS(ZParamAnim, ZGEOM, ParamAnim, 100, 16, 0x00814B78, cProperties::Phase, ZEventBase);
+    DEFINE_ROUT_CLASS(ZParamAnim, ZGEOM, ParamAnim, 100, 16, 0x00814B78, cProperties::Delete, ZEventBase);
 }

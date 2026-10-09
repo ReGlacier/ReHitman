@@ -25,9 +25,6 @@ namespace Glacier::BS_Runtime
     {
         // methods
         const uint8_t* Get(int lOffset) const;
-
-        // members
-        const uint8_t* m_Data;
     };
 
     template <typename T>
@@ -62,18 +59,17 @@ namespace Glacier::BS_Runtime
         const T& Get(int index) const
         {
             ZASSERT(index < m_Size);
-            return m_Data[index];
+            return begin()[index];
         }
 
-        T* begin() { return &m_Data[0]; }
-        const T* begin() const { return &m_Data[0]; }
+        T* begin() { return reinterpret_cast<T*>(this + 1); }
+        const T* begin() const { return reinterpret_cast<const T*>(this + 1); }
 
-        T* end() { return &m_Data[m_Size]; }
-        const T* end() const { return &m_Data[m_Size]; }
+        T* end() { return begin() + m_Size; }
+        const T* end() const { return begin() + m_Size; }
 
         // members
         int m_Size;
-        const T* m_Data;
     };
 
     struct ZStringDB
@@ -97,7 +93,7 @@ namespace Glacier::BS_Runtime
 
         const char* GetCStr(const uint8_t* baseptr, const BS_Runtime::ZStringDB* strdb) const
         {
-            return reinterpret_cast<const char*>(&baseptr[strdb->StringTable.m_Data[ID].Offset]);
+            return reinterpret_cast<const char*>(&baseptr[strdb->StringTable.Get(ID).Offset]);
         }
 
         // members
@@ -160,7 +156,7 @@ namespace Glacier::BS_Runtime
         void RemapGeoms(uint32_t* pRemaps);
         const char* GetCStr(const ZString& str) const;
         int32_t GetPropertyId(const char* psPropName) const;
-        TMaterialDescID GetMaterialDescriptionId(const char* psPropName);
+        TMaterialDescID GetMaterialDescriptionId(const char* psPropName) const;
         const char* GetMaterialDescriptionName(TMaterialDescID lDescId);
         TEnumID GetEnumId(const char* enumname, const char* enumvalue);
         TBoolPropertyID GetBoolPropertyId(const char* psPropName);

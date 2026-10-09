@@ -244,10 +244,10 @@ namespace Hitman
     {
         m_v2MapPosition = {};
         m_v2MousePosition = {};
-        m_vOldCamPos = {};
-        m_vOldZoomBoxPos = {};
-        m_vZoomPanMin = {};
-        m_vZoomPanMax = {};
+        m_vOldCamPos = Glacier::ZVector3 {};
+        m_vOldZoomBoxPos = Glacier::ZVector3 {};
+        m_vZoomPanMin = Glacier::ZVector3 {};
+        m_vZoomPanMax = Glacier::ZVector3 {};
         Glacier::mreset(m_mBoxMat.data);
         m_fZoomBoxStartScale = 0.0f;
         m_fZoomBoxEndScale = 0.0f;

@@ -5,12 +5,12 @@ namespace Glacier::BS_Runtime
 {
     const uint8_t* ZStream::Get(int lOffset) const
     {
-        return m_Data + lOffset;
+        return reinterpret_cast<const uint8_t*>(this) + lOffset;
     }
 
     const char* ZStringDB::GetCStr(const uint8_t* pBuffer, int lStringRef)
     {
-        auto lRef = StringTable[lStringRef];
+        const auto& lRef = StringTable[lStringRef];
         return reinterpret_cast<const char*>(lRef.GetObject(pBuffer));
     }
 
@@ -117,11 +117,10 @@ namespace Glacier::BS_Runtime
             }
         }
 
-        ZERROR("ZMaterialDescriptionDB error: Property '%s' doesn't exist in the database! (check final/materialdescriptions/definition.xml)", psPropName);
         return -1;
     }
 
-    TMaterialDescID ZMaterialDescriptionDB::GetMaterialDescriptionId(const char* psPropName)
+    TMaterialDescID ZMaterialDescriptionDB::GetMaterialDescriptionId(const char* psPropName) const
     {
         for (auto* it = m_MaterialDefinition->begin(); it != m_MaterialDefinition->end(); ++it)
         {
@@ -131,8 +130,7 @@ namespace Glacier::BS_Runtime
             }
         }
 
-        ZERROR("ZMaterialDescriptionDB error: MaterialDescription '%s' doesn't exist in the database! (check final/materialdescriptions/descriptions.xml)", psPropName);
-        return {};
+        return { -1 };
     }
 
     const char* ZMaterialDescriptionDB::GetMaterialDescriptionName(TMaterialDescID lDescId)

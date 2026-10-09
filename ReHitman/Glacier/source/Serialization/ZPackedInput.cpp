@@ -444,10 +444,11 @@ namespace Glacier
     // and only exist to catch stream desyncs.
     void ZPackedInput::BeginArray(const ZToken token, const unsigned int count)
     {
-        ZSuccess tag = token == ZToken::Void ? CheckTag(ZPackedStream::TAG_Array) : CheckTag(ZPackedStream::TAG_NamedArray);
+        const bool bNamed = token != ZToken::Void && CheckType(TYPE_Dictionary);
+        ZSuccess tag = CheckTag(bNamed ? ZPackedStream::TAG_NamedArray : ZPackedStream::TAG_Array);
         ZASSERT(static_cast<bool>(tag));
 
-        if (token != ZToken::Void)
+        if (bNamed)
         {
             ZSuccess name = CheckName(token);
             ZASSERT(static_cast<bool>(name));
@@ -469,7 +470,7 @@ namespace Glacier
 
     void ZPackedInput::ExchangeHeader(const ZToken token, const EPropertyType propertyType)
     {
-        if (token == ZToken::Void)
+        if (token == ZToken::Void || !CheckType(TYPE_Dictionary))
         {
             ZSuccess tag = CheckTag(ZPackedStream::GetHeaderTag(propertyType));
             ZASSERT(static_cast<bool>(tag));

@@ -352,7 +352,7 @@ namespace Hitman
             }
             else
             {
-                request->vPos = {};
+                request->vPos = Glacier::ZVector3 {};
                 request->nCellIdx = -1;
             }
         }

@@ -163,7 +163,7 @@ namespace Glacier
             ZASSERT(m_pBaseGeom);
             g_pRenderDll->m_pPrimControl->SetPrimFrameNr(m_pBaseGeom->BaseGeom(), m_fFrameNr);
         }
-        else if (command == m_msgActivate)
+        else if (command == m_msgActivate.m_Value)
         {
             ZASSERT(m_pBaseGeom);
             m_pBaseGeom->MakeActive();
@@ -183,20 +183,20 @@ namespace Glacier
             {&PhaseEntries[1], ZVertAnim::eSiblingSharedRandom, "eSiblingSharedRandom"}};
         static ZEnumInfo PhaseInfo{&PhaseEntries[2], "ZVertAnim::EPhase", sizeof(ZVertAnim::EPhase)};
 
-        static RTP::ZDataProperty<ushort> Activate{{nullptr, "m_msgActivate", 1}, &RTP::VirtualTables::Data_ushort, CLASS_PROPERTY(ZVertAnim, m_msgActivate)};
-        static RTP::ZDataProperty<float> FrameNr{{Activate, "m_fFrameNr", 2}, &RTP::VirtualTables::Data_float, CLASS_PROPERTY(ZVertAnim, m_fFrameNr)};
-        static RTP::ZDataProperty<uint> FrameStart{{FrameNr, "m_lFrameStart", 1}, &RTP::VirtualTables::Data_uint, CLASS_PROPERTY(ZVertAnim, m_lFrameStart)};
-        static RTP::ZDataProperty<uint> FrameEnd{{FrameStart, "m_lFrameEnd", 1}, &RTP::VirtualTables::Data_uint, CLASS_PROPERTY(ZVertAnim, m_lFrameEnd)};
-        static RTP::ZDataProperty<float> FPS{{FrameEnd, "m_fFPS", 1}, &RTP::VirtualTables::Data_float, CLASS_PROPERTY(ZVertAnim, m_fFPS)};
-        static RTP::ZDataProperty<bool> RunOffScreen{{FPS, "m_bRunOffScreen", 1}, &RTP::VirtualTables::Data_bool, CLASS_PROPERTY(ZVertAnim, m_bRunOffScreen)};
-        static RTP::ZDataProperty<bool> ForceUpdate{{RunOffScreen, "m_bForceUpdate", 1}, &RTP::VirtualTables::Data_bool, CLASS_PROPERTY(ZVertAnim, m_bForceUpdate)};
-        static RTP::ZDataProperty<bool> Delete{{ForceUpdate, "m_bDelete", 1}, &RTP::VirtualTables::Data_bool, CLASS_PROPERTY(ZVertAnim, m_bDelete)};
-        static RTP::ZDataProperty<bool> DeleteEmptyParent{{Delete, "m_bDeleteEmptyParent", 1}, &RTP::VirtualTables::Data_bool, CLASS_PROPERTY(ZVertAnim, m_bDeleteEmptyParent)};
-        static RTP::ZDataProperty<bool> Deactivate{{DeleteEmptyParent, "m_bDeactivate", 1}, &RTP::VirtualTables::Data_bool, CLASS_PROPERTY(ZVertAnim, m_bDeactivate)};
-        static RTP::ZDataProperty<bool> Loop{{Deactivate, "m_bLoop", 1}, &RTP::VirtualTables::Data_bool, CLASS_PROPERTY(ZVertAnim, m_bLoop)};
-        static RTP::ZDataProperty<bool> AutoStart{{Loop, "m_bAutoStart", 1}, &RTP::VirtualTables::Data_bool, CLASS_PROPERTY(ZVertAnim, m_bAutoStart)};
-        static RTP::ZEnumProperty Phase{{AutoStart, "m_Phase", 1}, &RTP::VirtualTables::Enum, CLASS_PROPERTY(ZVertAnim, m_Phase), &PhaseInfo};
+        static RTP::ZEnumProperty Phase{{nullptr, "m_Phase", 1}, &RTP::VirtualTables::Enum, CLASS_PROPERTY(ZVertAnim, m_Phase), &PhaseInfo};
+        static RTP::ZDataProperty<bool> AutoStart{{Phase, "m_bAutoStart", 1}, &RTP::VirtualTables::Data_bool, CLASS_PROPERTY(ZVertAnim, m_bAutoStart)};
+        static RTP::ZDataProperty<bool> Loop{{AutoStart, "m_bLoop", 1}, &RTP::VirtualTables::Data_bool, CLASS_PROPERTY(ZVertAnim, m_bLoop)};
+        static RTP::ZDataProperty<bool> Deactivate{{Loop, "m_bDeactivate", 1}, &RTP::VirtualTables::Data_bool, CLASS_PROPERTY(ZVertAnim, m_bDeactivate)};
+        static RTP::ZDataProperty<bool> DeleteEmptyParent{{Deactivate, "m_bDeleteEmptyParent", 1}, &RTP::VirtualTables::Data_bool, CLASS_PROPERTY(ZVertAnim, m_bDeleteEmptyParent)};
+        static RTP::ZDataProperty<bool> Delete{{DeleteEmptyParent, "m_bDelete", 1}, &RTP::VirtualTables::Data_bool, CLASS_PROPERTY(ZVertAnim, m_bDelete)};
+        static RTP::ZDataProperty<bool> ForceUpdate{{Delete, "m_bForceUpdate", 1}, &RTP::VirtualTables::Data_bool, CLASS_PROPERTY(ZVertAnim, m_bForceUpdate)};
+        static RTP::ZDataProperty<bool> RunOffScreen{{ForceUpdate, "m_bRunOffScreen", 1}, &RTP::VirtualTables::Data_bool, CLASS_PROPERTY(ZVertAnim, m_bRunOffScreen)};
+        static RTP::ZDataProperty<float> FPS{{RunOffScreen, "m_fFPS", 1}, &RTP::VirtualTables::Data_float, CLASS_PROPERTY(ZVertAnim, m_fFPS)};
+        static RTP::ZDataProperty<uint> FrameEnd{{FPS, "m_lFrameEnd", 1}, &RTP::VirtualTables::Data_uint, CLASS_PROPERTY(ZVertAnim, m_lFrameEnd)};
+        static RTP::ZDataProperty<uint> FrameStart{{FrameEnd, "m_lFrameStart", 1}, &RTP::VirtualTables::Data_uint, CLASS_PROPERTY(ZVertAnim, m_lFrameStart)};
+        static RTP::ZDataProperty<float> FrameNr{{FrameStart, "m_fFrameNr", 2}, &RTP::VirtualTables::Data_float, CLASS_PROPERTY(ZVertAnim, m_fFrameNr)};
+        static RTP::ZDataProperty<ZMsg> Activate{{FrameNr, "m_msgActivate", 1}, &RTP::VirtualTables::Data_ZMsg, CLASS_PROPERTY(ZVertAnim, m_msgActivate)};
     }
 
-    DEFINE_ROUT_CLASS(ZVertAnim, ZSTDOBJ, VertAnim, 100, 48, 0x00811AE0, cProperties::Phase, ZEventBase);
+    DEFINE_ROUT_CLASS(ZVertAnim, ZSTDOBJ, VertAnim, 100, 48, 0x00811AE0, cProperties::Activate, ZEventBase);
 }

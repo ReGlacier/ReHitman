@@ -58,7 +58,8 @@ namespace Glacier
         auto* pParentGroup = BaseGeom()->ParentGroup();
         for (auto* pEnvLight = pParentGroup->FindGeom("*_env_character*", nullptr); pEnvLight; pEnvLight = pParentGroup->FindGeom("*_env_character*", pEnvLight->BaseGeom()))
         {
-            ZASSERT(pEnvLight->IsDerivedFrom<ZENVIRONMENT>());
+            if (pEnvLight->BaseGeom()->ParentGroup() != pParentGroup || !pEnvLight->IsDerivedFrom<ZENVIRONMENT>())
+                continue;
 
             auto* pEnv = static_cast<ZENVIRONMENT*>(pEnvLight);
             if ((pEnv->LightCon() & ZLE_CHARACTER_LIGHT) != 0)
@@ -81,7 +82,10 @@ namespace Glacier
                     auto* pPrimSelf = ZPrimControlBase::GetPrimitive<SPrimLightEnvironment>(Prim());
                     auto* pPrimEnv  = ZPrimControlBase::GetPrimitive<SPrimLightEnvironment>(pEnv->Prim());
 
-                    pPrimEnv->lStaticShadowColor = pPrimSelf->lStaticShadowColor;
+                    if (pPrimSelf->lStaticShadowColor)
+                    {
+                        pPrimEnv->lStaticShadowColor = pPrimSelf->lStaticShadowColor;
+                    }
                 }
             }
         }

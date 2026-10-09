@@ -264,15 +264,13 @@ namespace Glacier
 
     void ZGEOM::PreSaveGame()
     {
-        if (!m_pExData) return;
-
-        if (m_pExData->_Events.ChkEvents())
+        if (BaseGeom()->ChkEvents() && reinterpret_cast<std::intptr_t>(m_pExData) != static_cast<std::intptr_t>(-2))
         {
             ZGeomEventListBuffers::ValueRun sRun {};
             m_pExData->_Events.InitValueRun(sRun);
 
             auto valueFromRun = m_pExData->_Events.GetValueFromValueRun(sRun);
-            while (valueFromRun != 1)
+            while (!sRun.m_bFin)
             {
                 auto* event = ZEventBase::RefToPtr(valueFromRun);
                 ZASSERT(event);
@@ -290,9 +288,7 @@ namespace Glacier
 
     void ZGEOM::Activate(bool bActive)
     {
-        if (!m_pExData) return;
-
-        if (m_pExData->_Events.ChkEvents())
+        if (bActive && BaseGeom()->ChkEvents())
         {
             const auto iInitialCount = m_pExData->_Events.Count();
             uint32_t* pEventRefs = (uint32_t*)alloca(sizeof(uint32_t) * iInitialCount); // I hate alloca
@@ -305,9 +301,9 @@ namespace Glacier
 
                 auto valueFromRun = m_pExData->_Events.GetValueFromValueRun(sRun);
 
-                while (valueFromRun != 1)
+                while (!sRun.m_bFin)
                 {
-                    pEventRefs[i] = valueFromRun;
+                    pEventRefs[i++] = valueFromRun;
 
                     m_pExData->_Events.NextValueRun(sRun);
                     valueFromRun = m_pExData->_Events.GetValueFromValueRun(sRun);
@@ -447,13 +443,13 @@ namespace Glacier
 
     void ZGEOM::ExpandBounds(ZMat3x3& mMat, ZVector3& vCen, ZVector3& vSize, ZBaseGeom* pBaseGeom)
     {
-        if (m_pExData->_Events.ChkEvents() && reinterpret_cast<std::intptr_t>(m_pExData) != static_cast<std::intptr_t>(-2))
+        if (BaseGeom()->ChkEvents() && reinterpret_cast<std::intptr_t>(m_pExData) != static_cast<std::intptr_t>(-2))
         {
             ZGeomEventListBuffers::ValueRun sRun {};
             m_pExData->_Events.InitValueRun(sRun);
 
             auto valueFromRun = m_pExData->_Events.GetValueFromValueRun(sRun);
-            while (valueFromRun != 1)
+            while (!sRun.m_bFin)
             {
                 auto* event = ZEventBase::RefToPtr(valueFromRun);
                 ZASSERT(event);
@@ -650,18 +646,19 @@ namespace Glacier
     {
         FreeEvents();
 
-        if (m_pExData->_Events.ChkEvents())
+        if (Source->BaseGeom()->ChkEvents())
         {
             CreateExData();
 
-            if (reinterpret_cast<std::intptr_t>(m_pExData) != static_cast<std::intptr_t>(-2))
+            if (reinterpret_cast<std::intptr_t>(Source->m_pExData) != static_cast<std::intptr_t>(-2))
             {
+                auto& sourceEvents = const_cast<ZGEOM*>(Source)->m_pExData->_Events;
                 ZGeomEventListBuffers::ValueRun sRun {};
-                m_pExData->_Events.InitValueRun(sRun);
+                sourceEvents.InitValueRun(sRun);
 
-                auto valueFromRun = m_pExData->_Events.GetValueFromValueRun(sRun);
+                auto valueFromRun = sourceEvents.GetValueFromValueRun(sRun);
 
-                while (valueFromRun != 1)
+                while (!sRun.m_bFin)
                 {
                     auto* event = ZEventBase::RefToPtr(valueFromRun);
                     if (event)
@@ -670,11 +667,11 @@ namespace Glacier
                     }
                     else
                     {
-                        m_pExData->_Events.RunRemoveEvent(sRun);
+                        sourceEvents.RunRemoveEvent(sRun);
                     }
 
-                    m_pExData->_Events.NextValueRun(sRun);
-                    valueFromRun = m_pExData->_Events.GetValueFromValueRun(sRun);
+                    sourceEvents.NextValueRun(sRun);
+                    valueFromRun = sourceEvents.GetValueFromValueRun(sRun);
                 }
             }
         }
@@ -682,14 +679,14 @@ namespace Glacier
 
     ZEventBase* ZGEOM::FindEvent(char const* pEventName) const
     {
-        if (m_pExData->_Events.ChkEvents() && reinterpret_cast<std::intptr_t>(m_pExData) != static_cast<std::intptr_t>(-2))
+        if (BaseGeom()->ChkEvents() && reinterpret_cast<std::intptr_t>(m_pExData) != static_cast<std::intptr_t>(-2))
         {
             ZGeomEventListBuffers::ValueRun sRun {};
             m_pExData->_Events.InitValueRun(sRun);
 
             auto valueFromRun = m_pExData->_Events.GetValueFromValueRun(sRun);
 
-            while (valueFromRun != 1)
+            while (!sRun.m_bFin)
             {
                 auto* event = ZEventBase::RefToPtr(valueFromRun);
                 if (event)
@@ -744,16 +741,19 @@ namespace Glacier
 
     void ZGEOM::EnableClassCall(uint32_t Cases)
     {
-        ZEventBase* pFoundEvent = 0u;
+        const uint32_t lCases = Cases & 0x1118u;
+        CreateExData();
 
-        if (m_pExData->_Events.ChkEvents() && reinterpret_cast<std::intptr_t>(m_pExData) != static_cast<std::intptr_t>(-2))
+        ZEventBase* pFoundEvent = nullptr;
+
+        if (BaseGeom()->ChkEvents() && reinterpret_cast<std::intptr_t>(m_pExData) != static_cast<std::intptr_t>(-2))
         {
             ZGeomEventListBuffers::ValueRun sRun {};
             m_pExData->_Events.InitValueRun(sRun);
 
             auto valueFromRun = m_pExData->_Events.GetValueFromValueRun(sRun);
 
-            while (valueFromRun != 1)
+            while (!sRun.m_bFin)
             {
                 auto* event = ZEventBase::RefToPtr(valueFromRun);
                 if (event)
@@ -777,12 +777,13 @@ namespace Glacier
         if (pFoundEvent)
         {
             pFoundEvent->m_fTimePassed = g_pSysInterface->FrameTime;
-            pFoundEvent->m_lRoutCases |= (Cases & 0x1118);
+            pFoundEvent->m_lRoutCases |= lCases;
+            pFoundEvent->ChangeEventActivity();
         }
         else
         {
             pFoundEvent = g_pEngineData->AllocGeomCallEvent(this);
-            pFoundEvent->m_lRoutCases = (Cases & 0x1118);
+            pFoundEvent->m_lRoutCases = lCases;
             m_pExData->_Events.Add(pFoundEvent->GetRef());
             pFoundEvent->m_pBaseGeom = this; // Assign
             pFoundEvent->ChangeEventActivity();
@@ -794,14 +795,14 @@ namespace Glacier
         REFTAB32 aFoundEvents;
         const uint32_t lMask = Cases & 0x1018;
 
-        if (m_pExData->_Events.ChkEvents() && reinterpret_cast<std::intptr_t>(m_pExData) != static_cast<std::intptr_t>(-2))
+        if (BaseGeom()->ChkEvents() && reinterpret_cast<std::intptr_t>(m_pExData) != static_cast<std::intptr_t>(-2))
         {
             ZGeomEventListBuffers::ValueRun sRun {};
             m_pExData->_Events.InitValueRun(sRun);
 
             auto valueFromRun = m_pExData->_Events.GetValueFromValueRun(sRun);
 
-            while (valueFromRun != 1)
+            while (!sRun.m_bFin)
             {
                 aFoundEvents.Add(valueFromRun);
                 m_pExData->_Events.NextValueRun(sRun);
@@ -829,14 +830,14 @@ namespace Glacier
     {
         ZEventBase* pTimerEvent = nullptr;
 
-        if (m_pExData->_Events.ChkEvents() && reinterpret_cast<std::intptr_t>(m_pExData) != static_cast<std::intptr_t>(-2))
+        if (BaseGeom()->ChkEvents() && reinterpret_cast<std::intptr_t>(m_pExData) != static_cast<std::intptr_t>(-2))
         {
             ZGeomEventListBuffers::ValueRun sRun {};
             m_pExData->_Events.InitValueRun(sRun);
 
             auto valueFromRun = m_pExData->_Events.GetValueFromValueRun(sRun);
 
-            while (valueFromRun != 1)
+            while (!sRun.m_bFin)
             {
                 auto* pEvent = ZEventBase::RefToPtr(valueFromRun);
                 if (pEvent && pEvent->m_ClassCall && (pEvent->m_lRoutCases & 0x8))
@@ -863,7 +864,7 @@ namespace Glacier
 
     int32_t ZGEOM::CallEvents(int Type, void* Param1, int16_t Param2, ZGEOM* pCaller)
     {
-        if (m_pExData->_Events.ChkEvents() && reinterpret_cast<std::intptr_t>(m_pExData) != static_cast<std::intptr_t>(-2))
+        if (BaseGeom()->ChkEvents() && reinterpret_cast<std::intptr_t>(m_pExData) != static_cast<std::intptr_t>(-2))
         {
             REFTAB32 aFoundEvents;
 
@@ -872,7 +873,7 @@ namespace Glacier
 
             auto valueFromRun = m_pExData->_Events.GetValueFromValueRun(sRun);
 
-            while (valueFromRun != 1)
+            while (!sRun.m_bFin)
             {
                 auto* pEvent = ZEventBase::RefToPtr(valueFromRun);
                 if (pEvent)
@@ -991,14 +992,14 @@ namespace Glacier
 
     void ZGEOM::FreeEvent(ZEventBase* pEvent)
     {
-        if (m_pExData->_Events.ChkEvents() && reinterpret_cast<std::intptr_t>(m_pExData) != static_cast<std::intptr_t>(-2))
+        if (BaseGeom()->ChkEvents() && reinterpret_cast<std::intptr_t>(m_pExData) != static_cast<std::intptr_t>(-2))
         {
             ZGeomEventListBuffers::ValueRun sRun {};
             m_pExData->_Events.InitValueRun(sRun);
 
             auto valueFromRun = m_pExData->_Events.GetValueFromValueRun(sRun);
 
-            while (valueFromRun != 1)
+            while (!sRun.m_bFin)
             {
                 auto* pCurrentEvent = ZEventBase::RefToPtr(valueFromRun);
                 if (pCurrentEvent == pEvent)
@@ -1021,14 +1022,14 @@ namespace Glacier
 
     void ZGEOM::RemoveEventFromList(ZEventBase* pEvent)
     {
-        if (m_pExData->_Events.ChkEvents() && reinterpret_cast<std::intptr_t>(m_pExData) != static_cast<std::intptr_t>(-2))
+        if (BaseGeom()->ChkEvents() && reinterpret_cast<std::intptr_t>(m_pExData) != static_cast<std::intptr_t>(-2))
         {
             ZGeomEventListBuffers::ValueRun sRun {};
             m_pExData->_Events.InitValueRun(sRun);
 
             auto valueFromRun = m_pExData->_Events.GetValueFromValueRun(sRun);
 
-            while (valueFromRun != 1)
+            while (!sRun.m_bFin)
             {
                 auto* pCurrentEvent = ZEventBase::RefToPtr(valueFromRun);
                 if (pCurrentEvent == pEvent)
@@ -1458,14 +1459,14 @@ namespace Glacier
         // Do nothing
     }
 
-    void ZGEOM::GetPrim(uint32_t&)
+    void ZGEOM::GetPrim(uint32_t& lPrim)
     {
-        // Do nothing
+        lPrim = BaseGeom()->Prim();
     }
 
-    void ZGEOM::SetPrim(uint32_t const&)
+    void ZGEOM::SetPrim(const uint32_t& lPrim)
     {
-        // Do nothing
+        BaseGeom()->SetPrim(static_cast<int>(lPrim));
     }
 
     void ZGEOM::Delete()
@@ -1496,14 +1497,14 @@ namespace Glacier
 
     void ZGEOM::ChangeEventsActivity()
     {
-        if (m_pExData->_Events.ChkEvents() && reinterpret_cast<std::intptr_t>(m_pExData) != static_cast<std::intptr_t>(-2))
+        if (BaseGeom()->ChkEvents() && reinterpret_cast<std::intptr_t>(m_pExData) != static_cast<std::intptr_t>(-2))
         {
             ZGeomEventListBuffers::ValueRun sRun {};
             m_pExData->_Events.InitValueRun(sRun);
 
             auto valueFromRun = m_pExData->_Events.GetValueFromValueRun(sRun);
 
-            while (valueFromRun != 1)
+            while (!sRun.m_bFin)
             {
                 auto* event = ZEventBase::RefToPtr(valueFromRun);
                 if (event)

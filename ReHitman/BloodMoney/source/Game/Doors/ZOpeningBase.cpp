@@ -48,7 +48,7 @@ namespace Hitman
 
     void ZOpeningBase::FindRootNormal()
     {
-        m_vRootNormal = {};
+        m_vRootNormal = Glacier::ZVector3 {};
         m_vRootNormal.Get()[m_nReferenceAxis] = 1.0f;
         GetBaseGeom().GetRootVect(m_vRootNormal);
     }

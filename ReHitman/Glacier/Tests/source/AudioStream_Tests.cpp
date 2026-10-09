@@ -6,6 +6,7 @@
 #include <Glacier/Audio/ZSynthDS.h>
 #include <Tests/EngineFixture.h>
 #include <Glacier/ZSTL/ZBlockAlloc.h>
+#include <Glacier/ZUniMemory.h>
 #include <gtest/gtest.h>
 
 #include <cstring>
@@ -379,8 +380,9 @@ TEST(AudioDll, CalcPriorityMatchesDirectSound2DAnd3DFalloff)
 TEST(AudioDll, FilterChainCommandsSerializeOcclusionPath)
 {
     ZDllSoundWintel soundDll;
-    auto* graph = new ZSoundGraph();
-    graph->m_pExits = new SExit[1]{};
+    auto* graph = ZUniMemory::New<ZSoundGraph>();
+    graph->m_pExits = static_cast<SExit*>(ZUniMemory::Allocate(sizeof(SExit)));
+    std::memset(graph->m_pExits, 0, sizeof(SExit));
     graph->m_pExits[0].m_fOpenness = 0.25f;
     graph->m_lNumExits = 1;
     graph->m_lNumPathes = 1;
@@ -411,7 +413,7 @@ TEST(SoundGraph, InitializeParsesArraysAndTestsConnections)
 {
     const uint32_t counts[] = {1, 0, 2, 1, 0};
     const size_t size = sizeof(counts) + sizeof(SExit) + 2 * sizeof(SGRoom) + sizeof(uint32_t);
-    char* data = static_cast<char*>(::operator new(size));
+    char* data = static_cast<char*>(ZUniMemory::Allocate(size));
     std::memset(data, 0, size);
     char* cursor = data;
     std::memcpy(cursor, counts, sizeof(counts));

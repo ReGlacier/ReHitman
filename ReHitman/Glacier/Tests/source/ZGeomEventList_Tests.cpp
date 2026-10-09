@@ -131,10 +131,47 @@ TEST(ZGeomEventList, ValueRunIteratesAndRunRemoveDeletesCurrentValue)
     ASSERT_FALSE(run.m_bFin);
     EXPECT_EQ(list.GetValueFromValueRun(run), 200u);
 
+    list.NextValueRun(run);
+    EXPECT_TRUE(run.m_bFin);
+    EXPECT_EQ(list.GetValueFromValueRun(run), 0u);
+
+    list.InitValueRun(run);
+    list.NextValueRun(run);
     list.RunRemoveEvent(run);
     EXPECT_TRUE(list.Exists(100));
     EXPECT_FALSE(list.Exists(200));
     EXPECT_EQ(list.Count(), 1u);
+
+    ZGeomEventList::Destroy_Geom_Event_Buffer_Lists();
+}
+
+TEST(ZGeomEventList, RunRemoveSuppressesExactlyOneAdvance)
+{
+    ZGeomEventList::Create_Geom_Event_Buffer_Lists();
+    ZGeomEventList list;
+    list.Add(100);
+    list.Add(200);
+    list.Add(300);
+
+    ZGeomEventListBuffers::ValueRun run{};
+    list.InitValueRun(run);
+    list.RunRemoveEvent(run);
+
+    ASSERT_FALSE(run.m_bFin);
+    EXPECT_EQ(list.GetValueFromValueRun(run), 200u);
+
+    list.NextValueRun(run);
+    ASSERT_FALSE(run.m_bFin);
+    EXPECT_FALSE(run.m_bRunRemove);
+    EXPECT_EQ(list.GetValueFromValueRun(run), 200u);
+
+    list.NextValueRun(run);
+    ASSERT_FALSE(run.m_bFin);
+    EXPECT_EQ(list.GetValueFromValueRun(run), 300u);
+
+    list.NextValueRun(run);
+    EXPECT_TRUE(run.m_bFin);
+    EXPECT_EQ(list.GetValueFromValueRun(run), 0u);
 
     ZGeomEventList::Destroy_Geom_Event_Buffer_Lists();
 }

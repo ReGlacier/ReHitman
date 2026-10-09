@@ -447,6 +447,7 @@ namespace Glacier
     {
         if (Run.m_bRunRemove)
         {
+            Run.m_bRunRemove = false;
             return;
         }
 

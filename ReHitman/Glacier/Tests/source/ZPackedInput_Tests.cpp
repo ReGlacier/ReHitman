@@ -282,6 +282,44 @@ TEST(ZPackedInput, ExchangeReadsPrimitiveBehindTag)
     input.End();
 }
 
+TEST(ZPackedInput, NamedTokenReadsUnnamedPrimitiveWithoutDictionary)
+{
+    std::vector<char> bytes;
+    AppendHeader(bytes, ISerializerStream::TYPE_Tags);
+    Append<uint8_t>(bytes, static_cast<uint8_t>(ZPackedStream::TAG_Int32));
+    Append<int32_t>(bytes, 2468);
+
+    MemoryPackedInputStream stream(std::move(bytes));
+    ZPackedInput input(&stream);
+
+    int32_t value = 0;
+    input.Exchange(ZToken::Joker, value);
+
+    EXPECT_EQ(value, 2468);
+    EXPECT_EQ(stream.Offset, stream.Bytes.size());
+
+    input.End();
+}
+
+TEST(ZPackedInput, NamedTokenReadsUnnamedArrayWithoutDictionary)
+{
+    std::vector<char> bytes;
+    AppendHeader(bytes, ISerializerStream::TYPE_Tags);
+    Append<uint8_t>(bytes, static_cast<uint8_t>(ZPackedStream::TAG_Array));
+    Append<uint32_t>(bytes, 3u);
+    Append<uint8_t>(bytes, static_cast<uint8_t>(ZPackedStream::TAG_EndArray));
+
+    MemoryPackedInputStream stream(std::move(bytes));
+    ZPackedInput input(&stream);
+
+    input.BeginArray(ZToken::Joker, 3u);
+    input.EndArray();
+
+    EXPECT_EQ(stream.Offset, stream.Bytes.size());
+
+    input.End();
+}
+
 TEST(ZPackedInput, VisitReadsReferenceAndControlEvents)
 {
     std::vector<char> bytes;

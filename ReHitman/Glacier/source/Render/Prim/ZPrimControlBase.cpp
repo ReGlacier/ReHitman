@@ -654,7 +654,7 @@ namespace Glacier
         ZASSERT(pData->lType == PTLIGHT);
         if (pData->bIsDirectional)
         {
-            ZASSERT(pData->lLightType == LTENVIRONMENT);
+            ZASSERT(pData->lLightType == LTDIRECTIONAL);
         }
         else
         {

@@ -5,6 +5,7 @@
 #include <Glacier/Geom/ZGEOM.h>
 #include <Glacier/Geom/ZROOM.h>
 #include <Glacier/ZSTL/LINKSORTREFTAB.h>
+#include <Glacier/ZUniMemory.h>
 
 #include <Windows.h>
 
@@ -15,7 +16,7 @@ namespace Glacier
 {
     ZDllSound::~ZDllSound()
     {
-        delete m_pSoundGraph;
+        ZUniMemory::Delete(m_pSoundGraph);
         m_pSoundGraph = nullptr;
     }
 
@@ -72,8 +73,8 @@ namespace Glacier
     {
         if (!_data)
             return;
-        delete m_pSoundGraph;
-        m_pSoundGraph = new ZSoundGraph();
+        ZUniMemory::Delete(m_pSoundGraph);
+        m_pSoundGraph = ZUniMemory::New<ZSoundGraph>();
         m_pSoundGraph->InstallLoadedGraph(_data, _size);
     }
     void ZDllSound::InitializeSoundGraph()

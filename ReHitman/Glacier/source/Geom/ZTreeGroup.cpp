@@ -837,8 +837,9 @@ namespace Glacier
             uint32_t lOffset;
             float fScale;
             ZVector3 vOrigin;
+            uint8_t aPadding[12];
         };
-        RE_VERIFY_SIZE(SOctreeHeader, 20);
+        RE_VERIFY_SIZE(SOctreeHeader, 0x20);
         RE_VERIFY_OFFSET(SOctreeHeader, lOffset, 0x0);
         RE_VERIFY_OFFSET(SOctreeHeader, fScale, 0x4);
         RE_VERIFY_OFFSET(SOctreeHeader, vOrigin, 0x8);
@@ -1049,33 +1050,43 @@ namespace Glacier
         ZVector3 vMin = vCen - vSize;
         ZVector3 vMax = vCen + vSize;
 
+        const auto ExpandTreeBounds = [this, &vMin, &vMax](ZBaseGeom* pBaseGeom, bool bExpandEventBounds)
+        {
+            ZVector3 vGeomCen, vGeomSize;
+            ZMat3x3 mGeomMat;
+
+            pBaseGeom->GetCen(vGeomCen);
+            pBaseGeom->GetSize(vGeomSize);
+            mreset(mGeomMat);
+            pBaseGeom->GetRootMatPos(mGeomMat, vGeomCen);
+
+            if (bExpandEventBounds)
+            {
+                if (auto* pGeom = pBaseGeom->GetGeom())
+                {
+                    pGeom->ExpandBounds(mGeomMat, vGeomCen, vGeomSize, nullptr);
+                }
+            }
+
+            GetLocalMatPos(mGeomMat, vGeomCen);
+            TransformBox(mGeomMat, vGeomSize);
+
+            const ZVector3 vGeomMin = vGeomCen - vGeomSize;
+            const ZVector3 vGeomMax = vGeomCen + vGeomSize;
+            vmin(vMin, vGeomMin);
+            vmax(vMax, vGeomMax);
+        };
+
         for (auto* pBaseGeom = m_pGroupFirst; pBaseGeom; RecurGetNext(&pBaseGeom))
         {
-            if (pBaseGeom->IsDerivedFrom<ZLIGHT>() || (pBaseGeom->Control() & ZCDYNAMIC) != 0)
+            if (pBaseGeom->IsDerivedFrom<ZLIGHT>())
             {
-                ZVector3 vGeomCen, vGeomSize, vGeomMin, vGeomMax;
-                ZMat3x3 mGeomMat;
+                ExpandTreeBounds(pBaseGeom, false);
+            }
 
-                pBaseGeom->GetCen(vGeomCen);
-                pBaseGeom->GetSize(vGeomSize);
-                mreset(mGeomMat);
-                pBaseGeom->GetRootMatPos(mGeomMat, vGeomCen);
-
-                if ((pBaseGeom->Control() & ZCDYNAMIC) != 0)
-                {
-                    if (auto* pGeom = pBaseGeom->GetGeom())
-                    {
-                        pGeom->ExpandBounds(mGeomMat, vGeomCen, vGeomSize, nullptr);
-                    }
-                }
-
-                GetLocalMatPos(mGeomMat, vGeomCen);
-                TransformBox(mGeomMat, vGeomSize);
-
-                vGeomMin = vGeomCen - vGeomSize;
-                vGeomMax = vGeomCen + vGeomSize;
-                vmin(vMin, vGeomMin);
-                vmax(vMax, vGeomMax);
+            if ((pBaseGeom->Control() & 0x80000u) != 0)
+            {
+                ExpandTreeBounds(pBaseGeom, true);
             }
         }
 

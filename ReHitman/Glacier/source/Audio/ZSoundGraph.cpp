@@ -4,11 +4,11 @@
 #include <Glacier/Geom/ZGEOM.h>
 #include <Glacier/Geom/ZROOM.h>
 #include <Glacier/System/ZSysInterface.h>
+#include <Glacier/ZUniMemory.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <new>
 #include <type_traits>
 
 namespace Glacier
@@ -90,7 +90,7 @@ namespace Glacier
             using Element = std::remove_pointer_t<std::remove_reference_t<decltype(_destination)>>;
             if (!_count)
                 return;
-            _destination = new Element[_count];
+            _destination = static_cast<Element*>(ZUniMemory::Allocate(sizeof(Element) * _count));
             std::memcpy(_destination, cursor, sizeof(Element) * _count);
             cursor += sizeof(Element) * _count;
         };
@@ -101,19 +101,19 @@ namespace Glacier
         copyArray(m_pConnections, m_lNumConnections);
         copyArray(m_pExitLookup, static_cast<uint32_t>(m_lNumLookupEntries));
 
-        ::operator delete(m_pLoadedGraphData);
+        ZUniMemory::Free(m_pLoadedGraphData);
         m_pLoadedGraphData = nullptr;
         m_lLoadedGraphSize = 0;
     }
 
     void ZSoundGraph::CleanUp()
     {
-        delete[] m_pExits;
-        delete[] m_pExitPairs;
-        delete[] m_pRooms;
-        delete[] m_pConnections;
-        delete[] m_pExitLookup;
-        ::operator delete(m_pLoadedGraphData);
+        ZUniMemory::Free(m_pExits);
+        ZUniMemory::Free(m_pExitPairs);
+        ZUniMemory::Free(m_pRooms);
+        ZUniMemory::Free(m_pConnections);
+        ZUniMemory::Free(m_pExitLookup);
+        ZUniMemory::Free(m_pLoadedGraphData);
         m_pExits = nullptr;
         m_pExitPairs = nullptr;
         m_pRooms = nullptr;

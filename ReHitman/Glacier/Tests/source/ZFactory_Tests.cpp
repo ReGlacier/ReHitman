@@ -1,4 +1,5 @@
 #include <Glacier/Runtime/ZFactory.h>
+#include <Glacier/RTP/VirtualTables.h>
 #include <Glacier/EventBase/ZBaseConRout.h>
 #include <Glacier/EventBase/ZEventBuffer.h>
 #include <Glacier/GUI/XMLInterface/System/ZAddResourcesFrontend.h>
@@ -6,12 +7,16 @@
 #include <Glacier/Filesystem/ZSysFileWintel.h>
 #include <Glacier/ZSetZDefine.h>
 #include <Glacier/ZStartAnim.h>
+#include <Glacier/ZParamAnim.h>
+#include <Glacier/Animation/ZVertAnim.h>
+#include <Glacier/Geom/ZVideoPlayer.h>
 #include <Glacier/ZSTL/CHUNK.h>
 #include <Tests/EngineFixture.h>
 #include <gtest/gtest.h>
 
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <type_traits>
 
 using namespace Glacier;
@@ -230,6 +235,85 @@ TEST_F(ZAddResourcesFrontendFactoryTest, CreatesStartAnimWithOriginalMetadataAnd
     EXPECT_EQ(property, nullptr);
 
     event->Delete();
+}
+
+TEST(ZFactory, VertAnimPropertiesMatchPcOrder)
+{
+    EXPECT_EQ(ZVertAnim::Info.Super, &ZEventBase::Info);
+    const char* propertyNames[] = {
+        "m_msgActivate", "m_fFrameNr", "m_lFrameStart", "m_lFrameEnd", "m_fFPS",
+        "m_bRunOffScreen", "m_bForceUpdate", "m_bDelete", "m_bDeleteEmptyParent",
+        "m_bDeactivate", "m_bLoop", "m_bAutoStart", "m_Phase"};
+    const uint32_t filters[] = {1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+
+    const RTP::cNode* property = ZVertAnim::Info.First;
+    const auto* activate = reinterpret_cast<const RTP::ZDataProperty<ZMsg>*>(property);
+    ASSERT_NE(activate, nullptr);
+    EXPECT_EQ(activate->m_VirtualTable, &RTP::VirtualTables::Data_ZMsg);
+    EXPECT_EQ(reinterpret_cast<uintptr_t>(activate->m_Offset), 0x2Cu);
+
+    for (size_t i = 0; i < std::size(propertyNames); ++i)
+    {
+        ASSERT_NE(property, nullptr);
+        EXPECT_STREQ(property->m_Name, propertyNames[i]);
+        EXPECT_EQ(property->m_Filter, filters[i]);
+        property = property->m_Next;
+    }
+    EXPECT_EQ(property, nullptr);
+}
+
+TEST(ZFactory, VideoPlayerPropertiesMatchPcTypes)
+{
+    EXPECT_EQ(ZVideoPlayer::Info.Super, &ZEventBase::Info);
+
+    const uintptr_t offsets[] = {
+        0xFCu, 0x100u, 0x101u, 0x104u, 0x108u, 0x10Cu,
+        0x110u, 0x114u, 0x118u, 0x11Cu, 0x120u, 0x124u};
+    const uint32_t filters[] = {1, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+
+    const RTP::cNode* property = ZVideoPlayer::Info.First;
+    for (size_t i = 0; i < std::size(offsets); ++i)
+    {
+        ASSERT_NE(property, nullptr);
+        EXPECT_EQ(property->m_Name, nullptr);
+        EXPECT_EQ(property->m_Filter, filters[i]);
+
+        if (i == 8)
+        {
+            const auto* target = reinterpret_cast<const RTP::ZDataProperty<ZGEOMREF>*>(property);
+            EXPECT_EQ(target->m_VirtualTable, &RTP::VirtualTables::Data_ZGEOMREF);
+            EXPECT_EQ(reinterpret_cast<uintptr_t>(target->m_Offset), offsets[i]);
+        }
+        else if (i == 9)
+        {
+            const auto* message = reinterpret_cast<const RTP::ZDataProperty<ZMsg>*>(property);
+            EXPECT_EQ(message->m_VirtualTable, &RTP::VirtualTables::Data_ZMsg);
+            EXPECT_EQ(reinterpret_cast<uintptr_t>(message->m_Offset), offsets[i]);
+        }
+
+        property = property->m_Next;
+    }
+    EXPECT_EQ(property, nullptr);
+}
+
+TEST(ZFactory, ParamAnimPropertiesMatchPcOrder)
+{
+    EXPECT_EQ(ZParamAnim::Info.Super, &ZEventBase::Info);
+    const char* propertyNames[] = {
+        "m_bDelete", "m_dPauseTime", "m_dStartTime", "m_fStartFrameTime",
+        "m_fEndFrameTime", "m_msgActivate", "m_bRunOffScreen", "m_bLoop",
+        "m_fFPS", "m_Phase"};
+    const uint32_t filters[] = {3, 2, 2, 3, 3, 3, 3, 3, 3, 3};
+
+    const RTP::cNode* property = ZParamAnim::Info.First;
+    for (size_t i = 0; i < std::size(propertyNames); ++i)
+    {
+        ASSERT_NE(property, nullptr);
+        EXPECT_STREQ(property->m_Name, propertyNames[i]);
+        EXPECT_EQ(property->m_Filter, filters[i]);
+        property = property->m_Next;
+    }
+    EXPECT_EQ(property, nullptr);
 }
 
 TEST(ZFactory, XMLGUISystemOverridesOriginalProperties)

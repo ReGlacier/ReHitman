@@ -64,7 +64,7 @@ namespace Glacier
         }
 
         printf("Action --> Error parsing bindings (may cause crashes)\n");
-        printf("Bindings: %s", binds);
+        printf("Bindings: %s\n", binds);
         return false;
     }
 

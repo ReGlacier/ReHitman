@@ -272,7 +272,7 @@ namespace Glacier
         bool InnerRoomFuncBox(uint32_t lID, SOctreeChk* pDat)
         {
             auto* pData = reinterpret_cast<SInnerRooms*>(pDat);
-            auto* pObject = reinterpret_cast<SOctreeObjectData*>(static_cast<char*>(pData->pUserData) + lID);
+            auto* pObject = reinterpret_cast<SOctreeObjectData*>(pData->pRoomTreePtr + lID);
             auto* pRoomBase = ZGeomBuffer::Instance().GeomRefToBasePtr(pObject->roomREF);
             if (!pRoomBase || !pRoomBase->IsDerivedFrom<ZROOM>())
                 return false;
@@ -313,21 +313,54 @@ namespace Glacier
         bool InnerRoomFuncPoint(uint32_t lID, SOctreeChk* pDat)
         {
             auto* pData = reinterpret_cast<SInnerRooms*>(pDat);
-            auto* pObject = reinterpret_cast<SOctreeObjectData*>(static_cast<char*>(pData->pUserData) + lID);
+            auto* pObject = reinterpret_cast<SOctreeObjectData*>(pData->pRoomTreePtr + lID);
             auto* pRoomBase = ZGeomBuffer::Instance().GeomRefToBasePtr(pObject->roomREF);
             if (!pRoomBase || !pRoomBase->IsDerivedFrom<ZROOM>())
                 return false;
+
             auto* pRoom = geom_cast<ZROOM>(pRoomBase->GetGeom());
             if ((pRoom->RoomControl() & 1) != 0)
                 return false;
-            ZVector3 delta;
-            vsub(delta, pData->cen, pObject->unkVec3F);
-            if (!pObject->unk0)
-                vmtmul(delta, pObject->transform.data);
-            if (std::fabs(delta.x) > pObject->position.x || std::fabs(delta.y) > pObject->position.y || std::fabs(delta.z) > pObject->position.z)
+
+            if (pObject->unk0)
+            {
+                ZVector3 vDelta;
+                ZVector3 vExtent;
+                vsub(vDelta, pData->cen, pObject->unkVec3F);
+                vadd(vExtent, pData->globalSize, pObject->position);
+                if (std::fabs(vDelta.x) > vExtent.x ||
+                    std::fabs(vDelta.y) > vExtent.y ||
+                    std::fabs(vDelta.z) > vExtent.z)
+                {
+                    return false;
+                }
+            }
+            else if (!rectBoxColi(pData->mat, pData->cen, pData->localSize,
+                                  pObject->transform, pObject->unkVec3F, pObject->position))
+            {
                 return false;
+            }
+
+            if (pObject->objectREF)
+            {
+                if (auto* pGeom = ZGeomBuffer::Instance().GeomRefToBasePtr(pObject->objectREF))
+                {
+                    ZVector3 vLocalPos;
+                    ZMat3x3 mLocalMat;
+                    vsub(vLocalPos, pData->cen, pObject->unkVec34);
+                    vmtmul(vLocalPos, pObject->transform);
+                    mmtmul(mLocalMat, pData->mat, pObject->transform);
+                    if (!ZPrimControlBase::Instance()->CheckBoxInsidePrim(
+                            pGeom->Prim(), mLocalMat.data, vLocalPos.Get(), pData->localSize.Get()))
+                    {
+                        return false;
+                    }
+                }
+            }
+
             if (pData->lNrRooms >= static_cast<uint32_t>(pData->pRoomListEnd - pData->pRoomList))
                 return false;
+
             pRoom->SetRoomControl(1u, 0u);
             pData->pRoomList[pData->lNrRooms++] = pRoom;
             return true;
@@ -424,15 +457,16 @@ namespace Glacier
         ZASSERT(pRoomTree);
         ZASSERT(pRoomList < pRoomListEnd);
         SInnerRooms info {};
-        info.pChkFunc = InnerRoomFuncBox;
-        info.pUserData = pRoomTree->GetBasePtrObjects();
+        info.pChkFunc = InnerRoomFuncPoint;
+        info.pRoomTreePtr = static_cast<char*>(pRoomTree->GetTreeDataPtr());
         info.pRoomList = pRoomList;
         info.pRoomListEnd = pRoomListEnd;
-        info.cen = { Cen1 };
-        ZVector3 size { Size1 };
-        TransformBox(Mat1, size);
-        info.globalSize = size;
-        pRoomTree->CheckCube(&info, info.cen - size, info.cen + size);
+        info.mat = ZMat3x3 { Mat1 };
+        info.cen = ZVector3 { Cen1 };
+        info.localSize = ZVector3 { Size1 };
+        info.globalSize = info.localSize;
+        TransformBox(info.mat, info.globalSize);
+        pRoomTree->CheckCube(&info, info.cen - info.globalSize, info.cen + info.globalSize);
         for (uint32_t i = 0; i < info.lNrRooms; ++i)
             pRoomList[i]->SetRoomControl(0, 1u);
         return info.lNrRooms;
@@ -444,10 +478,10 @@ namespace Glacier
         ZASSERT(pRoomList < pRoomListEnd);
         SInnerRooms info {};
         info.pChkFunc = InnerRoomFuncBox;
-        info.pUserData = pRoomTree->GetBasePtrObjects();
+        info.pRoomTreePtr = static_cast<char*>(pRoomTree->GetTreeDataPtr());
         info.pRoomList = pRoomList;
         info.pRoomListEnd = pRoomListEnd;
-        info.cen = { vPos };
+        info.cen = ZVector3(vPos);
         pRoomTree->GetEverything(&info);
         for (uint32_t i = 0; i < info.lNrRooms; ++i)
             pRoomList[i]->SetRoomControl(0, 1u);
