@@ -15,6 +15,12 @@ namespace Glacier
 {
     struct ZMoveNotify
     {
+        ZMoveNotify()
+            : m_bDeny(false)
+            , m_t(1.0f)
+        {
+        }
+
         bool m_bDeny;
         RE_ADD_PADDING(3);
         ZBaseGeom* m_pBaseGeom;

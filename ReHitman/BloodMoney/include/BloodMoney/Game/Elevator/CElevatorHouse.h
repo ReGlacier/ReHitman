@@ -1,267 +1,191 @@
 #pragma once
 
-#include <Glacier/EventBase/ZBaseConRout.h>
-#include <Glacier/GlacierFWD.h>
-#include <Glacier/ZSTL/ZMath.h>
+#include <BloodMoney/Game/Elevator/CRequestElevatorManager.h>
+#include <Glacier/CBaseEvent.h>
+#include <Glacier/RTP/PropertyTypes.h>
+#include <Glacier/Runtime/Macro.h>
+#include <Glacier/ZMessageResolver.h>
+#include <Glacier/ZREF.h>
 #include <Glacier/ZSTL/REFTAB.h>
+#include <Glacier/ZSTL/TIMETYPE.h>
+#include <Glacier/ZSTL/ZMath.h>
+#include <Glacier/ZSTL/ZStackArray.h>
+
+namespace Glacier
+{
+    class ZAction;
+    class ZGEOM;
+}
 
 namespace Hitman
 {
-    class CElevatorHouse : public Glacier::ZBaseConRout {
-    public:
-        // vftable (not changed)
-
-        // custom structures
-        struct TUnk10 {
-            int m_field0;
-            int m_field4;
-            int m_field8;
-            bool m_fieldC : 1;
-            bool m_fieldD : 1;
-            bool m_fieldE : 1;
-            bool m_fieldF : 1;
-        };
-
-        enum EElevatorStatus : int {
-            ELEVATOR_STATUS_STOPPED = 0,
-            ELEVATOR_STATUS_MOVE_UP = 1,
-            ELEVATOR_STATUS_MOVE_DOWN = 2,
-            ELEVATOR_STATUS_PAUSED = 4,
-            ELEVATOR_STATUS_REACHED_END_POINT = 5,
-            // --- IDK ---
-            ELEVATOR_STATUS_UNKNOWN_3 = 3,
-            ELEVATOR_STATUS_UNKNOWN_7 = 7
-        };
-
-        /**
-         * @command RequestElevatorInfo
-         */
-        struct ElevatorInfo {
-            EElevatorStatus  m_status; // Value from m_field76C
-            bool m_unk4; // sub_5C2370(this);
-            bool m_unk5; // unused
-            bool m_unk6; // unused
-            bool m_unk7; // unused
-            int  m_unk8; // unused
-            Glacier::REFTAB* m_unkRefTab38;
-            int  m_unkField84;
-        };
-
-        /**
-         * @command RequestFloorDef
-         */
-        struct FloorDef {
-            Glacier::Vector3 m_position;
-            int pFloorDef; // sub_5C19D0(arg); (?)
-        };
-
-        enum EDoorStatus {
-            DOOR_STATUS_INVALID = -1,
-            DOOR_STATUS_1 = 1,
-            DOOR_STATUS_2 = 2,
-            DOOR_STATUS_3 = 3,
-        };
-
-        // Custom methods
-        /**
-         * @fn GetDoorStatusOfElevatorByREF
-         * @param elevatorObjectREF - Glacier REF to ZGEOM object
-         * @return door status != DOOR_STATUS_INVALID if elevator object valid and interface presented, otherwise DOOR_STATUS_INVALID
-         */
-        static EDoorStatus GetDoorStatusOfElevatorByREF(Glacier::ZREF elevatorObjectREF);
-
-        // data (total size is 0x778)
-        float m_field30;
-        int m_field34;
-        Glacier::REFTAB m_reftab38;
-        Glacier::REFTAB m_reftab54;
-        Glacier::ZMSGID m_MSG_70;
-        Glacier::ZMSGID m_MSG_72;
-        int m_field74;
-        int m_field78;
-        int m_field7c;
-        int m_field80;
-        int m_field84;
-        int m_field88;
-        int m_field8c;
-        Glacier::REFTAB m_reftab90;
-        int m_fieldAC;
-        int m_fieldDB0_EvREF;
-        int m_moveToREF;
-        Glacier::Vector3 m_v3MoveToPos;
-        int m_fieldc4;
-        int m_requestElevator;
-        int m_fieldcc;
-        int m_fieldd0;
-        int m_fieldd4;
-        int m_fieldd8;
-        int m_fielddc;
-        int m_fielde0;
-        int m_fielde4;
-        int m_fielde8;
-        int m_fieldec;
-        int m_fieldf0;
-        int m_fieldf4;
-        int m_fieldf8;
-        int m_fieldfc;
-        int m_field100;
-        int m_field104;
-        int m_field108;
-        int m_field10c;
-        int m_field110;
-        int m_field114;
-        int m_field118;
-        int m_field11c;
-        int m_field120;
-        int m_field124;
-        int m_field128;
-        int m_field12c;
-        int m_field130;
-        int m_field134;
-        int m_field138;
-        int m_field13c;
-        int m_field140;
-        int m_field144;
-        int m_field148;
-        int m_field14c;
-        int m_field150;
-        int m_field154;
-        int m_field158;
-        int m_field15c;
-        int m_field160;
-        int m_field164;
-        int m_field168;
-        int m_field16c;
-        int m_field170;
-        int m_field174;
-        int m_field178;
-        int m_field17c;
-        int m_field180;
-        int m_field184;
-        int m_field188;
-        int m_field18c;
-        int m_field190;
-        int m_field194;
-        int m_field198;
-        int m_field19c;
-        int m_field1a0;
-        int m_field1a4;
-        int m_field1a8;
-        int m_field1ac;
-        int m_field1b0;
-        int m_field1b4;
-        int m_field1b8;
-        int m_field1bc;
-        int m_field1c0;
-        int m_field1c4;
-        int m_field1c8;
-        int m_field1cc;
-        int m_field1d0;
-        int m_field1d4;
-        int m_field1d8;
-        int m_field1dc;
-        int m_field1e0;
-        int m_field1e4;
-        int m_field1e8;
-        int m_field1ec;
-        int m_field1f0;
-        int m_field1f4;
-        int m_field1f8;
-        int m_field1fc;
-        int m_field200;
-        int m_field204;
-        int m_field208;
-        int m_field20c;
-        int m_field210;
-        int m_field214;
-        int m_field218;
-        int m_field21c;
-        int m_field220;
-        int m_field224;
-        int m_field228;
-        int m_field22c;
-        int m_field230;
-        int m_field234;
-        int m_field238;
-        int m_field23c;
-        int m_field240;
-        int m_field244;
-        int m_field248;
-        int m_field24c;
-        int m_field250;
-        int m_field254;
-        int m_field258;
-        int m_field25c;
-        int m_field260;
-        int m_field264;
-        int m_field268;
-        int m_field26c;
-        int m_field270;
-        int m_field274;
-        int m_field278;
-        int m_field27c;
-        int m_field280;
-        int m_field284;
-        int m_field288;
-        int m_field28c;
-        int m_field290;
-        int m_field294;
-        int m_field298;
-        int m_field29c;
-        int m_field2a0;
-        int m_field2a4;
-        int m_field2a8;
-        int m_field2ac;
-        int m_field2b0;
-        int m_field2b4;
-        int m_field2b8;
-        int m_field2bc;
-        int m_field2c0;
-        int m_field2c4;
-        int m_field2c8;
-        int m_field2cc;
-        int m_field2d0;
-        int m_field2d4;
-        int m_field2d8;
-        int m_field2dc;
-        int m_field2e0;
-        int m_field2e4;
-        int m_field2e8;
-        int m_field2ec;
-        int m_field2f0;
-        int m_field2f4;
-        int m_field2f8;
-        int m_field2fc;
-        int m_field300;
-        int m_field304;
-        int m_field308;
-        int m_field30c;
-        int m_field310;
-        int m_field314;
-        int m_field318;
-        int m_field31c;
-        int m_field320;
-        int m_field324;
-        int m_field328;
-        int m_field32c;
-        int m_field330;
-        int m_field334;
-        int m_field338;
-        int m_field33c;
-        int m_field340;
-        int m_field344;
-        int m_field348;
-        CElevatorHouse::TUnk10 m_unkArr34C[64];
-        int m_field74c;
-        int m_pivotDelta;
-        int m_field754;
-        int m_elevBound;
-        int m_field75c;
-        int m_field760;
-        int m_field764;
-        int m_field768;
-        int m_currentElevatorStatus;
-        int m_prevElevatorStatus;
-        int m_field774;
+    enum EElevatorType : int32_t
+    {
+        E_NORMAL = 0,
+        E_FOODELEVATOR = 1,
     };
+
+    enum EELEVATORSTATE : int32_t
+    {
+        ES_STOPPED = 0,
+        ES_MOVING_UP = 1,
+        ES_MOVING_DOWN = 2,
+        ES_WAITING = 3,
+        ES_PAUSED = 4,
+        ES_ARRIVED = 5,
+        ES_NOTINIT = 6,
+    };
+
+    struct sElevCell : Glacier::ZStructureBase
+    {
+        STATIC_CLASS_VAR(sElevCell, Glacier::RTP::ZPropertyInfo, Info);
+        STATIC_CLASS_VAR(sElevCell, const char*, FactoryName);
+
+        sElevCell();
+
+        static const Glacier::RTP::ZPropertyInfo& Properties();
+        const Glacier::RTP::ZPropertyInfo& GetProperties() const;
+        bool IsPointInside(const float* pPoint) const;
+        bool operator==(const sElevCell& other) const;
+
+        Glacier::ZVector3 vCenter;
+        bool bReserved;
+        bool bOccupied;
+        RE_ADD_PADDING(2);
+    };
+    RE_VERIFY_SIZE(sElevCell, 0x10);
+
+    struct sElevatorInfo
+    {
+        EELEVATORSTATE eState;
+        bool bDoorsClosed;
+        RE_ADD_PADDING(3);
+        Glacier::REFTAB* pDoors;
+        EElevatorType eType;
+    };
+
+    struct sFloorDefRequest
+    {
+        Glacier::ZVector3 vPos;
+        Glacier::ZREF rTarget;
+    };
+    RE_VERIFY_SIZE(sFloorDefRequest, 0x10);
+
+    struct sElevCellRequest
+    {
+        Glacier::ZVector3 vPos;
+        int32_t nCellIdx;
+    };
+    RE_VERIFY_SIZE(sElevCellRequest, 0x10);
+
+    class CElevatorHouse : public Glacier::CBaseEvent<Glacier::ZGEOM>
+    {
+    public:
+        DECLARE_ROUT_CLASS(CElevatorHouse, ZGEOM, Elevator, 0, 0);
+
+        STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgAddObserver);
+        STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgRemoveObserver);
+        STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgElevatorLocation);
+        STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgElevatorMoving);
+        STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgCanMove);
+        STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgRegisterElevator);
+        STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgActive);
+        STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgRequestElevatorInfo);
+        STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgElevatorStarted);
+        STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgElevatorStoped);
+        STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgRequestFloorDef);
+        STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgActorRequestElevator);
+        STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgRequestDeltaY);
+        STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgSetIgnoreBlockingProperty);
+        STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgGetHatchCameraGeom);
+        STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgGetBodyPosGeom);
+        STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgPauseElevator);
+        STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgUnpauseElevator);
+        STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgGetHatchGeom);
+        STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgRegisterPanel);
+        STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgGetActionForFloor);
+        STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgReqCell);
+        STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgUnReserveCell);
+
+        CElevatorHouse();
+        ~CElevatorHouse() override = default;
+
+        static const Glacier::RTP::ZPropertyInfo& Properties();
+        const Glacier::RTP::ZPropertyInfo& GetProperties() const override;
+        Glacier::ZEventBase::EEventPriority GetEventPriority() override;
+        void Init() override;
+        void Init2() override;
+        void PostInit2() override;
+        void FrameUpdate() override;
+        int32_t Command(Glacier::ZMSGID command, Glacier::ZDATA data) override;
+        void End() override;
+
+        void InitShaftController();
+        bool ActorsEnteringExitingElevator();
+
+    private:
+        void NotifyObservers(Glacier::ZMSGID message);
+        void NotifyButtons(Glacier::ZMSGID message);
+        void OnReqMoveTo(Glacier::ZGEOM* pTarget);
+        void OnReqStop(void* pData);
+        void CloseDoors();
+        void OpenDoors();
+        bool DoorsOpen();
+        bool DoorsClosed();
+        Glacier::ZREF ReqFloorDefFromPos(float* pPos);
+        Glacier::SREF AddSound(uint32_t sound);
+        void ElevatorStoppedAtFloor(uint32_t rFloor);
+        void SetDoorsIgnoreBlockingObject();
+        void CreateLinkDoors();
+        Glacier::ZREF LookForNamedGeom(const char* pName);
+        void ClearDoorWay();
+        void CreateClimbHatchAction();
+        void InitCells();
+        sElevCell* GetFreeCell(int& index);
+        void ResetCellsOccupiedFlag();
+        void StartSparks();
+        void StopSparks();
+
+    public:
+        float m_fSpeed;                              // +0x030
+        int32_t m_iShortDistance;                    // +0x034
+        Glacier::REFTAB m_Doors;                     // +0x038
+        Glacier::REFTAB m_Buttons;                   // +0x054
+        Glacier::ZMsg m_dwMoveToMsg;                 // +0x070
+        Glacier::ZMsg m_dwStopMsg;                   // +0x072
+        Glacier::ZAUDIOREF m_iStartSound;             // +0x074
+        Glacier::ZAUDIOREF m_iMovingSound;            // +0x078
+        Glacier::ZAUDIOREF m_iStopSound;              // +0x07C
+        Glacier::ZREF m_rSoundEmitter;                // +0x080
+        EElevatorType m_eElevatorType;                // +0x084
+        float m_fWaitTime;                            // +0x088
+        Glacier::SREF m_rMovingSound;                 // +0x08C
+        Glacier::REFTAB m_rtObservers;                // +0x090
+        Glacier::ZREF m_rPanel;                       // +0x0AC
+        Glacier::ZREF m_rHiddenPanelAction;           // +0x0B0
+        Glacier::ZREF m_rMoveToLocation;              // +0x0B4
+        Glacier::ZVector3 m_vDestination;             // +0x0B8
+        Glacier::ZAction* m_pAction;                  // +0x0C4
+        CRequestElevatorManager m_ReqManager;         // +0x0C8
+        sRequest m_CurrentRequest;                    // +0x338
+        Glacier::TIMETYPE m_tWaitStart;               // +0x344
+        Glacier::ZStackArray<25, sElevCell> m_sCells; // +0x348
+        int32_t m_nHatchCellIdx;                      // +0x4DC
+        Glacier::ZREF rActorRequester;                // +0x4E0
+        Glacier::ZREF rRequestedFloor;                // +0x4E4
+        float m_fDeltaY;                              // +0x4E8
+        Glacier::ZREF m_rMainDoor;                    // +0x4EC
+        EELEVATORSTATE m_eState;                      // +0x4F0
+        EELEVATORSTATE m_eTmpState;                   // +0x4F4
+        bool m_bActive;                               // +0x4F8
+        RE_ADD_PADDING(3);
+    };
+
+    RE_VERIFY_SIZE(CElevatorHouse, 0x4FC);
+    RE_VERIFY_OFFSET(CElevatorHouse, m_fSpeed, 0x030);
+    RE_VERIFY_OFFSET(CElevatorHouse, m_ReqManager, 0x0C8);
+    RE_VERIFY_OFFSET(CElevatorHouse, m_CurrentRequest, 0x338);
+    RE_VERIFY_OFFSET(CElevatorHouse, m_sCells, 0x348);
+    RE_VERIFY_OFFSET(CElevatorHouse, m_eState, 0x4F0);
+    RE_VERIFY_OFFSET(CElevatorHouse, m_bActive, 0x4F8);
 }

@@ -34,19 +34,19 @@ namespace Hitman
         void OnProfileLoaded();
 
         // data
-        Glacier::ZCAMERA* m_pAnimCamera;
-        Glacier::ZCAMERA* m_pOverlayCamera;
-        Glacier::ZCAMERA* m_pLogoCamera;
-        Glacier::IView* m_pView1;
-        Glacier::IView* m_pView2;
-        Glacier::IView* m_pView3;
+        Glacier::ZCAMERA* m_pAnimCamera{nullptr};
+        Glacier::ZCAMERA* m_pOverlayCamera{nullptr};
+        Glacier::ZCAMERA* m_pLogoCamera{nullptr};
+        Glacier::IView* m_pView1 {nullptr};
+        Glacier::IView* m_pView2{nullptr};
+        Glacier::IView* m_pView3{nullptr};
         Glacier::REFTAB m_rtCameras;
-        Glacier::ZREF m_rScopeCamera;
-        Glacier::ZREF m_rScopeGroup;
+        Glacier::ZREF m_rScopeCamera {};
+        Glacier::ZREF m_rScopeGroup {};
         Glacier::REFTAB m_rtTargets;
         Glacier::REFTAB m_rtOverlays;
-        Glacier::ZREF m_rLogoCamera;
-        Glacier::ZREF m_rLogoGroup;
+        Glacier::ZREF m_rLogoCamera {};
+        Glacier::ZREF m_rLogoGroup{};
     };
     RE_VERIFY_SIZE(CMainMenu, 0xAC); // verified PC allocation
     RE_VERIFY_OFFSET(CMainMenu, m_pAnimCamera, 0x30);
