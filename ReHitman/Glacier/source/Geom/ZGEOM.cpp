@@ -922,9 +922,6 @@ namespace Glacier
 
     void ZGEOM::SendCommand(ZMSGID Msg, void* pData, ZGEOM* pTarget)
     {
-        ZASSERT(pTarget);
-
-        ZGEOM::s_pLastSendCommandCaller = this;
         ClassCommand(Msg, pData);
         CallEvents(0x20, pData, Msg, pTarget);
     }
@@ -942,18 +939,16 @@ namespace Glacier
     {
         ZASSERT(pTarget);
 
-        ZGEOM::s_pLastSendCommandCaller = this;
         pTarget->ClassCommand(Msg, pData);
         pTarget->CallEvents(0x20, pData, Msg, this);
-        ZGEOM::s_pLastSendCommandCaller = nullptr;
     }
 
     void ZGEOM::SendCommandRecursive(ZREF rTarget, ZMSGID Msg, void* pData)
     {
-        auto* pTarget = RefToPtr(rTarget);
-        ZASSERT(pTarget);
-
-        SendCommandRecursive(Msg, pData, pTarget);
+        if (auto* pTarget = RefToPtr(rTarget))
+        {
+            pTarget->SendCommandRecursive(Msg, pData, this);
+        }
     }
 
     void ZGEOM::SendCommandRecursive(ZMSGID Msg, void* pData, ZGEOM* pTarget)
@@ -1834,7 +1829,6 @@ namespace Glacier
     REGISTER_GLACIER_GEOM_BASE_CLASS(ZGEOM, 0x0, 0x00972928); // Really 0x0? Game says 'yep', but I don't trust
 
     STATIC_CLASS_VAR_IMPL(ZGEOM, ZGEOM::EStatus, m_PreferedStatus, 0x009728C0, ZGEOM::EStatus::STATUS_New);
-    STATIC_CLASS_VAR_IMPL_EZ(ZGEOM, ZGEOM*, s_pLastSendCommandCaller, nullptr);
 
 #   pragma region "RTTI"
     namespace cProperties

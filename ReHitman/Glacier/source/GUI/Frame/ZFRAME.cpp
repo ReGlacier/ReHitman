@@ -4,7 +4,6 @@
 #include <Glacier/GUI/ZWINDOWS.h>
 #include <Glacier/GUI/ZWinFaces.h>
 #include <Glacier/Data/ZEngineDataBase.h>
-#include <Glacier/Render/Prim/SPrims.h>
 #include <Glacier/Render/Prim/ZPrimControlBase.h>
 #include <Glacier/Render/ZRenderBaseDll.h>
 #include <Glacier/RTP/VirtualTables.h>
@@ -103,9 +102,7 @@ namespace Glacier
             uint32_t lTextureId;
             if (pPiece->IsDerivedFrom<ZWINPIC>())
             {
-                const auto* pWinPic = static_cast<const ZWINPIC*>(pPiece);
-                ZASSERT(pWinPic->m_pPrims != nullptr);
-                lTextureId = ZPrimControlBase::GetPrimitive<const SPrims>(pWinPic->m_pPrims[0])->lTextureId;
+                lTextureId = static_cast<const ZWINPIC*>(pPiece)->GetTexture(0);
             }
             else
             {

@@ -58,7 +58,7 @@ namespace Glacier
         STATIC_CLASS_VAR(ZEventBase, EStatus, m_DefaultStatus);
         
         /// === vftable ===
-        virtual ~ZEventBase() override = default;
+        ~ZEventBase() override;
         // -> ZSerializable
         // [Nothing to override]
         // -> RTP::cBase

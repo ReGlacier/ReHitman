@@ -221,7 +221,9 @@ namespace Glacier
                     static_cast<double>(iLargestBlock) * kBytesToMb, iLargestBlock);
         printf("%s", szDest);
 
-        const int iFreeMemAt1024 = iFreeTotal + 0x3C000000;
+        // PC's Win32 allocator reserves 256 MiB and reports 240 MiB free. The
+        // original 960 MiB adjustment was left over from a 64 MiB memory arena.
+        const int iFreeMemAt1024 = iFreeTotal + 0x30000000;
         std::snprintf(szDest, sizeof(szDest), "Free Mem at %d MB  %6.3fMb (%d)\n",
                     1024, static_cast<double>(iFreeMemAt1024) * kBytesToMb, iFreeMemAt1024);
         printf("%s", szDest);

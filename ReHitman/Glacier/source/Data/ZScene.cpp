@@ -38,8 +38,9 @@ namespace Glacier
 
     void ZScene::LoadDoneNotify(uint8_t* word_table)
     {
+        m_Changing = false;
+        m_Loaded = true;
         m_WordTable = word_table;
-        m_Changing = true;
     }
 
     void ZScene::Unload()

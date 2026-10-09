@@ -195,6 +195,11 @@ namespace Glacier
         m_pPlayer->SetFileName(sFullPath);
         m_pPlayer->SetSubtitleFolder(m_sSubtitleFolder.c_str());
         m_pPlayer->Init();
+        if (!m_pPlayer->m_bInitialized)
+        {
+            StopPlaying();
+            return;
+        }
 
         if (DisplayMode == FREE)
         {

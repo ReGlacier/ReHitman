@@ -109,6 +109,7 @@ namespace Glacier
         // methods
         ZWINOBJ(const char* psName, ZBaseGeom* pBaseGeom);
         void SetModified(bool bModified);
+        uint32_t GetTexture(uint32_t iTextureType) const;
 
         void GetType(EType& eType);
         void SetType(const EType& eType);

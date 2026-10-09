@@ -1,4 +1,6 @@
 #include <Glacier/GUI/ZWINPIC.h>
+#include <Glacier/Render/Prim/ZPrimControlBase.h>
+#include <Glacier/Render/ZRenderBaseDll.h>
 #include <Glacier/RTP/VirtualTables.h>
 #include <Glacier/Serializer/ISerializerStream.h>
 
@@ -20,7 +22,8 @@ namespace Glacier
 
     bool ZWINPIC::PostLoad(ISerializerStream& stream)
     {
-        RemoveGeometry();
+        RecalcMaxMin();
+        SetDrawing();
         m_dwModifications |= 1;
         return true;
     }
@@ -43,10 +46,11 @@ namespace Glacier
 
         if (!bSaving)
         {
-            m_dwModifications ^= 1;
+            const uint32_t faceColor = m_dwFaceColor;
+            m_dwFaceColor ^= 1;
+            SetColor(faceColor);
             SetDrawMode(m_dwDrawMode, m_dwAmount);
-            CreateSpriteArray(0, m_dwDrawMode, static_cast<SPRITETYPE>(0));
-            m_dwModifications |= 1;
+            SetModified(true);
         }
     }
 
@@ -61,6 +65,25 @@ namespace Glacier
 
     void ZWINPIC::SetPicResourcePrim(const uint32_t& pPrimID)
     {
+        if (!pPrimID)
+            return;
+
+        const auto* pData = static_cast<const uint8_t*>(g_pRenderDll->m_pPrimControl->GetPrimData(pPrimID));
+        ZASSERT(pData != nullptr);
+        if (!pData)
+            return;
+
+        m_iNumSprites = static_cast<uint16_t>(*reinterpret_cast<const uint32_t*>(pData));
+        m_bStaticSprites = true;
+        m_pSprites = reinterpret_cast<SSpriteArrayElementUV*>(const_cast<uint8_t*>(pData + sizeof(uint32_t)));
+
+        const uint8_t* pCursor = pData + sizeof(uint32_t) + sizeof(SSpriteArrayElementUV) * m_iNumSprites;
+        m_iNumSpriteArrays = *reinterpret_cast<const uint16_t*>(pCursor);
+        pCursor += sizeof(uint32_t);
+        m_pPrims = reinterpret_cast<uint32_t*>(const_cast<uint8_t*>(pCursor));
+        pCursor += sizeof(uint32_t) * m_iNumSpriteArrays;
+        m_pSpriteArrays = reinterpret_cast<SSpriteArray*>(const_cast<uint8_t*>(pCursor));
+        ConvertIndicesToPtrs();
     }
 
     void ZWINPIC::GetPicResourcePrim(uint32_t& primID)

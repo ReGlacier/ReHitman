@@ -92,7 +92,9 @@ namespace Glacier
         }
 
         UnregisterClassA("ZSystemClass000", (HINSTANCE)m_hInstance);
-        g_pSysInterface = nullptr;
+
+        // FreeGlacierSystem clears the global after the complete destructor chain.
+        // Keep it valid while ZSysInterfacePack destroys any remaining engine data.
     }
 
     void ZSysInterfaceWintel::GenerateLogPath(MYSTR& pLogFilePath)
@@ -688,7 +690,9 @@ namespace Glacier
         {
             do
             {
-                RunMainOnce(true);
+                while (RunMainOnce(true))
+                {
+                }
             }
             while (m_bRestartEngineFlag);
         }
@@ -721,7 +725,7 @@ namespace Glacier
 
         if (!WindowDoMessages(nullptr) || m_bRestartEngineFlag || m_bQuit)
         {
-            CloseDown();
+            CloseDownMain();
             m_bInitialized = false;
             return false;
         }

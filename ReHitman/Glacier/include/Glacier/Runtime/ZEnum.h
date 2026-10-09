@@ -3,6 +3,7 @@
 #include <Glacier/ReGlacier.h>
 #include <Glacier/ZUniAssert.h>
 #include <cstdint>
+#include <cstring>
 
 
 namespace Glacier
@@ -37,6 +38,17 @@ namespace Glacier
 			}
 
 			return pCurrent->m_Name;
+		}
+
+		int FindItem(const char* name, int notFound = 0) const
+		{
+			for (auto* current = m_Last; current; current = current->m_Prev)
+			{
+				if (std::strcmp(current->m_Name, name) == 0)
+					return current->m_Value;
+			}
+
+			return notFound;
 		}
 
 		const char* FindItem(void** pData) const

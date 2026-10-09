@@ -375,8 +375,7 @@ namespace Glacier
         for (auto* pBaseGeom = BaseGeom(); pBaseGeom;)
         {
             auto* pGeom = pBaseGeom->GetGeom();
-            pGeom->CreateExData();
-            pGeom->SetMoving(true); // Weird! In PC build it's always assing true
+            ZGEOM::SetMoving(bMoving);
             pGeom->RecurGetNext(&pBaseGeom);
         }
     }
@@ -935,7 +934,7 @@ namespace Glacier
             pBaseGeom->FreeRoomList();
         }
 
-        if ((pBaseGeom->Control() & (ZCHASDYNAMICPARENT | ZCDYNAMIC)) != 0)
+        if ((BaseGeom()->Control() & (ZCHASDYNAMICPARENT | ZCDYNAMIC)) != 0)
             pBaseGeom->RemoveDynamicParent();
 
         if (!bDestroying)

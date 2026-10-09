@@ -57,14 +57,14 @@ namespace Glacier
 
     void CSharedCom::SetVal(const char* pValName, bool Val, CCOMType CCT)
     {
-        auto copy = Val;
-        AddValOfType(pValName, CCOMFormat::CCOM_FORMAT_BOOL, CCT, &copy, 0);
+        const uint32_t valCopy = Val ? 1u : 0u;
+        AddValOfType(pValName, CCOMFormat::CCOM_FORMAT_BOOL, CCT, &valCopy, 0);
     }
 
     void CSharedCom::SetVal(const char* pValName, char Val, CCOMType CCT)
     {
-        auto copy = Val;
-        AddValOfType(pValName, CCOMFormat::CCOM_FORMAT_CHAR, CCT, &copy, 0);
+        const int32_t valCopy = static_cast<unsigned char>(Val);
+        AddValOfType(pValName, CCOMFormat::CCOM_FORMAT_CHAR, CCT, &valCopy, 0);
     }
 
     void CSharedCom::SetVal(const char* pValName, uint32_t Val, CCOMType CCT)
@@ -87,26 +87,26 @@ namespace Glacier
 
     void CSharedCom::SetVal(const char* pValName, bool Val)
     {
-        bool valCopy = Val;
-        AddVal(pValName, CCOM_FORMAT_BOOL, &valCopy, 0);
+        const uint32_t valCopy = Val ? 1u : 0u;
+        AddValOfType(pValName, CCOM_FORMAT_BOOL, CCOM_TYPE_BOOL, &valCopy, 0);
     }
 
     void CSharedCom::SetVal(const char* pValName, char Val)
     {
-        char valCopy = Val;
-        AddVal(pValName, CCOM_FORMAT_CHAR, &valCopy, 0);
+        const int32_t valCopy = static_cast<unsigned char>(Val);
+        AddValOfType(pValName, CCOM_FORMAT_CHAR, CCOM_TYPE_CHAR, &valCopy, 0);
     }
 
     void CSharedCom::SetVal(const char* pValName, int Val)
     {
         int valCopy = Val;
-        AddVal(pValName, CCOM_FORMAT_int32, &valCopy, 0);
+        AddValOfType(pValName, CCOM_FORMAT_int32, CCOM_TYPE_INT32, &valCopy, 0);
     }
 
     void CSharedCom::SetVal(const char* pValName, float Val)
     {
         float valCopy = Val;
-        AddVal(pValName, CCOM_FORMAT_FLOAT, &valCopy, 0);
+        AddValOfType(pValName, CCOM_FORMAT_FLOAT, CCOM_TYPE_FLOAT, &valCopy, 0);
     }
 
     void CSharedCom::SetVal(const char* pValName, REFTAB* pRefTab, CCOMType CCT)
@@ -199,7 +199,13 @@ namespace Glacier
 
     int32_t CSharedCom::GetVal(const char* pValName, char* pVal)
     {
-        return GetVal(pVal, pValName, 0);
+        if (!pVal)
+            return 0;
+
+        int32_t tempVal = static_cast<unsigned char>(*pVal);
+        const int32_t bytesRead = GetVal(reinterpret_cast<char*>(&tempVal), pValName, 0);
+        *pVal = static_cast<char>(tempVal);
+        return bytesRead;
     }
 
     int32_t CSharedCom::GetVal(const char* pValName, int* pVal)
@@ -341,7 +347,13 @@ namespace Glacier
 
     void CSharedCom::AddVal(const char* pValName, CCOMFormat eFormat, const void* pData, int lDataLen)
     {
-        CCOMTypeCast* pTypeCast = this->GetTypeCast(pValName);
+        CCOMTypeCast* pTypeCast = GetTypeCast(pValName);
+        if (!pTypeCast)
+        {
+            printf("CSharedCom SetVal error: %s has no type prefix\n", pValName ? pValName : "<null>");
+            ZASSERT(false);
+            return;
+        }
 
         if ((pTypeCast->eCComFormat & eFormat) == 0)
         {

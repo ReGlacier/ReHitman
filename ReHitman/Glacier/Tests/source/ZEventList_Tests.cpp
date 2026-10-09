@@ -36,13 +36,22 @@ namespace
         std::vector<PriorityEvent*> Events;
         std::vector<std::byte*> Storage;
 
-        ~ZEventListTest() override
+        void TearDown() override
         {
             for (auto it = Events.rbegin(); it != Events.rend(); ++it)
+            {
+                auto* pNode = static_cast<ZListNode<ZEventBase, 0>*>(*it);
+                pNode->Unlink();
+                EngineData().m_EventList.AddEvent(*it);
                 (*it)->~PriorityEvent();
+            }
 
             for (auto* storage : Storage)
                 ::operator delete(storage, std::align_val_t{ alignof(PriorityEvent) });
+
+            Events.clear();
+            Storage.clear();
+            Tests::EngineFixture::TearDown();
         }
 
         PriorityEvent* CreateEvent(ZEventBase::EEventPriority priority)

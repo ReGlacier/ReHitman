@@ -87,7 +87,6 @@ namespace Glacier
         DECLARE_GEOM_CLASS(ZGEOM, 0u);
 
         STATIC_CLASS_VAR(ZGEOM, ZGEOM::EStatus, m_PreferedStatus);
-        STATIC_CLASS_VAR_EZ(ZGEOM, ZGEOM*, s_pLastSendCommandCaller);
 #       pragma endregion
 
         // Data

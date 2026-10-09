@@ -80,6 +80,25 @@ namespace Glacier
         }
     }
 
+    ZEventBase::~ZEventBase()
+    {
+        if (m_pBaseGeom)
+        {
+            m_pBaseGeom->RemoveEventFromList(this);
+        }
+
+        if (ZEventBuffer::m_Instance && m_Ref && ZEventBuffer::Instance().ConvEventRefToPtr(m_Ref) == this)
+        {
+            ZEventBuffer::Instance().FreeRef(m_Ref);
+        }
+
+        if (g_pEngineData)
+        {
+            g_pEngineData->m_EventList.RemoveEvent(this);
+            g_pEngineData->DeleteEventClass(this);
+        }
+    }
+
     const RTP::ZPropertyInfo& ZEventBase::GetProperties() const
     {
         return ZEventBase::Info;

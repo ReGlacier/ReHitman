@@ -592,7 +592,6 @@ namespace Glacier
 
     void ZBaseGeom::SetParent(ZBaseGeom* pBaseGeom)
     {
-        ZASSERT(pBaseGeom && pBaseGeom->IsDerivedFrom<ZGROUP>());
         m_pParent = pBaseGeom;
     }
 
@@ -1482,15 +1481,21 @@ namespace Glacier
                 if (pRoomBaseGeom)
                 {
                     auto* pOwnerRoom = static_cast<ZROOM*>(pRoomBaseGeom->GetGeom());
-                    uint32_t* pDrawList = RequestCustomDraw() ? &pOwnerRoom->m_lStaticGeomsCustomDrawList : &pOwnerRoom->m_lStaticGeomsPrimDrawList;
-
-                    if (ZGeomBuffer::Instance().Exists(*pDrawList, this))
+                    if (pOwnerRoom != g_pSysInterface->m_pEngineData->m_pRoot)
                     {
-                        ZASSERT((Control() & (ZCOWNERDRAW | ZCINVISIBLE | ZCHIDDEN | ZCINACTIVE)) == 0);
-                        *pDrawList = ZGeomBuffer::Instance().RemoveGeoms(*pDrawList, this, this);
+                        uint32_t* pDrawList = RequestCustomDraw() ? &pOwnerRoom->m_lStaticGeomsCustomDrawList : &pOwnerRoom->m_lStaticGeomsPrimDrawList;
+
+                        if (ZGeomBuffer::Instance().Exists(*pDrawList, this))
+                        {
+                            ZASSERT((Control() & (ZCOWNERDRAW | ZCINVISIBLE | ZCHIDDEN | ZCINACTIVE)) == 0);
+                            *pDrawList = ZGeomBuffer::Instance().RemoveGeoms(*pDrawList, this, this);
+                        }
                     }
 
-                    g_pSysInterface->WindowFirst->UpdateBaseGeom(this);
+                    if (g_pSysInterface->WindowFirst)
+                    {
+                        g_pSysInterface->WindowFirst->UpdateBaseGeom(pOwnerRoom->BaseGeom());
+                    }
                 }
             }
         }

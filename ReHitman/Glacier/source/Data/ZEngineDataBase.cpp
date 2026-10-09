@@ -1427,7 +1427,17 @@ namespace Glacier
         }
         m_lPackedTreeDataLength = 0;
 
-        CloseDown();
+        if (g_pSysInterface->m_pSoundDll)
+        {
+            g_pSysInterface->m_pSoundDll->PopScene();
+        }
+
+        DoUnloadScene();
+
+        if (g_pRenderDll)
+        {
+            g_pRenderDll->PopScene();
+        }
 
         g_pSysInterface->LockRefs();
         g_pSysFile->RemoveAllBigs();

@@ -786,6 +786,17 @@ TEST_F(ZParticleEmitterInitTest, ActivationSchedulesOnlyGlobalOrVisibleEmitters)
     EXPECT_EQ(Scheduled->DisableRequests, 0u);
 }
 
+TEST_F(ZParticleEmitterInitTest, BaseGeomParentCanBeClearedForDetach)
+{
+    Parent = ZUniMemory::New<ZGROUP>("detach-parent", MakeBase());
+
+    Emitter->BaseGeom()->SetParent(Parent->BaseGeom());
+    ASSERT_EQ(Emitter->BaseGeom()->Parent(), Parent->BaseGeom());
+
+    Emitter->BaseGeom()->SetParent(nullptr);
+    EXPECT_EQ(Emitter->BaseGeom()->Parent(), nullptr);
+}
+
 TEST_F(ZParticleEmitterInitTest, FinishInitExpandsBoundsAroundParentCenter)
 {
     BindTemplate();

@@ -282,6 +282,56 @@ TEST(ZPackedInput, ExchangeReadsPrimitiveBehindTag)
     input.End();
 }
 
+TEST(ZPackedInput, ReadsNumericEnumAsStoredInt32)
+{
+    std::vector<char> bytes;
+    AppendHeader(bytes, ISerializerStream::TYPE_Tags);
+    Append<uint8_t>(bytes, static_cast<uint8_t>(ZPackedStream::TAG_Enum));
+    Append<uint32_t>(bytes, 5u);
+
+    MemoryPackedInputStream stream(std::move(bytes));
+    ZPackedInput input(&stream);
+
+    ZEnumEntry bed{ nullptr, 5, "BED" };
+    ZEnumInfo info{ &bed, "EFurnitureType", sizeof(uint8_t) };
+    uint8_t value = 0;
+    input.ExchangeEnum(ZToken::Void, &value, 1, info);
+
+    EXPECT_EQ(value, 5u);
+    EXPECT_EQ(stream.Offset, stream.Bytes.size());
+
+    input.End();
+}
+
+TEST(ZPackedInput, ResolvesStringTableEnumToken)
+{
+    std::vector<char> bytes;
+    static constexpr char signature[] = "IOPacked v0.1";
+    bytes.insert(bytes.end(), std::begin(signature), std::end(signature));
+    Append<uint8_t>(bytes, 0u);
+    Append<uint32_t>(bytes, ISerializerStream::TYPE_LevelFileRelease);
+    Append<uint32_t>(bytes, ISerializerStream::CONTENT_LevelFile);
+    Append<uint32_t>(bytes, 0u); // Largest string-table token.
+    Append<uint32_t>(bytes, 4u);
+    bytes.insert(bytes.end(), { 'B', 'E', 'D', '\0' });
+    Append<uint32_t>(bytes, 0u); // Object count.
+    Append<uint32_t>(bytes, 0u); // "BED" string-table token.
+
+    MemoryPackedInputStream stream(std::move(bytes));
+    ZPackedInput input(&stream);
+
+    ZEnumEntry chair{ nullptr, 0, "CHAIR" };
+    ZEnumEntry bed{ &chair, 5, "BED" };
+    ZEnumInfo info{ &bed, "EFurnitureType", sizeof(uint32_t) };
+    uint32_t value = 0;
+    input.ExchangeEnum(ZToken::Void, &value, 1, info);
+
+    EXPECT_EQ(value, 5u);
+    EXPECT_EQ(stream.Offset, stream.Bytes.size());
+
+    input.End();
+}
+
 TEST(ZPackedInput, NamedTokenReadsUnnamedPrimitiveWithoutDictionary)
 {
     std::vector<char> bytes;

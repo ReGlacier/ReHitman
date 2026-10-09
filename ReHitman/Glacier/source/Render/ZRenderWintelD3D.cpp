@@ -1543,7 +1543,7 @@ namespace Glacier
         g_pd3dDevice->SetRenderState(D3DRS_ZENABLE, TRUE);
     }
 
-    // PC 0x00489930. Creates the offscreen render-target texture of the given size.
+    // PC 0x00489930. Creates the dynamic offscreen texture filled by Bink through LockRect.
     bool ZRenderWintelD3D::CreateOffscreenSurface(int iWidth, int iHeight)
     {
         m_iOffscreenSurfaceWidth = iWidth;
@@ -1553,7 +1553,7 @@ namespace Glacier
             iWidth,
             iHeight,
             1u,
-            D3DUSAGE_RENDERTARGET,
+            D3DUSAGE_DYNAMIC,
             D3DFMT_X8R8G8B8,
             D3DPOOL_DEFAULT,
             &m_pBinkVideoTextureD3D,

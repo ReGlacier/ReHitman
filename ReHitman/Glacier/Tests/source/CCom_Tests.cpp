@@ -381,6 +381,28 @@ TEST_F(CComTest, SetVal_Bool)
     EXPECT_TRUE(val);
 }
 
+TEST_F(CComTest, ScalarSettersDoNotRequireTypePrefixes)
+{
+    m_pCom->SetVal("3dBackgroundCamExists", true);
+    m_pCom->SetVal("Health", 47);
+    m_pCom->SetVal("Speed", 2.5f);
+    m_pCom->SetVal("Grade", 'A');
+
+    bool cameraExists = false;
+    int health = 0;
+    float speed = 0.0f;
+    char grade = 0;
+
+    EXPECT_NE(m_pCom->GetVal("3dBackgroundCamExists", &cameraExists), 0);
+    EXPECT_NE(m_pCom->GetVal("Health", &health), 0);
+    EXPECT_NE(m_pCom->GetVal("Speed", &speed), 0);
+    EXPECT_NE(m_pCom->GetVal("Grade", &grade), 0);
+    EXPECT_TRUE(cameraExists);
+    EXPECT_EQ(health, 47);
+    EXPECT_FLOAT_EQ(speed, 2.5f);
+    EXPECT_EQ(grade, 'A');
+}
+
 TEST_F(CComTest, SetVal_String)
 {
     m_pCom->SetVal("sName", "Agent47");

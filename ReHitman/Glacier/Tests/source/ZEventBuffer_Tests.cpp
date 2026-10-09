@@ -158,4 +158,6 @@ TEST_F(ZEventBufferEngineTest, SaveObjectWritesEventRefsAndTypes)
     EXPECT_EQ(stream.UInt32Values[0], static_cast<uint32_t>(ref));
     ASSERT_FALSE(stream.StringValues.empty());
     EXPECT_EQ(stream.StringValues[0], "TestEvent");
+
+    event.m_pBaseGeom = nullptr;
 }

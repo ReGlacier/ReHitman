@@ -1,7 +1,7 @@
 #include <Glacier/Render/Video/ZBaseVideo.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/System/CConfiguration.h>
-#include <Glacier/System/ZDllBase.h>
+#include <Glacier/Audio/ZSoundDllBase.h>
 #include <Glacier/Render/ZRender.h>
 #include <Glacier/Render/View/IView.h>
 #include <Glacier/Render/Globals.h>
@@ -25,14 +25,9 @@ namespace Glacier
 {
     namespace
     {
-        // The Blood Money sound DLL exposes PlayFMV/StopFMV at this legacy slot,
-        // but the public sound base predates those two methods. Keep the ABI
-        // dispatch local rather than changing the sound class layout.
-        void SetFmvPlayback(ZDllBase* pSound, int lPlay)
+        void SetFmvPlayback(ZDllBase* pSound, bool bPlaying)
         {
-            using FmvPlayback = void (__thiscall*)(ZDllBase*, int, int);
-            void** pVtable = *reinterpret_cast<void***>(pSound);
-            reinterpret_cast<FmvPlayback>(pVtable[5])(pSound, lPlay, 1);
+            static_cast<ZSoundDllBase*>(pSound)->Pause(bPlaying, true);
         }
     }
 

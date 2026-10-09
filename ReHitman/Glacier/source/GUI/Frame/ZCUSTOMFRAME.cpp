@@ -1,6 +1,5 @@
 #include <Glacier/GUI/Frame/ZCUSTOMFRAME.h>
 #include <Glacier/GUI/ZWINPIC.h>
-#include <Glacier/Render/Prim/SPrimSpritesArray.h>
 #include <Glacier/Render/Prim/ZPrimControlBase.h>
 #include <Glacier/Render/Sprite/SSpriteArray.h>
 #include <Glacier/Render/Sprite/SSpriteArrayElementUV.h>
@@ -153,11 +152,7 @@ namespace Glacier
 
             if (const ZWINPIC* pPicture = geom_cast<ZWINPIC>(pPiece))
             {
-                ZASSERT(pPiece->m_pPrims != nullptr);
-                const auto* pPrim = ZPrimControlBase::GetPrimitive<const SPrimSpritesArray>(pPiece->m_pPrims[0]);
-                ZASSERT(pPrim != nullptr);
-                ZASSERT(pPrim->lType == 2);
-                textures[i].texture = pPrim->lTextureId;
+                textures[i].texture = pPiece->GetTexture(0);
                 m_lTextSize = pPicture->m_iOriginalSizeX;
             }
             else

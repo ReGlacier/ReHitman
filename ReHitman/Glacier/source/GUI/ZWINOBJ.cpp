@@ -644,6 +644,21 @@ namespace Glacier
         vOutScale.z = 1.0f;
     }
 
+    uint32_t ZWINOBJ::GetTexture(uint32_t iTextureType) const
+    {
+        if (!g_pSysInterface->m_bTextures || !m_pPrims)
+            return 0;
+
+        const auto* pPrim = ZPrimControlBase::GetPrimitive<const SPrimSpritesArray>(m_pPrims[iTextureType]);
+        ZASSERT(pPrim != nullptr);
+        if (!pPrim)
+            return 0;
+
+        if (pPrim->lTextureId)
+            ZASSERT(pPrim->lType == 2);
+        return pPrim->lTextureId;
+    }
+
     void ZWINOBJ::SetModified(bool bModified)
     {
         m_bModified = bModified;

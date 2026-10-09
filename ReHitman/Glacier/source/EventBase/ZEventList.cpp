@@ -23,7 +23,7 @@ namespace Glacier
         uint32_t* EventRefs = reinterpret_cast<uint32_t*>(alloca(sizeof(uint32_t) * NumberOfEvents));
         uint32_t* pCurrentEventRef = &EventRefs[0];
 
-        for (int i = 9; i != -1; --i)
+        for (int i = 0; i < ZEventBase::NUMBER_OF_EVENT_LISTS; ++i)
         {
             auto it = m_EventLists[i].Begin();
 
@@ -49,7 +49,7 @@ namespace Glacier
 
     void ZEventList::Clear()
     {
-        for (int i = 0; i < 10; ++i)
+        for (int i = 0; i < ZEventBase::NUMBER_OF_EVENT_LISTS; ++i)
         {
             m_EventLists[i].UnlinkAll();
         }

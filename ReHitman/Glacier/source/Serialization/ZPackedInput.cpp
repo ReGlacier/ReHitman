@@ -5,6 +5,7 @@
 #include <Glacier/RTP/Base.h>
 #include <Glacier/ZSTL/zstring.h>
 #include <Glacier/ZUniAssert.h>
+#include <Glacier/ZUniMemory.h>
 
 #include <cstdio>
 #include <cstring>
@@ -505,7 +506,47 @@ namespace Glacier
     void ZPackedInput::ExchangeData(void* data, const ZEnumInfo* description)
     {
         ZASSERT(description);
-        m_DataStream->Read(static_cast<char*>(data), description->m_Size);
+
+        uint32_t value = 0;
+        if (CheckType(TYPE_StringEnums))
+        {
+            if (CheckType(TYPE_StringTable))
+            {
+                const ZToken token(m_DataStream->GetAndChangeEndiannessIfRequired<uint32_t>());
+                value = description->FindItem(m_StringTable.GetWord(token));
+            }
+            else
+            {
+                const uint32_t length = m_DataStream->GetAndChangeEndiannessIfRequired<uint32_t>();
+                char* name = static_cast<char*>(ZUniMemory::Allocate(length + 1));
+                m_DataStream->ReadRaw(name, length);
+                name[length] = '\0';
+                value = description->FindItem(name);
+                ZUniMemory::Free(name);
+            }
+        }
+        else
+        {
+            value = m_DataStream->GetAndChangeEndiannessIfRequired<uint32_t>();
+        }
+
+        switch (description->m_Size)
+        {
+        case 1:
+            ZASSERT(value < 0x100);
+            *static_cast<uint8_t*>(data) = static_cast<uint8_t>(value);
+            break;
+        case 2:
+            ZASSERT(value < 0x10000);
+            *static_cast<uint16_t*>(data) = static_cast<uint16_t>(value);
+            break;
+        case 4:
+            *static_cast<uint32_t*>(data) = value;
+            break;
+        default:
+            ZASSERT(false && "Illegal enum size");
+            break;
+        }
     }
 
     void ZPackedInput::ExchangeData(zstring&)

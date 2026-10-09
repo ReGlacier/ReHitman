@@ -65,6 +65,80 @@ namespace Glacier
         STATIC_GLOBAL_VAR(STextureStateCache, g_TextureStateCache, 0x90BF9C, {});
         STATIC_GLOBAL_VAR(SSamplerStateCache, g_SamplerStateCache, 0x90C82C, {});
 
+        // PC sub_73B120/sub_4904A0: register the render and sampler states tracked by the
+        // filtering caches and store the values restored at the start of each scene.
+        struct SStateCacheInitializer
+        {
+            SStateCacheInitializer()
+            {
+                RegisterRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+                RegisterRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE);
+                RegisterRenderState(D3DRS_DESTBLEND, D3DBLEND_ZERO);
+                RegisterRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
+                RegisterRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+                RegisterRenderState(D3DRS_ALPHAFUNC, D3DCMP_ALWAYS);
+                RegisterRenderState(D3DRS_ALPHAREF, 0);
+                RegisterRenderState(D3DRS_CULLMODE, D3DCULL_CW);
+                RegisterRenderState(D3DRS_FILLMODE, D3DFILL_SOLID);
+                RegisterRenderState(D3DRS_ZENABLE, TRUE);
+                RegisterRenderState(D3DRS_ZWRITEENABLE, TRUE);
+                RegisterRenderState(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
+                RegisterRenderState(D3DRS_DEPTHBIAS, 0);
+                RegisterRenderState(D3DRS_COLORWRITEENABLE, 0xF);
+                RegisterRenderState(D3DRS_LIGHTING, FALSE);
+                RegisterRenderState(D3DRS_FOGENABLE, FALSE);
+                RegisterRenderState(D3DRS_FOGCOLOR, 0);
+                RegisterRenderState(D3DRS_FOGSTART, 0);
+                RegisterRenderState(D3DRS_FOGEND, 1);
+                RegisterRenderState(D3DRS_FOGVERTEXMODE, D3DFOG_NONE);
+                RegisterRenderState(D3DRS_FOGTABLEMODE, D3DFOG_NONE);
+                RegisterRenderState(D3DRS_STENCILENABLE, FALSE);
+                RegisterRenderState(D3DRS_STENCILMASK, 0xFFFFFFFF);
+                RegisterRenderState(D3DRS_STENCILWRITEMASK, 0xFFFFFFFF);
+                RegisterRenderState(D3DRS_STENCILREF, 1);
+                RegisterRenderState(D3DRS_STENCILFUNC, D3DCMP_ALWAYS);
+                RegisterRenderState(D3DRS_STENCILPASS, D3DSTENCILOP_KEEP);
+                RegisterRenderState(D3DRS_STENCILFAIL, D3DSTENCILOP_KEEP);
+                RegisterRenderState(D3DRS_STENCILZFAIL, D3DSTENCILOP_KEEP);
+                RegisterRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+                RegisterRenderState(D3DRS_TEXTUREFACTOR, 0);
+                RegisterRenderState(D3DRS_SPECULARENABLE, FALSE);
+
+                for (uint32_t sampler = 0; sampler < kSamplerCount; ++sampler)
+                {
+                    RegisterSamplerState(sampler, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP);
+                    RegisterSamplerState(sampler, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP);
+                    RegisterSamplerState(sampler, D3DSAMP_ADDRESSW, D3DTADDRESS_WRAP);
+                    RegisterSamplerState(sampler, D3DSAMP_BORDERCOLOR, 0);
+                    RegisterSamplerState(sampler, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
+                    RegisterSamplerState(sampler, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
+                    RegisterSamplerState(sampler, D3DSAMP_MIPFILTER, D3DTEXF_LINEAR);
+                    RegisterSamplerState(sampler, D3DSAMP_MAXANISOTROPY, 1);
+                    RegisterSamplerState(sampler, D3DSAMP_MAXMIPLEVEL, 0);
+                    RegisterSamplerState(sampler, D3DSAMP_MIPMAPLODBIAS, 0);
+                }
+            }
+
+        private:
+            static void RegisterRenderState(D3DRENDERSTATETYPE state, uint32_t defaultValue)
+            {
+                SStateCacheEntry& entry = g_RenderStateCache.aEntries[state];
+                ZASSERT(!entry.dwEnabled);
+                entry.dwUnused = defaultValue;
+                entry.dwEnabled = 1;
+            }
+
+            static void RegisterSamplerState(uint32_t sampler, D3DSAMPLERSTATETYPE state, uint32_t defaultValue)
+            {
+                SStateCacheEntry& entry = g_SamplerStateCache.aEntries[sampler * kSamplerStateRecords + state];
+                ZASSERT(!entry.dwEnabled);
+                entry.dwUnused = defaultValue;
+                entry.dwEnabled = 1;
+            }
+        };
+
+        SStateCacheInitializer g_StateCacheInitializer;
+
         // PC sub_4903B0: after a device BeginScene, reset the tracked render/texture/sampler
         // cache call+set counters (the cached values themselves are re-applied below).
         void ResetStateCaches()
@@ -222,7 +296,7 @@ namespace Glacier
             return lRefCount;
         }
 
-        delete this;
+        ZUniMemory::Delete(this);
         return 0;
     }
 
