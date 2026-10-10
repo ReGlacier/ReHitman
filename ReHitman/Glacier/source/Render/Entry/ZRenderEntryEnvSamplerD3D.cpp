@@ -179,7 +179,7 @@ namespace Glacier
         pViewSpace->SetPosition(vSamplerPosition);
         pViewSpace->SetPositionInnerRoom(vSamplerPosition);
 
-        ZVolumeList volumeList;
+        ZVolumeList volumeList {};
         pViewSpace->GetVisibleVolumes(&volumeList, false, nullptr);
         ZRenderEntry* apEntries[2048] {};
         const ZVector3 vObserver = m_ObjectToWorldMatrix.p0;

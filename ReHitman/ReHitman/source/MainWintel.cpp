@@ -1,5 +1,6 @@
 #include <Windows.h>
 #include <Glacier/Startup/GlacierStartup.h>
+#include <Glacier/System/ZSysInterfaceWintel.h>
 #include <BuildInfo.h>
 #include <cstdio>
 
@@ -31,6 +32,19 @@ namespace
         AllocConsole();
         freopen_s((FILE**)stdout, "CONOUT$", "w", stdout);
         freopen_s((FILE**)stderr, "CONOUT$", "w", stderr);
+
+        HANDLE hConsoleInput = GetStdHandle(STD_INPUT_HANDLE);
+        DWORD lConsoleMode = 0;
+        if (hConsoleInput != INVALID_HANDLE_VALUE && GetConsoleMode(hConsoleInput, &lConsoleMode))
+        {
+            lConsoleMode |= ENABLE_EXTENDED_FLAGS;
+            lConsoleMode &= ~ENABLE_QUICK_EDIT_MODE;
+            SetConsoleMode(hConsoleInput, lConsoleMode);
+        }
+
+        // The debug console and debugger are separate foreground windows. Keep the
+        // engine running when focus moves between them and the render window.
+        Glacier::g_lRunOutOfFocus = 1;
     }
 #   endif
 }

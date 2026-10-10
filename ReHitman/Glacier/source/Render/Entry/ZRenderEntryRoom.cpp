@@ -5,6 +5,7 @@
 #include <Glacier/Geom/ZLIGHT.h>
 #include <Glacier/Geom/ZROOM.h>
 #include <Glacier/Geom/ZGEOM.h>
+#include <Glacier/Geom/ZSTDOBJ.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/ZUniMemory.h>
 
@@ -113,6 +114,16 @@ namespace Glacier
 
     ZRenderEntryRoom* ZRenderEntryRoom::Create(const ZRenderEntryGeomCreateInfo& sInfo)
     {
+        if (!sInfo.m_pBaseGeom)
+            return nullptr;
+
+        const ZGEOM* pGeom = sInfo.m_pBaseGeom->GetGeom();
+        const bool bRoom = pGeom
+            ? pGeom->IsDerivedFrom<ZROOM>()
+            : sInfo.m_pBaseGeom->IsDerivedFromStdObj(ZROOM::m_Id);
+        if (!bRoom)
+            return nullptr;
+
         return ZUniMemory::New<ZRenderEntryRoom>(sInfo);
     }
 

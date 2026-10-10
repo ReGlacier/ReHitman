@@ -200,9 +200,20 @@ namespace Glacier
         if (!m_pSynth)
             return;
 
-        m_pSynth->m_bRunning = false;
-        if (g_hCmdFrameProcessed)
-            SetEvent(g_hCmdFrameProcessed);
+        while (!SynthModuleReady())
+            Sleep(0);
+
+        InitFrame();
+        auto* stop = reinterpret_cast<SSynthCmdBase*>(m_pSynthCmd);
+        stop->m_lType = 0x1000;
+        stop->m_lSize = sizeof(SSynthCmdBase);
+        m_pSynthCmd += stop->m_lSize;
+
+        auto* end = reinterpret_cast<SSynthCmdBase*>(m_pSynthCmd);
+        end->m_lType = 0x10000;
+        end->m_lSize = sizeof(SSynthCmdBase);
+        SendCmdFrameBuffer();
+
         if (m_hSynthThread)
         {
             WaitForSingleObject(m_hSynthThread, 5000);

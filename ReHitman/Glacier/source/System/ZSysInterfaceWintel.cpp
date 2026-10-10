@@ -43,6 +43,33 @@ namespace Glacier
     // Own globals
     static bool g_bDumpActive = false;
 
+    namespace
+    {
+        uint32_t g_lLastMessageCount = 0;
+        double g_fLastMessagePumpMs = 0.0;
+
+        double ElapsedMilliseconds(const LARGE_INTEGER& start, const LARGE_INTEGER& end)
+        {
+            static LARGE_INTEGER frequency = [] {
+                LARGE_INTEGER value;
+                QueryPerformanceFrequency(&value);
+                return value;
+            }();
+            return static_cast<double>(end.QuadPart - start.QuadPart) * 1000.0 /
+                static_cast<double>(frequency.QuadPart);
+        }
+
+        bool ShouldReportSlowLoop(double elapsedMs)
+        {
+            static ULONGLONG lastReportTime = 0;
+            const ULONGLONG currentTime = GetTickCount64();
+            if (elapsedMs < 50.0 || currentTime - lastReportTime < 250)
+                return false;
+            lastReportTime = currentTime;
+            return true;
+        }
+    }
+
     // ZSysInterfaceWintel
     ZSysInterfaceWintel::ZSysInterfaceWintel(int hInstance, bool bEditorMode)
         : ZSysInterfacePack(hInstance)
@@ -150,6 +177,10 @@ namespace Glacier
 
     bool ZSysInterfaceWintel::WindowDoMessages(void* hWnd)
     {
+        LARGE_INTEGER startTime;
+        QueryPerformanceCounter(&startTime);
+        g_lLastMessageCount = 0;
+
         if (LockDoMessages)
             return true;
 
@@ -158,21 +189,31 @@ namespace Glacier
         MSG Msg;
         if (!PeekMessageA(&Msg, (HWND)hWnd, 0, 0, 0))
         {
+            LARGE_INTEGER endTime;
+            QueryPerformanceCounter(&endTime);
+            g_fLastMessagePumpMs = ElapsedMilliseconds(startTime, endTime);
             LockDoMessages = false;
             return true;
         }
 
         while (GetMessageA(&Msg, (HWND)hWnd, 0, 0))
         {
+            ++g_lLastMessageCount;
             TranslateMessage(&Msg);
             DispatchMessageA(&Msg);
             if (!PeekMessageA(&Msg, (HWND)hWnd, 0, 0, 0))
             {
+                LARGE_INTEGER endTime;
+                QueryPerformanceCounter(&endTime);
+                g_fLastMessagePumpMs = ElapsedMilliseconds(startTime, endTime);
                 LockDoMessages = false;
                 return true;
             }
         }
 
+        LARGE_INTEGER endTime;
+        QueryPerformanceCounter(&endTime);
+        g_fLastMessagePumpMs = ElapsedMilliseconds(startTime, endTime);
         return false;
     }
 
@@ -703,6 +744,9 @@ namespace Glacier
 
     bool ZSysInterfaceWintel::RunMainOnce(bool UpdateViews)
     {
+        LARGE_INTEGER loopStartTime;
+        QueryPerformanceCounter(&loopStartTime);
+
         if (!m_bInitialized)
         {
             if (!m_bRestartEngineFlag)
@@ -733,8 +777,34 @@ namespace Glacier
         // TODO: Finish next line after g_pNetwork reversed (or remove it)
         // g_pNetwork->{VFTABLE +0x20}
 
+        LARGE_INTEGER mainLoopStartTime;
+        QueryPerformanceCounter(&mainLoopStartTime);
         std::invoke(DoMainLoop, this, UpdateViews);
+        LARGE_INTEGER mainLoopEndTime;
+        QueryPerformanceCounter(&mainLoopEndTime);
+
         DumpAutoShots();
+
+        LARGE_INTEGER loopEndTime;
+        QueryPerformanceCounter(&loopEndTime);
+        const double totalMs = ElapsedMilliseconds(loopStartTime, loopEndTime);
+        if (ShouldReportSlowLoop(totalMs))
+        {
+            char message[512];
+            std::snprintf(
+                message,
+                sizeof(message),
+                "[FrameWatch][Loop] total=%.2fms messages=%.2fms(%u) main=%.2fms delta=%.4fs actual=%.4fs multiplier=%.4f active=%d\n",
+                totalMs,
+                g_fLastMessagePumpMs,
+                g_lLastMessageCount,
+                ElapsedMilliseconds(mainLoopStartTime, mainLoopEndTime),
+                DeltaFrameTime,
+                m_fActualTimeDelta,
+                GetTimeMultiplier(),
+                m_lIsActive);
+            OutputDebugStringA(message);
+        }
         return true;
     }
 
@@ -776,24 +846,10 @@ namespace Glacier
             {
                 ZASSERT(false);
             }
-
-            if (CPUCycSec <= 0.0f)
-            {
-                LARGE_INTEGER frequency;
-                if (QueryPerformanceFrequency(&frequency))
-                {
-                    CPUCycSec = static_cast<float>(frequency.QuadPart);
-                }
-            }
         }
         else
         {
             TimeOffset = TimeStampCounter(__FILE__, __LINE__);
-        }
-
-        if (CPUCycSec <= 0.0f)
-        {
-            CPUCycSec = static_cast<float>(CLOCKS_PER_SEC);
         }
 
         if (TimeOffset < prevCounter)
@@ -819,7 +875,7 @@ namespace Glacier
                     TimeOffset = currentCounter;
                 }
 
-                actualDelta = static_cast<double>(currentCounter - prevCounter) / CPUCycSec;
+                actualDelta = static_cast<double>(currentCounter - prevCounter) / CycSec;
                 if (actualDelta > 1.0)
                 {
                     actualDelta = 1.0;
@@ -887,7 +943,7 @@ namespace Glacier
 
         if (Action::instance)
         {
-            Action::instance->DisableInputTimer(0.0f);
+            Action::instance->DisableInputTimer(-1.0f);
         }
     }
 
@@ -1328,6 +1384,8 @@ namespace Glacier
         if (WindowFirst)
         {
             static_cast<ZRenderWintel*>(WindowFirst)->OnSetFocus();
+            ResetTime();
+            m_lIsActive = 1;
         }
 
         SetupThreadAffinity();

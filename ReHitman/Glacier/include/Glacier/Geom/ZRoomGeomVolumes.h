@@ -14,13 +14,15 @@ namespace Glacier
     struct ZBaseGeomVolume
     {
         ZMatrix m_RootPosition;                // 0x00
-        ZVector3 m_vSize;                      // 0x30
-        ZVector3 m_vCenter;                    // 0x3C
+        ZVector3 m_vCenter;                    // 0x30
+        ZVector3 m_vSize;                      // 0x3C
         float m_fRadius;                       // 0x48
         ZBaseGeom* m_pBaseGeom;                // 0x4C
         ZBaseGeom* m_pBaseGeomEnvironment;     // 0x50
     };
     RE_VERIFY_SIZE(ZBaseGeomVolume, 0x54);
+    RE_VERIFY_OFFSET(ZBaseGeomVolume, m_vCenter, 0x30);
+    RE_VERIFY_OFFSET(ZBaseGeomVolume, m_vSize, 0x3C);
 
     class ZRoomGeomVolumes
     {

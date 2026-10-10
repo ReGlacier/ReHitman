@@ -140,8 +140,14 @@ namespace Glacier
             if (!pNextSurface)
                 return;
 
-            g_pd3dDevice->SetRenderTarget(0, pNextSurface);
-            D3D_SAFE_RELEASE(pNextSurface);
+            for (DWORD i = 0; i < 4; ++i)
+                g_pd3dDevice->SetTexture(i, nullptr);
+
+            const HRESULT hSetTarget = g_pd3dDevice->SetRenderTarget(0, pNextSurface);
+            D3D_SAFE_RELEASE(pNextSurface)
+            if (FAILED(hSetTarget))
+                return;
+
             g_pd3dDevice->SetTexture(0, pCurrent);
             g_pd3dDevice->SetTexture(1, pTexture1);
             g_pd3dDevice->SetTexture(2, pTexture2);

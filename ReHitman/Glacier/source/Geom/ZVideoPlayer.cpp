@@ -10,6 +10,9 @@
 #include <Glacier/ZUniAssert.h>
 #include <Glacier/ZUniMemory.h>
 
+#include <Windows.h>
+
+#include <cstdio>
 #include <cstring>
 
 namespace Glacier
@@ -95,8 +98,18 @@ namespace Glacier
         , m_bStartMovieAfterEthernetMessage(false)
         , m_bVideoHasPlayed(false)
         , m_pszFilename()
+        , m_bAutoStart(false)
+        , m_bLoop(false)
         , m_pszPushSceneOnEnd()
+        , DisplayMode(FULL)
+        , m_fXFactor(1.0f)
+        , m_fYFactor(1.0f)
+        , m_bMustFinish(false)
+        , m_rEndMessageTarget(0)
+        , m_msgEndMessage(0)
         , m_sSubtitleFolder()
+        , m_eDisableRender(NO)
+        , m_eDisableRenderChange(NO)
         , m_bChangeDisableRender(false)
     {
     }
@@ -224,6 +237,9 @@ namespace Glacier
 
     void ZVideoPlayer::StopPlaying()
     {
+        const int lSubtitleCameraCount = m_pPlayer ? m_pPlayer->m_rtDisabledCameras.Count() : 0;
+        const int lCustomCameraCount = m_rtDisabledCameras.Count();
+
         m_bVideoHasPlayed = true;
         g_pSysInterface->m_pEngineData->m_lDontDrawFrame =
             (m_eDisableRender & AFTER) != 0 ? 100 : 0;
@@ -271,6 +287,20 @@ namespace Glacier
 
         m_bPushSceneAfterEthernetMessage = true;
         g_pSysInterface->m_bMoviePlaying = false;
+
+        char message[512];
+        std::snprintf(
+            message,
+            sizeof(message),
+            "[Video] stopped subtitleCameras=%d customCameras=%d disableRender=%d nextScene='%s' paused=%d onlyEvent=%p timeMultiplier=%.4f\n",
+            lSubtitleCameraCount,
+            lCustomCameraCount,
+            static_cast<int>(m_eDisableRender),
+            m_pszPushSceneOnEnd.c_str() ? m_pszPushSceneOnEnd.c_str() : "",
+            g_pSysInterface->m_pEngineData->IsPaused() ? 1 : 0,
+            static_cast<void*>(g_pSysInterface->m_pEngineData->GetOnlyEventUpdate()),
+            g_pSysInterface->GetTimeMultiplier());
+        OutputDebugStringA(message);
     }
 
     void ZVideoPlayer::FrameUpdate()

@@ -64,7 +64,7 @@ namespace BinkVideoInterface
         m_pCopyToBuffer = ResolveEither<decltype(m_pCopyToBuffer)>(m_hModule, "_BinkCopyToBuffer@28", "BinkCopyToBuffer");
         m_pNextFrame = ResolveEither<decltype(m_pNextFrame)>(m_hModule, "_BinkNextFrame@4", "BinkNextFrame");
         m_pSetSoundSystem = ResolveEither<decltype(m_pSetSoundSystem)>(m_hModule, "_BinkSetSoundSystem@8", "BinkSetSoundSystem");
-        m_pOpenDirectSound = ResolveEither<decltype(m_pOpenDirectSound)>(m_hModule, "_BinkOpenDirectSound@12", "BinkOpenDirectSound");
+        m_pOpenDirectSound = ResolveEither<decltype(m_pOpenDirectSound)>(m_hModule, "_BinkOpenDirectSound@4", "BinkOpenDirectSound");
         m_pSetVolume = ResolveEither<decltype(m_pSetVolume)>(m_hModule, "_BinkSetVolume@12", "BinkSetVolume");
 
         if (!IsAvailable())
@@ -92,19 +92,38 @@ namespace BinkVideoInterface
         if (!pVideo)
             return false;
         const auto* pValues = reinterpret_cast<const uint32_t*>(pVideo);
-        rInfo = {pValues[0], pValues[1], pValues[2], pValues[3]};
+        rInfo = {pValues[0], pValues[1], pValues[3], pValues[2]};
         return true;
     }
     void Interface::Close(HBINK pVideo) { if (pVideo && m_pClose) m_pClose(pVideo); }
     bool Interface::Wait(HBINK pVideo) { return !pVideo || !m_pWait || m_pWait(pVideo) != 0; }
     void Interface::DoFrame(HBINK pVideo) { if (pVideo && m_pDoFrame) m_pDoFrame(pVideo); }
     void Interface::CopyToBuffer(HBINK pVideo, void* pBuffer, int lPitch, int lHeight, int lDestX, int lDestY, uint32_t lFlags)
-    { if (pVideo && m_pCopyToBuffer) m_pCopyToBuffer(pVideo, pBuffer, lPitch, lHeight, lDestX, lDestY, lFlags); }
+    {
+        if (!pVideo || !pBuffer || !m_pCopyToBuffer)
+            return;
+
+        const auto* pValues = reinterpret_cast<const uint32_t*>(pVideo);
+        const uint32_t lVideoWidth = pValues[0];
+        const uint32_t lVideoHeight = pValues[1];
+        const bool bValidBounds = lPitch > 0 && lHeight > 0 && lDestX >= 0 && lDestY >= 0
+            && static_cast<uint64_t>(lDestX + lVideoWidth) * 4u <= static_cast<uint32_t>(lPitch)
+            && static_cast<uint64_t>(lDestY) + lVideoHeight <= static_cast<uint32_t>(lHeight);
+        if (!bValidBounds)
+        {
+            std::fprintf(stderr,
+                "BinkVideoInterface: refusing out-of-bounds copy: video=%ux%u pitch=%d height=%d offset=%d,%d\n",
+                lVideoWidth, lVideoHeight, lPitch, lHeight, lDestX, lDestY);
+            return;
+        }
+
+        m_pCopyToBuffer(pVideo, pBuffer, lPitch, lHeight, lDestX, lDestY, lFlags);
+    }
     void Interface::NextFrame(HBINK pVideo) { if (pVideo && m_pNextFrame) m_pNextFrame(pVideo); }
     void Interface::SetSoundSystem(void* pOpenDirectSound, void* pSoundSystem)
     { if (m_pSetSoundSystem) m_pSetSoundSystem(pOpenDirectSound, pSoundSystem); }
-    void* Interface::OpenDirectSound(uint32_t lRate, uint32_t lBits, uint32_t lChannels)
-    { return m_pOpenDirectSound ? m_pOpenDirectSound(lRate, lBits, lChannels) : nullptr; }
+    void* Interface::OpenDirectSound(uintptr_t lParam)
+    { return m_pOpenDirectSound ? m_pOpenDirectSound(lParam) : nullptr; }
     void Interface::SetVolume(HBINK pVideo, uint32_t lTrack, uint32_t lVolume)
     { if (pVideo && m_pSetVolume) m_pSetVolume(pVideo, lTrack, lVolume); }
 }

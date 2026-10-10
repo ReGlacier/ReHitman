@@ -21,12 +21,11 @@ namespace Glacier
 
     void ZRenderEntryLight::Update()
     {
-        if (m_pBaseGeom && (m_pBaseGeom->m_lControl & 0x02000000u) != 0)
+        if (m_pBaseGeom && (m_pBaseGeom->m_lControl & ZCLIGHTCHANGED) != 0)
+        {
             m_pBaseGeom->LightNotifyPotentialDetachment(false);
-
-        // PC 0x00477180 jumps to ZBaseGeom::UpdateLightListForLight at 0x00434710.
-        if (m_pBaseGeom)
             m_pBaseGeom->UpdateLightListForLight();
+        }
     }
 
     ZRenderEntryLight::RENDERENTRY_BASETYPE ZRenderEntryLight::GetType() const

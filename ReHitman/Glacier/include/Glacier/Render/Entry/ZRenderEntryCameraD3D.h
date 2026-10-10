@@ -32,8 +32,10 @@ namespace Glacier
         float CalculateShadowIntensity(const ZBaseGeom* pLight, const ZBaseGeom* pCaster);
 
         // members
-        D3DXMATRIX m_matProjection;
-        uint32_t m_lNumShadows;
+        float m_fLODScale;             // +0xA0
+        D3DXMATRIX m_matProjection;     // +0xA4
     };
     RE_VERIFY_SIZE(ZRenderEntryCameraD3D, 0xE4u); // Verified PC alloc
+    RE_VERIFY_OFFSET(ZRenderEntryCameraD3D, m_fLODScale, 0xA0); // Verified PC GetVisible
+    RE_VERIFY_OFFSET(ZRenderEntryCameraD3D, m_matProjection, 0xA4); // Verified PC GetVisible
 }

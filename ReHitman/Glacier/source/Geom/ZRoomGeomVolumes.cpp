@@ -12,6 +12,7 @@
 #include <Glacier/ZSTL/StringUtils.h>
 
 
+
 namespace Glacier
 {
     namespace
@@ -131,10 +132,10 @@ namespace Glacier
             ZBaseGeom* pGeom = pBaseGeoms[i];
 
             pGeom->GetRootTM(pVolume->m_RootPosition.m0, pVolume->m_RootPosition.p0);
-            vmmul(pVolume->m_vSize.Get(), pGeom->m_vCen.Get(), pVolume->m_RootPosition.m0.Get());
-            vadd(pVolume->m_vSize.Get(), pVolume->m_RootPosition.p0.Get());
+            vmmul(pVolume->m_vCenter.Get(), pGeom->m_vCen.Get(), pVolume->m_RootPosition.m0.Get());
+            vadd(pVolume->m_vCenter.Get(), pVolume->m_RootPosition.p0.Get());
             pVolume->m_fRadius = pGeom->m_fRadius;
-            pVolume->m_vCenter = pGeom->m_vSize;
+            pVolume->m_vSize = pGeom->m_vSize;
             pVolume->m_pBaseGeom = pGeom;
             pVolume->m_pBaseGeomEnvironment = nullptr;
 
@@ -150,46 +151,53 @@ namespace Glacier
 
     ZRoomGeomVolumes::ZHeader* ZRoomGeomVolumes::GetVolumesHeader(ZROOM* pRoom, bool bExitsEnabled)
     {
-        // Cache the room's volumes keyed by its cache index (see m_Rooms / m_RoomCacheIndexRemap usage).
-        if (pRoom->m_lCacheIndex < 0)
-        {
-            return nullptr;
-        }
+        if (pRoom->m_pRoomCache)
+            return static_cast<ZHeader*>(pRoom->m_pRoomCache);
 
         ZBaseGeom* pBaseGeoms[4096];
         ZBaseGeom* pBaseGeomEnvironments[4096];
         uint32_t lNumLights = 0;
         uint32_t lNumEnvironments = 0;
-
-        const uint32_t lNumGeoms = GetGeomsInRoom(&lNumLights, &lNumEnvironments, pBaseGeoms, pBaseGeomEnvironments, pRoom, bExitsEnabled);
-
-        ZHeader* pHeader = static_cast<ZHeader*>(Alloc(84 * lNumGeoms + 12));
-        if (!pHeader)
-        {
+        const uint32_t lNumGeoms = GetGeomsInRoom(
+            &lNumLights, &lNumEnvironments, pBaseGeoms, pBaseGeomEnvironments, pRoom, bExitsEnabled);
+        if (lNumGeoms > 0x618)
             return nullptr;
-        }
 
+        ZHeader* pHeader = static_cast<ZHeader*>(Alloc(sizeof(ZHeader) + sizeof(ZBaseGeomVolume) * lNumGeoms));
+        if (!pHeader)
+            return nullptr;
+
+        ZMatrix roomRoot;
+        pRoom->GetRootTM(roomRoot.m0, roomRoot.p0);
+        ZBaseGeom* pRoomBaseGeom = pRoom->BaseGeom();
         ZBaseGeomVolume* pVolume = reinterpret_cast<ZBaseGeomVolume*>(pHeader + 1);
-
-        for (uint32_t i = 0; i < lNumGeoms; ++i)
+        for (uint32_t i = 0; i < lNumGeoms; ++i, ++pVolume)
         {
             ZBaseGeom* pGeom = pBaseGeoms[i];
+            if (pGeom->m_pParent == pRoomBaseGeom)
+            {
+                mmmul(pVolume->m_RootPosition.m0, pGeom->m_mMat, roomRoot.m0);
+                vmmul(pVolume->m_RootPosition.p0.Get(), pGeom->m_vPos.Get(), roomRoot.m0.Get());
+                vadd(pVolume->m_RootPosition.p0.Get(), roomRoot.p0.Get());
+            }
+            else
+            {
+                pGeom->GetRootTM(pVolume->m_RootPosition.m0, pVolume->m_RootPosition.p0);
+            }
 
-            pGeom->GetRootTM(pVolume->m_RootPosition.m0, pVolume->m_RootPosition.p0);
-            vmmul(pVolume->m_vSize.Get(), pGeom->m_vCen.Get(), pVolume->m_RootPosition.m0.Get());
-            vadd(pVolume->m_vSize.Get(), pVolume->m_RootPosition.p0.Get());
+            vmmul(pVolume->m_vCenter.Get(), pGeom->m_vCen.Get(), pVolume->m_RootPosition.m0.Get());
+            vadd(pVolume->m_vCenter.Get(), pVolume->m_RootPosition.p0.Get());
+            pVolume->m_vSize = pGeom->m_vSize;
             pVolume->m_fRadius = pGeom->m_fRadius;
-            pVolume->m_vCenter = pGeom->m_vSize;
             pVolume->m_pBaseGeom = pGeom;
-            pVolume->m_pBaseGeomEnvironment = pBaseGeomEnvironments ? pBaseGeomEnvironments[i] : nullptr;
-
-            ++pVolume;
+            pVolume->m_pBaseGeomEnvironment = pBaseGeomEnvironments[i];
         }
 
         pHeader->m_lNumGeoms = lNumGeoms;
         pHeader->m_lNumLights = lNumLights;
         pHeader->m_lNumEnvironments = lNumEnvironments;
-
+        pRoom->m_pRoomCache = pHeader;
+        pRoom->m_lCacheIndex = static_cast<int32_t>(m_Rooms.Push(pRoom));
         return pHeader;
     }
 
@@ -215,7 +223,8 @@ namespace Glacier
 
                     pBaseGeoms[lNum] = pGeom;
                     ++lNum;
-                    ++pEnv;
+                    if (pEnv)
+                        ++pEnv;
                 }
 
                 pGeom = pGeom->GetPrev();

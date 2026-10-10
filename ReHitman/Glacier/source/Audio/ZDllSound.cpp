@@ -188,10 +188,12 @@ namespace Glacier
     { /* TODO: Finish me */
     }
     void ZDllSound::PushScene(const char*)
-    { /* TODO: Finish me */
+    {
+        m_ObjectManager.Initialize();
     }
     void ZDllSound::PopScene()
-    { /* TODO: Finish me */
+    {
+        m_ObjectManager.PopScene();
     }
     void ZDllSound::AllocSequenceStart()
     { /* TODO: Finish me */

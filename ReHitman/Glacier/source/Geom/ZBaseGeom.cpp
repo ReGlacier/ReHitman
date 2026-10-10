@@ -394,6 +394,20 @@ namespace Glacier
 
         stream.ExchangeArray("Matrix", m_mMat.data, 9);
         stream.ExchangeArray("Position", &m_vPos.x, 3);
+
+        if (!bSaving)
+        {
+            for (const float component : m_mMat.data)
+            {
+                ZASSERT(std::isfinite(component));
+            }
+
+            ZASSERT(std::isfinite(m_vPos.x));
+            ZASSERT(std::isfinite(m_vPos.y));
+            ZASSERT(std::isfinite(m_vPos.z));
+            ZASSERT(vlen(m_vPos.Get()) < 1000000.0f);
+        }
+
         stream.ExchangeArray("Center", &m_vCen.x, 3);
         stream.ExchangeArray("Size", &m_vSize.x, 3);
         stream.Exchange("Radius", m_fRadius);
@@ -731,40 +745,51 @@ namespace Glacier
 
     void ZBaseGeom::GetRootMatPos(ZMat3x3& mat, ZVector3& pos) const
     {
-        auto* parent = Parent();
-        if (!parent)
+        if (!m_pParent)
         {
             return;
         }
 
-        parent->GetRootPoint(pos);
-        parent->GetRootVect(mat.XAxis());
-        parent->GetRootVect(mat.YAxis());
-        parent->GetRootVect(mat.ZAxis());
+        GetRootPoint(pos);
+        GetRootMat(mat);
     }
 
     void ZBaseGeom::GetLocalMat(ZMat3x3& mat)
     {
-        ZMat3x3 mLocalMat;
-        mLocalMat.Reset();
+        if (!m_pParent)
+        {
+            return;
+        }
 
-        GetRootMat(mLocalMat);
-        mat *= mLocalMat;
+        m_pParent->GetLocalVect(mat.XAxis());
+        TransformLocalVector(mat.XAxis(), m_mMat);
+
+        m_pParent->GetLocalVect(mat.YAxis());
+        TransformLocalVector(mat.YAxis(), m_mMat);
+
+        m_pParent->GetLocalVect(mat.ZAxis());
+        TransformLocalVector(mat.ZAxis(), m_mMat);
     }
 
     void ZBaseGeom::GetLocalMatPos(ZMat3x3& mat, ZVector3& pos) const
     {
-        ZMat3x3 rootMat;
-        ZVector3 rootPos;
+        if (!m_pParent)
+        {
+            return;
+        }
 
-        GetRootTM(rootMat, rootPos);
+        m_pParent->GetLocalPoint(pos);
+        pos -= m_vPos;
+        TransformLocalVector(pos, m_mMat);
 
-        pos.x -= rootPos.x;
-        pos.y -= rootPos.y;
-        pos.z -= rootPos.z;
+        m_pParent->GetLocalVect(mat.XAxis());
+        TransformLocalVector(mat.XAxis(), m_mMat);
 
-        TransformLocalVector(pos, rootMat);
-        TransformLocalMatrix(mat, rootMat);
+        m_pParent->GetLocalVect(mat.YAxis());
+        TransformLocalVector(mat.YAxis(), m_mMat);
+
+        m_pParent->GetLocalVect(mat.ZAxis());
+        TransformLocalVector(mat.ZAxis(), m_mMat);
     }
 
     void ZBaseGeom::GetLocalPoint(ZVector3& point) const
@@ -892,7 +917,8 @@ namespace Glacier
             {
                 if (Name() && Parent()->Name())
                 {
-                    printf("ERROR: Can not activate geom %s when parent %s is inactive", Name(), Parent()->Name());
+                    printf("ERROR: Can not activate geom %s when parent %s is inactive\n", Name(), Parent()->Name());
+                    fflush(stdout);
                 }
 
                 lRealRemBits &= ~ZCINACTIVE;
@@ -1342,7 +1368,7 @@ namespace Glacier
         }
 
         const auto eListType = GetBaseGeomListType(this);
-        if (eListType == eBaseGeomListTypes::BGLT_Light)
+        if (eListType == eBaseGeomListTypes::BGLT_StdObj)
         {
             if (Control() & (ZCHASDYNAMICPARENT | ZCDYNAMIC))
             {
@@ -1432,7 +1458,7 @@ namespace Glacier
         }
 
         const auto eListType = GetBaseGeomListType(this);
-        if (eListType == eBaseGeomListTypes::BGLT_Light)
+        if (eListType == eBaseGeomListTypes::BGLT_StdObj)
         {
             if (Control() & (ZCHASDYNAMICPARENT | ZCDYNAMIC))
             {
@@ -2041,6 +2067,8 @@ void ZBaseGeom::RemoveDynamicParent()
         mMat.Reset();
 
         ZVector3 vPos;
+        vPos.Reset();
+
         GetCen(vPos);
         ZASSERT(vlen(vPos.Get()) < 1000000.0f);
 
@@ -2428,7 +2456,7 @@ void ZBaseGeom::RemoveDynamicParent()
 
         uint32_t lMaxElems = 0;
         uint32_t* pCatch = pListUser->GetCatchBuffer(&lMaxElems);
-        ZASSERT(lMaxElems == 512);
+        ZASSERT(pCatch && lMaxElems != 0);
 
         ZBaseGeomRoomList* pRoomList = nullptr;
         ZROOM* pSingleRoom = nullptr;
@@ -2517,7 +2545,9 @@ void ZBaseGeom::RemoveDynamicParent()
 
             if (pGeom->m_uListID != 0 && pGeom->m_lPrim != 0 && IsObjectAffectedByLight(pGeom, this, lNumGroups, aGroups))
             {
-                pCatch[lNrLights++] = reinterpret_cast<uint32_t>(pGeom);
+                ZASSERT(lNrLights < lMaxElems);
+                if (lNrLights < lMaxElems)
+                    pCatch[lNrLights++] = reinterpret_cast<uint32_t>(pGeom);
             }
         }
 
@@ -2562,7 +2592,9 @@ void ZBaseGeom::RemoveDynamicParent()
 
                 if (pGeom->m_uListID != 0 && pGeom->m_lPrim != 0 && IsObjectAffectedByLight(pGeom, this, lNumGroups, aGroups))
                 {
-                    pCatch[lNrLights++] = reinterpret_cast<uint32_t>(pGeom);
+                    ZASSERT(lNrLights < lMaxElems);
+                    if (lNrLights < lMaxElems)
+                        pCatch[lNrLights++] = reinterpret_cast<uint32_t>(pGeom);
                 }
             }
         }
@@ -2590,7 +2622,7 @@ void ZBaseGeom::RemoveDynamicParent()
         auto* pListUser = g_pEngineData->GetListUser();
         uint32_t lMaxElems = 0;
         uint32_t* pCatch = pListUser->GetCatchBuffer(&lMaxElems);
-        ZASSERT(lMaxElems == 512);
+        ZASSERT(pCatch && lMaxElems != 0);
 
         ZGEOM* pRoomGeom = nullptr;
         ZBaseGeomRoomList* pRoomList = nullptr;
@@ -2664,8 +2696,9 @@ void ZBaseGeom::RemoveDynamicParent()
                     continue;
                 }
 
-                ZASSERT(lNrLights < 512);
-                pCatch[lNrLights++] = reinterpret_cast<uint32_t>(pGeom);
+                ZASSERT(lNrLights < lMaxElems);
+                if (lNrLights < lMaxElems)
+                    pCatch[lNrLights++] = reinterpret_cast<uint32_t>(pGeom);
 
                 // Also add the light's master light (fixture) when it resides in the same room(s)
                 auto* pLightGeom = static_cast<ZLIGHT*>(pGeom->GetGeom());
@@ -2681,8 +2714,9 @@ void ZBaseGeom::RemoveDynamicParent()
 
                         if (bInTargetRooms)
                         {
-                            ZASSERT(lNrLights < 512);
-                            pCatch[lNrLights++] = reinterpret_cast<uint32_t>(pMasterGeom->BaseGeom());
+                            ZASSERT(lNrLights < lMaxElems);
+                            if (lNrLights < lMaxElems)
+                                pCatch[lNrLights++] = reinterpret_cast<uint32_t>(pMasterGeom->BaseGeom());
                         }
                     }
                 }
@@ -2720,8 +2754,9 @@ void ZBaseGeom::RemoveDynamicParent()
 
                         if (bInTargetRooms)
                         {
-                            ZASSERT(lNrLights < 512);
-                            pCatch[lNrLights++] = reinterpret_cast<uint32_t>(pSlaveGeom->BaseGeom());
+                            ZASSERT(lNrLights < lMaxElems);
+                            if (lNrLights < lMaxElems)
+                                pCatch[lNrLights++] = reinterpret_cast<uint32_t>(pSlaveGeom->BaseGeom());
                         }
                     }
                 }

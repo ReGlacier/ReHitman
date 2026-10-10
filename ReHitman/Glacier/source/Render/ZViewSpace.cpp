@@ -13,6 +13,8 @@
 #include <xmmintrin.h>
 #include <emmintrin.h>
 
+#include <cstdio>
+
 
 namespace Glacier
 {
@@ -689,9 +691,9 @@ namespace Glacier
     {
         const __m128 absMask = _mm_castsi128_ps(_mm_set1_epi32(0x7FFFFFFF));
 
-        const __m128 vCenterX = _mm_set1_ps(pVolume->m_vSize.x);
-        const __m128 vCenterY = _mm_set1_ps(pVolume->m_vSize.y);
-        const __m128 vCenterZ = _mm_set1_ps(pVolume->m_vSize.z);
+        const __m128 vCenterX = _mm_set1_ps(pVolume->m_vCenter.x);
+        const __m128 vCenterY = _mm_set1_ps(pVolume->m_vCenter.y);
+        const __m128 vCenterZ = _mm_set1_ps(pVolume->m_vCenter.z);
         const __m128 vRadius = _mm_set1_ps(pVolume->m_fRadius);
 
         const float* pMat = pVolume->m_RootPosition.m0.data;
@@ -705,9 +707,9 @@ namespace Glacier
         const __m128 vCol2Y = _mm_set1_ps(pMat[7]);
         const __m128 vCol2Z = _mm_set1_ps(pMat[8]);
 
-        const __m128 vExtent0 = _mm_set1_ps(pVolume->m_vCenter.x);
-        const __m128 vExtent1 = _mm_set1_ps(pVolume->m_vCenter.y);
-        const __m128 vExtent2 = _mm_set1_ps(pVolume->m_vCenter.z);
+        const __m128 vExtent0 = _mm_set1_ps(pVolume->m_vSize.x);
+        const __m128 vExtent1 = _mm_set1_ps(pVolume->m_vSize.y);
+        const __m128 vExtent2 = _mm_set1_ps(pVolume->m_vSize.z);
 
         const __m128* pPlane = reinterpret_cast<const __m128*>(m_Planes);
         const __m128* pPlaneEnd = reinterpret_cast<const __m128*>(m_Planes + 4 * m_iNumUserPlanes);
@@ -789,14 +791,18 @@ namespace Glacier
             return;
         }
 
-        ZRoomGeomVolumes::ZHeader* pHeader = m_RoomGeomVolumes.GetVolumesHeader(pRoomGeom, m_bExitsEnabled);
-        if (!pHeader)
-        {
-            return;
-        }
+        ZRoomGeomVolumes::ZHeader* pDynamicHeader = m_RoomGeomVolumes.GetVolumesHeader(pRoomGeom, m_bExitsEnabled);
 
-        ZBaseGeomVolume* pVolumes = reinterpret_cast<ZBaseGeomVolume*>(pHeader + 1);
-        const uint32_t lNumGeoms = pHeader->m_lNumGeoms;
+        ZRenderEntryRoom* pRoomEntry = nullptr;
+        if (ZRenderDraw* pRenderDraw = IDraw::Instance<ZRenderDraw>())
+        {
+            ZRenderEntry* pEntry = pRenderDraw->GetOrCreateRenderEntry(pRoomGeom->BaseGeom());
+            if (pEntry && pEntry->GetType() == ZRenderEntry::RT_ROOM)
+                pRoomEntry = static_cast<ZRenderEntryRoom*>(pEntry);
+        }
+        ZRoomGeomVolumes::ZHeader* pStaticHeader = pRoomEntry ? pRoomEntry->m_pStaticVolumesHeader : nullptr;
+        if (!pDynamicHeader && !pStaticHeader)
+            return;
 
         ZMat3x3 mMat;
         mMat.Reset();
@@ -804,46 +810,46 @@ namespace Glacier
         vneg(vNegPos.Get());
         InitVisibCheck(pPlanes, static_cast<int>(lNrPlanes), pRoom->m_pFirstExit, mMat.Get(), vNegPos.Get());
 
-        const uint32_t lNumLights = pHeader->m_lNumLights;
-        const uint32_t lNumEnvironments = pHeader->m_lNumEnvironments;
-        const uint32_t lNumRegularGeoms = lNumGeoms - lNumLights;
-        const uint32_t lNumActualLights = lNumLights - lNumEnvironments;
 
         ZBaseGeomVolume** pList = pVolumeList->BeginRoom(pRoomGeom);
         uint32_t lCount = 0;
-
-        for (uint32_t i = 0; i < lNumRegularGeoms; ++i)
+        const auto addUnique = [&](ZBaseGeomVolume* pVolume)
         {
-            ZBaseGeomVolume* pVolume = &pVolumes[i];
-            ZASSERT(!pVolume->m_pBaseGeom || !pVolume->m_pBaseGeom->IsDerivedFrom<ZENVIRONMENT>());
-
-            if (IsVisible(pVolume))
-            {
-                pList[lCount++] = pVolume;
-            }
-        }
-
-        if (bLightsEnabled)
-        {
-            for (uint32_t i = lNumRegularGeoms; i < lNumRegularGeoms + lNumActualLights; ++i)
-            {
-                ZBaseGeomVolume* pVolume = &pVolumes[i];
-                ZASSERT(!pVolume->m_pBaseGeom || !pVolume->m_pBaseGeom->IsDerivedFrom<ZENVIRONMENT>());
-
-                if (IsVisible(pVolume))
-                {
-                    pList[lCount++] = pVolume;
-                }
-            }
-        }
-
-        for (uint32_t i = 0; i < lNumEnvironments; ++i)
-        {
-            ZBaseGeomVolume* pVolume = &pVolumes[lNumGeoms - 1 - i];
-            ZASSERT(pVolume->m_pBaseGeom && pVolume->m_pBaseGeom->IsDerivedFrom<ZENVIRONMENT>());
-
+            if (!pVolume || !pVolume->m_pBaseGeom)
+                return;
+            for (uint32_t i = 0; i < lCount; ++i)
+                if (pList[i]->m_pBaseGeom == pVolume->m_pBaseGeom)
+                    return;
+            ZASSERT(pVolumeList->m_lCount + lCount < ZVolumeList::MAX_NUM_VISIBLE_RENDER_ENTRIES);
             pList[lCount++] = pVolume;
-        }
+        };
+
+        const auto collectHeader = [&](ZRoomGeomVolumes::ZHeader* pHeader)
+        {
+            if (!pHeader)
+                return;
+            ZBaseGeomVolume* pVolumes = reinterpret_cast<ZBaseGeomVolume*>(pHeader + 1);
+            const uint32_t lNumGeoms = pHeader->m_lNumGeoms;
+            const uint32_t lNumLights = pHeader->m_lNumLights;
+            const uint32_t lNumEnvironments = pHeader->m_lNumEnvironments;
+            const uint32_t lNumRegularGeoms = lNumGeoms - lNumLights;
+            const uint32_t lNumActualLights = lNumLights - lNumEnvironments;
+
+            for (uint32_t i = 0; i < lNumRegularGeoms; ++i)
+                if (IsVisible(&pVolumes[i]))
+                    addUnique(&pVolumes[i]);
+
+            if (bLightsEnabled)
+                for (uint32_t i = lNumRegularGeoms; i < lNumRegularGeoms + lNumActualLights; ++i)
+                    if (IsVisible(&pVolumes[i]))
+                        addUnique(&pVolumes[i]);
+
+            for (uint32_t i = 0; i < lNumEnvironments; ++i)
+                addUnique(&pVolumes[lNumGeoms - 1 - i]);
+        };
+
+        collectHeader(pStaticHeader);
+        collectHeader(pDynamicHeader);
 
         pVolumeList->EndGroup(lCount);
     }

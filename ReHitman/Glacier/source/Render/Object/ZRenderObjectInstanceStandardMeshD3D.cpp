@@ -54,6 +54,7 @@ namespace Glacier
             return;
         }
 
+
         auto* pVertexBuffer = ZSharedResourcesD3D::g_pInstance->m_pSVB->Interface();
         g_pd3dDevice->SetStreamSource(0u, pVertexBuffer, pObject->m_VertexContainer.m_lVertexOffset, sizeof(SVertexWintelDP3));
         g_pd3dDevice->SetStreamSource(1u, pVertexBuffer, m_VertexContainer.m_lVertexOffset, sizeof(SVertexColorD3D));
@@ -84,8 +85,9 @@ namespace Glacier
         const SPrimSubMesh* pSubMesh = ZPrimHandle{pSubMeshTable[0]};
         const SVertexWintelDP3* pVertices = ZPrimHandle{pSubMesh->lVertices};
 
+        auto* pColorVertices = reinterpret_cast<SVertexColorD3D*>(pBuffer + m_VertexContainer.m_lVertexOffset);
         CalcLightVertices(
-            reinterpret_cast<SVertexColorD3D*>(pBuffer + m_VertexContainer.m_lVertexOffset),
+            pColorVertices,
             pVertices,
             m_VertexContainer.m_lNumVertices,
             pUpdateLightData,

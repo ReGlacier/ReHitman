@@ -2,9 +2,17 @@
 #include <Glacier/Geom/ZGROUP.h>
 #include <Glacier/Geom/ZROOM.h>
 
+#include <cstring>
+
 
 namespace Glacier
 {
+    ZVolumeList::ZVolumeList()
+        : m_lCount(0)
+    {
+        std::memset(m_RoomCacheIndexCheck, 0, sizeof(m_RoomCacheIndexCheck));
+    }
+
     ZBaseGeomVolume** ZVolumeList::BeginGroup(ZGROUP* pGroup)
     {
         ZASSERT(!pGroup || !pGroup->IsDerivedFrom<ZROOM>());

@@ -71,6 +71,12 @@ namespace Hitman
         bool IsProfileValid() const;
         bool IsCompleted(int levelIndex) const;
         int LevelNameToNum(const char* pszLevelName) const;
+        static const char* LevelNumToName(int levelIndex);
+        int GetCurrentLevelNum() const;
+        const char* GetCurrentLevelName() const;
+        int SetCurrentLevel(const char* pszLevelName);
+        const char* PreparePreviousScene();
+        Glacier::zstring GetNextSceneName();
         void ClearSuitcase();
         bool GetNextSceneHideout(bool bResetProfileState);
 

@@ -65,13 +65,100 @@ namespace Glacier
         m_pMenuCam = nullptr;
         m_pDialogCam = nullptr;
         m_pTRCCam = nullptr;
+        m_pMouseCam = nullptr;
         m_eCurrentLayer = 0;
         m_bWindowPush = false;
         m_bRollBack = false;
+        m_bInvalidatingWindow = false;
+        m_bInvalidateWindowPending = false;
         m_iNumOfTRCWindows = 0;
     }
 
     ZXMLGUISystem::~ZXMLGUISystem() = default;
+
+    void ZXMLGUISystem::Init()
+    {
+        ZASSERT(m_pWinGroupResources);
+        ZASSERT(m_pGroupFonts);
+        ZASSERT(m_pMenuElements);
+        ZASSERT(m_pBaseGeom);
+        if (!m_pWinGroupResources || !m_pGroupFonts || !m_pMenuElements || !m_pBaseGeom)
+            return;
+
+        m_ResourceManager.SetupResourceGroups(m_pWinGroupResources, m_pGroupFonts);
+        g_pEngineData->GetSceneCom()->SetVal("rResourceGroup", static_cast<int>(m_pWinGroupResources->GetRef()));
+        m_pWinGroupResources->Hide(true);
+
+        m_pMenuElements->m_pXMLGUISystem = this;
+        m_pMenuElements->Init();
+        m_pMenuElements->ReadXML();
+        GetSystem()->SetShowMouse(false);
+        g_pEngineData->m_bPause = false;
+
+        ZASSERT(m_pBaseGeom->IsDerivedFrom<ZWINGROUP>());
+        ZWINGROUP* pMenu = m_pBaseGeom->IsDerivedFrom<ZWINGROUP>()
+            ? static_cast<ZWINGROUP*>(m_pBaseGeom) : nullptr;
+        if (!pMenu)
+            return;
+
+        ZGEOM* pDialogGeom = pMenu->FindGeom("Dialog", nullptr);
+        ZASSERT(pDialogGeom && pDialogGeom->IsDerivedFrom<ZWINGROUP>());
+        ZWINGROUP* pDialog = pDialogGeom && pDialogGeom->IsDerivedFrom<ZWINGROUP>()
+            ? static_cast<ZWINGROUP*>(pDialogGeom) : nullptr;
+
+        ZGEOM* pTRCGeom = pMenu->FindGeom("TRC", nullptr);
+        ZASSERT(pTRCGeom && pTRCGeom->IsDerivedFrom<ZWINGROUP>());
+        ZWINGROUP* pTRC = pTRCGeom && pTRCGeom->IsDerivedFrom<ZWINGROUP>()
+            ? static_cast<ZWINGROUP*>(pTRCGeom) : nullptr;
+
+        m_aMenuLayer[EMENU].pParent = m_ResourceManager.GetWingroup(pMenu);
+        m_aMenuLayer[EDIALOG].pParent = pDialog ? m_ResourceManager.GetWingroup(pDialog) : nullptr;
+        m_aMenuLayer[ETRC].pParent = pTRC ? m_ResourceManager.GetWingroup(pTRC) : nullptr;
+
+        ZGEOM* pBackgroundGeom = pMenu->FindGeom("Background", nullptr);
+        ZASSERT(pBackgroundGeom && pBackgroundGeom->IsDerivedFrom<ZWINGROUP>());
+        if (pBackgroundGeom && pBackgroundGeom->IsDerivedFrom<ZWINGROUP>())
+            m_ResourceManager.SetBackgroundGroup(static_cast<ZWINGROUP*>(pBackgroundGeom));
+
+        g_pEngineData->GetSceneCom()->SetVal("rMenu", static_cast<int>(m_pBaseGeom->GetRef()));
+    }
+
+    void ZXMLGUISystem::Init2()
+    {
+        GetSystem()->EnableClassCall(0x10);
+        SetupCameras();
+    }
+
+    void ZXMLGUISystem::FrameUpdate()
+    {
+        m_OpenWindowParams.bOpenWindow = false;
+        m_CloseWindowParams.bCloseWindow = false;
+        m_RollBackParams.bRollBack = false;
+        m_bInsideUpdate = true;
+
+        if (m_iNumOfWindows > 0)
+        {
+            m_iLastFocusedElement = -1;
+            if (ZWINGROUP* pFocused = GetSystem()->GetFocusedControl())
+            {
+                if (pFocused->IsDerivedFrom<ZCONTROL>())
+                {
+                    const int iControlId = static_cast<ZCONTROL*>(pFocused)->GetControlId();
+                    if (iControlId != -1)
+                    {
+                        if (IGUIElement* pElement = m_pMenuElements->GetGUIElement(iControlId))
+                            pElement->FocusUpdate();
+                        m_iLastFocusedElement = iControlId;
+                    }
+                }
+            }
+
+            m_apWindowStack[m_iNumOfWindows - 1]->Update(m_iLastFocusedElement);
+        }
+
+        m_bInsideUpdate = false;
+        HandleCachedFunctions();
+    }
 
     // PC 0x593BE0.
     float ZMapping::MapFunction(float fValue)
@@ -198,6 +285,7 @@ namespace Glacier
 
         bool b3dCamExists = false;
         pSceneCom->GetVal("3dBackgroundCamExists", &b3dCamExists);
+        bool bGot3dBackground = b3dCamExists;
 
         if (!b3dCamExists)
         {
@@ -210,10 +298,11 @@ namespace Glacier
                 pView->SetViewport(aViewport);
                 pView->AddCamera(static_cast<ZCAMERA*>(p3dCam));
                 pView->EnablePostfilter();
+                bGot3dBackground = true;
             }
         }
 
-        m_bGot3dBackground = !b3dCamExists;
+        m_bGot3dBackground = bGot3dBackground;
 
         int iRef = 0;
         pSceneCom->GetVal("BackgroundCam", &iRef);
@@ -228,15 +317,14 @@ namespace Glacier
             ZASSERT(pBgCam->IsDerivedFrom<ZCAMERA>());
             pView->AddCamera(pBgCam);
 
-            ZBaseGeom* pParentBase = pBgCam->BaseGeom()->m_pParent;
-            if (pParentBase)
+            ZGROUP* pParentGroup = pBgCam->BaseGeom()->ParentGroup();
+            if (pParentGroup)
             {
-                ZGEOM* pParentGroup = reinterpret_cast<ZGEOM*>(pParentBase);
-                pParentGroup->m_baseGeom->m_lControl |= 0x400u;
-                pBgCam->BaseGeom()->m_pParent = nullptr;
-                pBgCam->m_lGeomControl |= 0x200000u;
-                if (!m_bGot3dBackground)
-                    pBgCam->m_lGeomControl |= 0x8000u;
+                pParentGroup->m_lGroupCon |= 0x400u;
+                pBgCam->SetCameraRoot(pParentGroup->GetRef());
+                pBgCam->CameraCon |= 0x200000u;
+                if (m_bGot3dBackground)
+                    pBgCam->CameraCon |= 0x8000u;
                 pBgCam->MakeActive();
             }
         }
@@ -256,7 +344,7 @@ namespace Glacier
             pView->AddCamera(pMenuCam);
             pMenuCam->MakeActive();
             ZASSERT(GetSystem()->m_pSystem != nullptr);
-            m_aMenuLayer[0].pParent = static_cast<ZWINGROUP*>(GetSystem());
+            m_aMenuLayer[EMENU].pParent = static_cast<ZWINGROUP*>(m_pBaseGeom);
         }
 
         iRef = 0;
@@ -272,13 +360,12 @@ namespace Glacier
             pView->AddCamera(pDialogCam);
             pDialogCam->MakeActive();
 
-            ZBaseGeom* pParentBase = pDialogCam->BaseGeom()->m_pParent;
-            if (pParentBase)
+            ZGROUP* pParentGroup = pDialogCam->BaseGeom()->ParentGroup();
+            if (pParentGroup)
             {
-                ZGEOM* pParentGroup = reinterpret_cast<ZGEOM*>(pParentBase);
-                pParentGroup->m_baseGeom->m_lControl |= 0x400u;
-                pDialogCam->m_lGeomControl |= 0x208000u;
-                pDialogCam->BaseGeom()->m_pParent = nullptr;
+                pParentGroup->m_lGroupCon |= 0x400u;
+                pDialogCam->CameraCon |= 0x208000u;
+                pDialogCam->SetCameraRoot(pParentGroup->GetRef());
             }
         }
 
@@ -295,19 +382,19 @@ namespace Glacier
             pView->AddCamera(pTRCCam);
             pTRCCam->MakeActive();
 
-            ZBaseGeom* pParentBase = pTRCCam->BaseGeom()->m_pParent;
-            if (pParentBase)
+            ZGROUP* pParentGroup = pTRCCam->BaseGeom()->ParentGroup();
+            if (pParentGroup)
             {
-                ZGEOM* pParentGroup = reinterpret_cast<ZGEOM*>(pParentBase);
-                pParentGroup->m_baseGeom->m_lControl |= 0x400u;
-                pTRCCam->m_lGeomControl |= 0x208000u;
-                pTRCCam->BaseGeom()->m_pParent = nullptr;
+                pParentGroup->m_lGroupCon |= 0x400u;
+                pTRCCam->CameraCon |= 0x208000u;
+                pTRCCam->SetCameraRoot(pParentGroup->GetRef());
             }
         }
 
         iRef = 0;
         pSceneCom->GetVal("MouseCam", &iRef);
         ZCAMERA* pMouseCam = static_cast<ZCAMERA*>(ZGEOM::RefToPtr(static_cast<ZREF>(iRef)));
+        m_pMouseCam = pMouseCam;
 
         if (pMouseCam)
         {
@@ -317,12 +404,12 @@ namespace Glacier
             pView->AddCamera(pMouseCam);
             pMouseCam->MakeActive();
 
-            ZBaseGeom* pParentBase = pMouseCam->BaseGeom()->m_pParent;
-            if (pParentBase)
+            ZGROUP* pParentGroup = pMouseCam->BaseGeom()->ParentGroup();
+            if (pParentGroup)
             {
-                pMouseCam->m_lGeomControl |= 0x208000u;
-                reinterpret_cast<ZGEOM*>(pParentBase)->m_baseGeom->m_lControl |= 0x400u;
-                pMouseCam->BaseGeom()->m_pParent = nullptr;
+                pMouseCam->CameraCon |= 0x208000u;
+                pParentGroup->m_lGroupCon |= 0x400u;
+                pMouseCam->SetCameraRoot(pParentGroup->GetRef());
             }
         }
 
@@ -330,6 +417,8 @@ namespace Glacier
         pSceneCom->GetVal("MenuZWindows", &iRef);
         ZGEOM* pMenuZWindows = ZGEOM::RefToPtr(static_cast<ZREF>(iRef));
         ZASSERT(pMenuZWindows && (ZWINDOWS::m_Mask & pMenuZWindows->GetObjectId()) == ZWINDOWS::m_Id);
+        if (pMenuZWindows && pMenuZWindows->IsDerivedFrom<ZWINDOWS>())
+            static_cast<ZWINDOWS*>(pMenuZWindows)->SetClearScreen(false);
     }
 
     IWindowInterface* ZXMLGUISystem::GetTopWindow()
@@ -556,6 +645,19 @@ namespace Glacier
         return static_cast<ZWINDOWS*>(pTop);
     }
 
+    void ZXMLGUISystem::InvalidateTopWindow()
+    {
+        if (m_bInvalidatingWindow)
+        {
+            m_bInvalidateWindowPending = true;
+        }
+        else
+        {
+            m_apWindowStack[m_iNumOfWindows - 1]->Invalidate();
+            m_bInvalidateWindowPending = false;
+        }
+    }
+
     void ZXMLGUISystem::HandleCachedFunctions()
     {
         if (m_OpenWindowParams.bOpenWindow)
@@ -586,6 +688,15 @@ namespace Glacier
             ActivateFrameUpdate(true);
 
             ZWINDOWS* pSystem = GetSystem();
+            pSystem->EnableClassCall(0x110);
+            ZASSERT(m_pBaseGeom && m_pBaseGeom->IsDerivedFrom<ZWINDOW>());
+            if (m_pBaseGeom && m_pBaseGeom->IsDerivedFrom<ZWINDOW>())
+            {
+                ZWINDOW* pWindow = static_cast<ZWINDOW*>(m_pBaseGeom);
+                pSystem->PushWindow(pWindow);
+                pSystem->AddSubscriber(0x10000, 0, pWindow, 10.0f, false);
+            }
+
             if (!g_pSysInterface->m_bUseGameController)
                 pSystem->SetShowMouse(bShowMouse);
             pSystem->EnableFade(true);
@@ -596,18 +707,22 @@ namespace Glacier
                 PauseMenuAudio(true);
             }
 
+            if (pSystem->m_pMainCamera)
+                pSystem->m_pMainCamera->ActivateCam();
             if (m_pBackgroundCam)
             {
                 if (!m_bAddBackgroundCamAnd3DCams)
-                    m_pBackgroundCam->m_lGeomControl |= 0x8000u;
-                m_pBackgroundCam->MakeActive();
+                    m_pBackgroundCam->CameraCon |= 0x8000u;
+                m_pBackgroundCam->ActivateCam();
             }
-            if (m_pMenuCam)
-                m_pMenuCam->MakeActive();
             if (m_pDialogCam)
-                m_pDialogCam->MakeActive();
+                m_pDialogCam->ActivateCam();
+            if (m_pMenuCam)
+                m_pMenuCam->ActivateCam();
             if (m_pTRCCam)
-                m_pTRCCam->MakeActive();
+                m_pTRCCam->ActivateCam();
+            if (m_pMouseCam)
+                m_pMouseCam->ActivateCam();
         }
 
         OpenWindow(pszMenuName, true, false);
@@ -626,14 +741,14 @@ namespace Glacier
 
         if (!m_bRollBack)
             m_bWindowPush = true;
-        m_bRollBack = true;
+        m_bInvalidatingWindow = true;
 
         IWindowInterface* pWindow = m_pMenuElements->GetWindow(pszWindowName);
         if (!pWindow)
         {
             m_iLastFocusedElement = -1;
             m_bWindowPush = false;
-            m_bRollBack = false;
+            m_bInvalidatingWindow = false;
             return;
         }
 
@@ -657,7 +772,9 @@ namespace Glacier
             ZSoundObject* pSnd = g_pGameData->GetAudioOSDInterface().PlaySound(10);
             if (pSnd)
                 pSnd->SetActive(false);
-            g_pGameData->GetAudioEffectsInterface().StopCurrentSound();
+            // TODO: Finish me after ZAudio_Definitions reversed.
+            if (g_pGameData->m_pSoundDef_Effects)
+                g_pGameData->GetAudioEffectsInterface().StopCurrentSound();
         }
 
         StopAndSetMusicFlags();
@@ -777,23 +894,19 @@ namespace Glacier
         pWindows->InvalidateView();
 
         m_iLastFocusedElement = -1;
-        ZWINDOWS* pTopUI = GetTopUIComponent();
-        if (pTopUI)
+        ZWINGROUP* pFocused = pWindows->GetFocusedControl();
+        if (pFocused && pFocused->IsDerivedFrom<ZCONTROL>())
         {
-            ZWINGROUP* pFocused = pTopUI->GetFocusedControl();
-            if (pFocused && pFocused->IsDerivedFrom<ZCONTROL>())
-            {
-                ZCONTROL* pCtrl = static_cast<ZCONTROL*>(pFocused);
-                m_iLastFocusedElement = pCtrl->GetControlId();
-            }
+            ZCONTROL* pCtrl = static_cast<ZCONTROL*>(pFocused);
+            m_iLastFocusedElement = pCtrl->GetControlId();
         }
 
         m_bWindowPush = false;
-        m_bRollBack = false;
-        if (m_iNumOfWindows > 0)
+        m_bInvalidatingWindow = false;
+        if (m_bInvalidateWindowPending && m_iNumOfWindows > 0)
         {
-            IWindowInterface* pTop = m_apWindowStack[m_iNumOfWindows - 1];
-            m_bWindowPush = pTop->IsDialog();
+            m_apWindowStack[m_iNumOfWindows - 1]->Invalidate();
+            m_bInvalidateWindowPending = false;
         }
     }
 
@@ -843,7 +956,9 @@ namespace Glacier
             else
             {
                 --m_iNumOfWindows;
-                g_pGameData->GetAudioEffectsInterface().PlaySound(13);
+                // TODO: Finish me after ZAudio_Definitions reversed.
+                if (g_pGameData->m_pSoundDef_Effects)
+                    g_pGameData->GetAudioEffectsInterface().PlaySound(13);
             }
 
             if (m_iNumOfWindows > 0)
@@ -916,6 +1031,8 @@ namespace Glacier
                     pWindows->m_pMainCamera->DeactivateCam();
                 if (m_pMenuCam)
                     m_pMenuCam->DeactivateCam();
+                if (m_pMouseCam)
+                    m_pMouseCam->DeactivateCam();
             }
 
             DeactivateFrameUpdate();
@@ -924,7 +1041,8 @@ namespace Glacier
             {
                 g_pEngineData->m_bPause = false;
                 PauseMenuAudio(false);
-                if (m_bUnpauseGame)
+                // TODO: Finish me after ZAudio_Definitions reversed.
+                if (m_bUnpauseGame && g_pGameData->m_pSoundDef_Effects)
                     g_pGameData->GetAudioEffectsInterface().PlaySound(10);
             }
 
@@ -960,11 +1078,11 @@ namespace Glacier
     {
         if (bCamClear)
         {
-            m_pBackgroundCam->CameraCon |= 0x8000u;
+            m_pBackgroundCam->CameraCon &= ~0x8000u;
         }
         else
         {
-            m_pBackgroundCam->CameraCon &= ~0x8000u;
+            m_pBackgroundCam->CameraCon |= 0x8000u;
         }
     }
 

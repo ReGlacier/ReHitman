@@ -45,7 +45,7 @@ namespace Glacier
         virtual void MirrorRenderReflected();
         virtual bool MirrorRenderZHole();
         virtual void MirrorRenderEnd();
-        virtual void* LockOffscreenSurface(unsigned int* pWidth, int* pHeight, int* pPitch, SZVRECT* pRect);
+        virtual void* LockOffscreenSurface(int* pPitch, unsigned int* pWidth, int* pHeight, SZVRECT* pRect);
         virtual void UnlockOffscreenSurface(void* pSurface);
         virtual void BlitOffscreenSurface();
         virtual bool CreateOffscreenSurface(int lWidth, int lHeight);

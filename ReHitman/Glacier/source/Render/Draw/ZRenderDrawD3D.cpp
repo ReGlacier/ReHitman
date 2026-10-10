@@ -15,6 +15,7 @@
 #include <Glacier/System/ZSysMem.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/Data/ZEngineDataBase.h>
+#include <Glacier/Geom/GeomControlMasks.h>
 #include <Glacier/Geom/ZBaseGeom.h>
 #include <Glacier/Geom/ZCAMERA.h>
 #include <Glacier/Geom/ZLIGHT.h>
@@ -34,6 +35,7 @@
 #include <Glacier/ZUniMemory.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 
@@ -187,9 +189,14 @@ namespace Glacier
 
         for (uint32_t viewIndex = 0; viewIndex < m_Views.Count(); ++viewIndex)
         {
-            ZRenderViewBase* pView = *m_Views.Get(viewIndex);
+            ZRenderViewBase* pViewBase = *m_Views.Get(viewIndex);
+            auto* pView = static_cast<ZRenderView*>(pViewBase);
             for (uint32_t cameraIndex = 0; cameraIndex < pView->m_Cameras.Count(); ++cameraIndex)
             {
+                ZASSERT(lNumCameras < 16);
+                if (lNumCameras >= 16)
+                    break;
+
                 ZCAMERA* pCamera = *pView->m_Cameras.Get(cameraIndex);
                 const uint32_t* pViewport = pView->Viewport();
                 pCamera->SetCam6ClipPlanes(
@@ -200,7 +207,6 @@ namespace Glacier
                     static_cast<int>(pViewport[3] - pViewport[1]),
                     g_pSysInterface->WindowFirst->ScreenAspectXY());
 
-                ZASSERT(lNumCameras < 16);
                 ZBaseGeomVolume& volume = cameraVolumes[lNumCameras];
                 pCamera->GetRootTM(volume.m_RootPosition.m0, volume.m_RootPosition.p0);
                 volume.m_pBaseGeom = pCamera->BaseGeom();
@@ -218,6 +224,7 @@ namespace Glacier
 
     void ZRenderDrawD3D::Update(ZRender* pRender)
     {
+
         m_pEntryReuse = nullptr;
 
         ZRenderEntryMap entryReuse;
@@ -233,8 +240,12 @@ namespace Glacier
         ZViewSpace viewSpace;
         s_CommandArena.Init();
 
+        const bool bMovieRunning = static_cast<ZRenderWintelD3D*>(pRender)->m_bMovieRunning;
         for (uint32_t i = 0; i < m_Views.Count(); ++i)
         {
+            if (bMovieRunning)
+                break;
+
             ZRenderViewBase* pViewBase = *m_Views.Get(i);
             if (!pViewBase || pViewBase->m_pRender != pRender)
                 continue;
@@ -245,6 +256,19 @@ namespace Glacier
                 ZBaseGeom* pCameraGeom = pCamera ? pCamera->BaseGeom() : nullptr;
                 if (!pCamera || !pCamera->IsActive() || !pCameraGeom || !pCameraGeom->m_lDrawId)
                     continue;
+
+                bool bHierarchyActive = true;
+                for (ZBaseGeom* pGeom = pCameraGeom; pGeom; pGeom = pGeom->Parent())
+                {
+                    if ((pGeom->Control() & ZCINACTIVE) != 0)
+                    {
+                        bHierarchyActive = false;
+                        break;
+                    }
+                }
+                if (!bHierarchyActive)
+                    continue;
+
                 ZRenderEntry* pEntry = m_apRenderEntryLookup[pCameraGeom->m_lDrawId];
                 if (pEntry)
                 {
@@ -281,8 +305,10 @@ namespace Glacier
         for (int i = 0; i < pDrawUpdate->Count(); ++i)
         {
             ZRenderEntryGeom* pEntry = *pDrawUpdate->Get(i);
-            if (pEntry && pEntry->GetBaseGeom())
-                pEntry->GetBaseGeom()->FixLightList();
+            ZBaseGeom* pBaseGeom = pEntry ? pEntry->GetBaseGeom() : nullptr;
+            ZGEOM* pGeom = pBaseGeom ? pBaseGeom->GetGeom() : nullptr;
+            if (pGeom)
+                pGeom->DrawUpdate();
         }
         UpdateBoneModifiers(&entryLists);
 
@@ -389,7 +415,7 @@ namespace Glacier
                     const uint32_t lMode = static_cast<ZRenderWintelD3D*>(pRender)->ShadowRenderCasterStart(
                         pLight->lLightType,
                         pContext ? *reinterpret_cast<const uint32_t*>(&pContext->m_vFogNearPlane[1]) : 0,
-                        static_cast<float>(static_cast<uint8_t>(pData[1])));
+                        static_cast<uint8_t>(pData[1]) != 0);
                     static constexpr uint32_t aModeMap[6] = { 4, 5, 2, 3, 0, 1 };
                     if (pContext)
                         pContext->m_lShadowId[2] = lMode < 6 ? aModeMap[lMode] : lMode;
@@ -401,7 +427,7 @@ namespace Glacier
                     const auto* pLight = ZPrimHandle{ pCommand->m_pRenderEntryGeom->GetPrim() }.Get<SPrimLight>();
                     if (pLight)
                         static_cast<ZRenderWintelD3D*>(pRender)->ShadowRenderCasterStart(
-                            pLight->lLightType, 1, 0.0f);
+                            pLight->lLightType, 1, false);
                 }
                 break;
             case ZCmdList::CMD_MIRROR_RENDER_REFLECTORS:
@@ -422,7 +448,7 @@ namespace Glacier
                     g_pd3dDevice->GetViewport(&savedViewport);
                     auto* pWintel = static_cast<ZRenderWintelD3D*>(pRender);
                     g_pd3dDevice->SetRenderTarget(0, g_pRenderDll->m_lAntialias
-                        ? pWintel->m_pAntialiasSurface : pWintel->m_pSurface16BC);
+                        ? pWintel->m_pAntialiasSurface : pWintel->m_pAlphaBlendSurface);
                     g_pd3dDevice->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE);
                     g_pd3dDevice->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
                     g_pd3dDevice->SetRenderState(D3DRS_COLORWRITEENABLE, 5);
@@ -433,7 +459,7 @@ namespace Glacier
                 if (static_cast<ZRenderX86*>(pRender)->m_lDrawMask && g_pd3dDevice)
                 {
                     g_pd3dDevice->SetRenderState(D3DRS_COLORWRITEENABLE, 1);
-                    g_pd3dDevice->SetRenderTarget(0, static_cast<ZRenderWintelD3D*>(pRender)->m_pSurface16A4);
+                    g_pd3dDevice->SetRenderTarget(0, static_cast<ZRenderWintelD3D*>(pRender)->m_pBackBufferSurface);
                     g_pd3dDevice->SetViewport(&savedViewport);
                 }
                 break;
@@ -448,10 +474,10 @@ namespace Glacier
                     g_pd3dDevice->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
                     g_pd3dDevice->SetRenderState(D3DRS_FOGENABLE, FALSE);
                     auto* pWintel = static_cast<ZRenderWintelD3D*>(pRender);
-                    if (g_pRenderDll->m_lAntialias && pWintel->m_pAntialiasSurface && pWintel->m_pSurface16BC)
+                    if (g_pRenderDll->m_lAntialias && pWintel->m_pAntialiasSurface && pWintel->m_pAlphaBlendSurface)
                         g_pd3dDevice->StretchRect(pWintel->m_pAntialiasSurface, nullptr,
-                                                 pWintel->m_pSurface16BC, nullptr, D3DTEXF_NONE);
-                    g_pd3dDevice->SetTexture(0, pWintel->m_pTexture16B8);
+                                                 pWintel->m_pAlphaBlendSurface, nullptr, D3DTEXF_NONE);
+                    g_pd3dDevice->SetTexture(0, pWintel->m_pAlphaBlendTexture);
                     g_pd3dDevice->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_MODULATE);
                     g_pd3dDevice->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_CURRENT);
                     g_pd3dDevice->SetTextureStageState(0, D3DTSS_COLORARG2, D3DTA_TEXTURE);
@@ -506,14 +532,14 @@ namespace Glacier
                 static_cast<ZRenderX86*>(pRender)->MirrorRenderBegin();
                 break;
             case ZCmdList::CMD_OPTIMIZED_MIRROR_CLEAR_ZBUFFER:
-                if (static_cast<ZRenderWintelD3D*>(pRender)->field_16AE && g_pd3dDevice)
+                if (static_cast<ZRenderWintelD3D*>(pRender)->m_bStencilBufferAvailable && g_pd3dDevice)
                 {
                     g_pd3dDevice->Clear(0, nullptr, D3DCLEAR_ZBUFFER, 0, 1.0f, 0);
                     g_pd3dDevice->SetRenderState(D3DRS_COLORWRITEENABLE, 7);
                 }
                 break;
             case ZCmdList::CMD_OPTIMIZED_MIRROR_RENDER_REFLECTORS:
-                if (static_cast<ZRenderWintelD3D*>(pRender)->field_16AE && g_pd3dDevice)
+                if (static_cast<ZRenderWintelD3D*>(pRender)->m_bStencilBufferAvailable && g_pd3dDevice)
                 {
                     g_pd3dDevice->SetRenderState(D3DRS_ZENABLE, TRUE);
                     g_pd3dDevice->SetRenderState(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
@@ -527,11 +553,11 @@ namespace Glacier
                 }
                 break;
             case ZCmdList::CMD_OPTIMIZED_MIRROR_SET_STENCIL_REF:
-                if (static_cast<ZRenderWintelD3D*>(pRender)->field_16AE && g_pd3dDevice && pCommand->m_lNrObjects)
+                if (static_cast<ZRenderWintelD3D*>(pRender)->m_bStencilBufferAvailable && g_pd3dDevice && pCommand->m_lNrObjects)
                     g_pd3dDevice->SetRenderState(D3DRS_STENCILREF, pData[0]);
                 break;
             case ZCmdList::CMD_OPTIMIZED_MIRROR_RENDER_REFLECTED:
-                if (static_cast<ZRenderWintelD3D*>(pRender)->field_16AE && g_pd3dDevice && pCommand->m_lNrObjects)
+                if (static_cast<ZRenderWintelD3D*>(pRender)->m_bStencilBufferAvailable && g_pd3dDevice && pCommand->m_lNrObjects)
                 {
                     g_pd3dDevice->SetRenderState(D3DRS_COLORWRITEENABLE, 0);
                     g_pd3dDevice->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
@@ -681,6 +707,7 @@ namespace Glacier
 
             pCurrent = const_cast<char*>(reinterpret_cast<const char*>(pNext));
         }
+
 
         viewSpace.Reset();
         CleanupUnused();

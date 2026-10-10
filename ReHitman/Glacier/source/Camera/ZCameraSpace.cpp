@@ -118,9 +118,15 @@ namespace Glacier {
     }
 
     void ZCameraSpace::GetLocalMatPos(Matrix3x3* mat, Vector3* pos) {
-        vsub(*pos, m_CameraToRoot.p0);
-        vmtmul(*pos, m_CameraToRoot.m0);
-        mmtmul(*mat, *mat, m_CameraToRoot.m0);
+        ZVector3 vLocalPos;
+        vsub(vLocalPos, *pos, m_CameraToRoot.p0);
+        vmtmul(vLocalPos, m_CameraToRoot.m0);
+
+        ZMat3x3 mLocalMat;
+        mmtmul(mLocalMat, *mat, m_CameraToRoot.m0);
+
+        *mat = mLocalMat;
+        *pos = vLocalPos;
     }
 
     void ZCameraSpace::TransformInversMatPos(Matrix3x3* mat, Vector3* pos) const {

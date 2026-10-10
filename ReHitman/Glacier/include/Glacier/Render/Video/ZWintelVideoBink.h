@@ -10,7 +10,6 @@ namespace Glacier
     {
     public:
         ~ZWintelVideoBink() override;
-        bool EndOfFile() override;
         void SetFileName(const char* pszFileName) override;
         void Init() override;
         void OnBeginPlay() override;
@@ -24,7 +23,7 @@ namespace Glacier
 
     private:
         BinkVideoInterface::HBINK m_pBink;
-        uint32_t m_lLastFrame;
+        uint32_t m_lPlaybackStartTime; // +0x1CC, real-time tick at first frame
     };
 
     RE_VERIFY_SIZE(ZWintelVideoBink, 0x1D0);

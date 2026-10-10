@@ -285,7 +285,7 @@ namespace Glacier
             pViewSpace->SetClipPlaneEnabled(6 + i, i < lightPlaneCount);
         }
 
-        ZVolumeList volumeList;
+        ZVolumeList volumeList {};
         pViewSpace->GetVisibleVolumes(&volumeList, false, nullptr);
         ZRenderEntry* entries[ZVolumeList::MAX_NUM_VISIBLE_RENDER_ENTRIES] {};
         ZRenderEntryLists lists;

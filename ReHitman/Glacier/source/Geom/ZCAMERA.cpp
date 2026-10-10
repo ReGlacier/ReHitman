@@ -596,7 +596,7 @@ namespace Glacier
 
 	    const float fRatio = static_cast<float>(lScreenHeight) * fScreenAspect / static_cast<float>(lScreenWidth);
 
-	    float aPlanes[6][4];
+	    float aPlanes[6][4] {};
 	    ZRender* pWindow = g_pSysInterface->WindowFirst;
 	    const bool bWideScreen = pWindow && pWindow->m_bWideScreen;
 

@@ -87,6 +87,7 @@ namespace Glacier
             prevElementLink = SetupGUIElements(aGroupPos, eNavigation, aGroupElements, pResourceManager, pWinGroup, &prevElementLink);
         }
 
+
         if (bFocus)
         {
             g_pGameData->m_pMenuElements->m_pXMLGUISystem->SetFocus();

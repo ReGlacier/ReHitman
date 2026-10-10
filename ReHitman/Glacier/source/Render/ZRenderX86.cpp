@@ -4,6 +4,8 @@
 #include <Glacier/Render/ZRenderBaseDll.h>
 #include <Glacier/Render/ZRenderContext.h>
 
+#include <cstdio>
+
 
 namespace Glacier
 {
@@ -74,8 +76,10 @@ namespace Glacier
     // (m_bViewLocked at +0x1348), otherwise runs the base ZRender::Update.
     void ZRenderX86::Update()
     {
-        if (!m_bViewLocked)
-            ZRender::Update();
+        if (m_bViewLocked)
+            return;
+
+        ZRender::Update();
     }
 
     // PC 0x00761544 (nullsub)
@@ -256,7 +260,7 @@ namespace Glacier
     }
 
     // PC 0x00593F70 (return-nullptr stub)
-    void* ZRenderX86::LockOffscreenSurface(unsigned int*, int*, int*, SZVRECT*)
+    void* ZRenderX86::LockOffscreenSurface(int*, unsigned int*, int*, SZVRECT*)
     {
         return nullptr;
     }

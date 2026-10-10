@@ -160,10 +160,9 @@ namespace Glacier
     }
     bool ZDllSound::RenderFrame()
     {
-        if (!m_bSoundInitialized)
+        if (!m_bSoundInitialized || !SynthModuleReady())
             return false;
-        if (SynthModuleReady())
-            ProcessSynthCmdArray();
+        ProcessSynthCmdArray();
         auto* end = reinterpret_cast<SSynthCmdBase*>(m_pSynthCmd);
         end->m_lType = 0x10000;
         end->m_lSize = sizeof(SSynthCmdBase);
@@ -206,6 +205,11 @@ namespace Glacier
     }
     bool ZDllSound::RenderFrame(REFTAB32& _sources)
     {
+        if (!m_bSoundInitialized)
+            return false;
+        if (!SynthModuleReady())
+            return true;
+
         REFTAB32 preAudible;
         REFTAB32 audible;
         REFTAB32 suspended;

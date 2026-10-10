@@ -307,13 +307,11 @@ namespace Glacier
             if (m_pFileCache->lookup(normalizedFilename, &header, &filePos))
             {
                 m_pAccess->nativeSeek(fp, filePos, SEEK_SET);
-                found = true;
+                ZUniMemory::Free(normalizedFilename);
+                ZUniMemory::Free(filename);
+                ZUniMemory::Free(skipBuffer);
+                return true;
             }
-
-            ZUniMemory::Free(normalizedFilename);
-            ZUniMemory::Free(filename);
-            ZUniMemory::Free(skipBuffer);
-            return found;
         }
 
         const auto cdirOffset = m_InvisibleEocd.cdirSize ? m_InvisibleEocd.cdirOffsetOnStartDisk : m_Eocd.cdirOffsetOnStartDisk;

@@ -109,3 +109,16 @@ TEST(ZMath, rectBoxColi_Symmetric)
 
     EXPECT_EQ(forward, reverse);
 }
+
+TEST(ZMath, mmmul_AllowsInPlaceLeftOperand)
+{
+    float expected[9];
+    mmmul(expected, kRotZ90, kRotZ90);
+
+    float inPlace[9];
+    std::memcpy(inPlace, kRotZ90, sizeof(inPlace));
+    mmmul(inPlace, kRotZ90);
+
+    for (int i = 0; i < 9; ++i)
+        EXPECT_FLOAT_EQ(inPlace[i], expected[i]);
+}

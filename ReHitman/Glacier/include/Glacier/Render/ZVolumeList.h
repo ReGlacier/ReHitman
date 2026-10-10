@@ -30,6 +30,7 @@ namespace Glacier
         };
 
         // methods
+        ZVolumeList();
         ZBaseGeomVolume** BeginRoom(ZROOM* pRoom);
         ZBaseGeomVolume** BeginGroup(ZGROUP* pGroup);
         void EndGroup(uint32_t lCount);

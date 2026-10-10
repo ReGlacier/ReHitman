@@ -30,11 +30,14 @@
 #include <Glacier/ScriptEngine/ScriptEngine.h>
 #include <Glacier/Serializer/ISerializerStream.h>
 #include <Glacier/Serializer/ZCompressedInputStream.h>
+#include <Glacier/Serializer/ZCompressedOutputStream.h>
 #include <Glacier/Serializer/ZCRCInputStream.h>
+#include <Glacier/Serializer/ZCRCOutputStream.h>
 #include <Glacier/Serializer/ZEngineDataCRCInputStream.h>
 #include <Glacier/Serializer/ZIOInputStream.h>
 #include <Glacier/Serializer/ZInputStream.h>
 #include <Glacier/Serializer/ZPackedInput.h>
+#include <Glacier/Serializer/ZPackedOutput.h>
 #include <Glacier/Serializer/ZTokenCache.h>
 #include <Glacier/Filesystem/IOFilesystem_t.h>
 #include <Glacier/Filesystem/ZSysFile.h>
@@ -73,6 +76,7 @@
 #include <Glacier/LoaderSequence/ZLoader_Sequence_Player.h>
 #include <Glacier/ZUniMemory.h>
 #include <Glacier/ZUniAssert.h>
+#include <Windows.h>
 #include <cstring>
 
 
@@ -94,6 +98,27 @@ namespace Glacier
 
     namespace
     {
+        double ElapsedFrameMilliseconds(const LARGE_INTEGER& start, const LARGE_INTEGER& end)
+        {
+            static LARGE_INTEGER frequency = [] {
+                LARGE_INTEGER value;
+                QueryPerformanceFrequency(&value);
+                return value;
+            }();
+            return static_cast<double>(end.QuadPart - start.QuadPart) * 1000.0 /
+                static_cast<double>(frequency.QuadPart);
+        }
+
+        bool ShouldReportSlowEngineFrame(double elapsedMs)
+        {
+            static ULONGLONG lastReportTime = 0;
+            const ULONGLONG currentTime = GetTickCount64();
+            if (elapsedMs < 50.0 || currentTime - lastReportTime < 250)
+                return false;
+            lastReportTime = currentTime;
+            return true;
+        }
+
         int stricmpend(const char* str, const char* suffix)
         {
             size_t str_len = std::strlen(str);
@@ -301,6 +326,12 @@ namespace Glacier
     {
         static Action::ZHandle s_PauseAction { "Pause" };
 
+        LARGE_INTEGER frameStartTime;
+        QueryPerformanceCounter(&frameStartTime);
+        LARGE_INTEGER updateEndTime = frameStartTime;
+        LARGE_INTEGER renderEndTime = frameStartTime;
+        LARGE_INTEGER soundEndTime = frameStartTime;
+
         g_pSysInterface->UnlockRefs();
         {
             if (s_PauseAction.Digital())
@@ -320,8 +351,15 @@ namespace Glacier
 
                 FrameUpdate();
             }
+            QueryPerformanceCounter(&updateEndTime);
 
-            bool bDoDraw = m_lDontDrawFrame <= 0 ? bUpdateViews : false;
+            bool bDoDraw = bUpdateViews;
+            if (m_lDontDrawFrame > 0)
+            {
+                --m_lDontDrawFrame;
+                bDoDraw = false;
+            }
+
             if (!m_lDontDrawFrame)
             {
                 m_lDontDrawFrame = -1;
@@ -335,8 +373,10 @@ namespace Glacier
                     pCurrentRender->Update();
                 }
             }
+            QueryPerformanceCounter(&renderEndTime);
 
             SoundUpdate();
+            QueryPerformanceCounter(&soundEndTime);
         }
         g_pSysInterface->LockRefs();
 
@@ -360,6 +400,27 @@ namespace Glacier
             {
                 ZMemReadOut::Instance().PrintStatus();
             }
+        }
+
+        LARGE_INTEGER frameEndTime;
+        QueryPerformanceCounter(&frameEndTime);
+        const double totalMs = ElapsedFrameMilliseconds(frameStartTime, frameEndTime);
+        if (ShouldReportSlowEngineFrame(totalMs))
+        {
+            char message[512];
+            std::snprintf(
+                message,
+                sizeof(message),
+                "[FrameWatch][Engine] total=%.2fms update=%.2fms render=%.2fms sound=%.2fms post=%.2fms draw=%d frozen=%d dontDraw=%d\n",
+                totalMs,
+                ElapsedFrameMilliseconds(frameStartTime, updateEndTime),
+                ElapsedFrameMilliseconds(updateEndTime, renderEndTime),
+                ElapsedFrameMilliseconds(renderEndTime, soundEndTime),
+                ElapsedFrameMilliseconds(soundEndTime, frameEndTime),
+                bUpdateViews ? 1 : 0,
+                IsFrozen() ? 1 : 0,
+                m_lDontDrawFrame);
+            OutputDebugStringA(message);
         }
     }
 
@@ -713,7 +774,6 @@ namespace Glacier
 
         // ---- Post-CreateGeoms cleanup ----
         CleanupPropertyData();
-        g_pSysFile->RemoveAllBigs();
         // The decompressed GMS block is no longer needed once the geoms exist.
         ZUniMemory::Free(pGmsData);
 
@@ -787,6 +847,10 @@ namespace Glacier
 
         // ---- Init (STATUS_Init / STATUS_Init2 passes) ----
         Init();
+        // The original PC build uses loose Menu/*.xml files and can release the
+        // scene archive immediately after CreateGeoms. This build reads those XML
+        // files from the scene ZIP during Init, so release it directly afterwards.
+        g_pSysFile->RemoveAllBigs();
         SetAllocSequencePercent(AS_GEOMS, nullptr, 0.94999999f);
 
         // ---- Load-from-save restore ----
@@ -2242,6 +2306,29 @@ namespace Glacier
         m_pLoadCallBack = pCallBack;
     }
 
+    bool ZEngineDataBase::SaveGame(IOutputStream& controlStream, IOutputStream& dataStream)
+    {
+        ZCRCOutputStream controlCRC(&controlStream);
+        ZCRCOutputStream dataCRC(&dataStream);
+        ZSaveMemoryManagerFake saveMemoryManager;
+        ZCompressedOutputStream compressedControl(&controlCRC);
+
+        m_SavingGame = true;
+        m_pRoot->PreSaveGame();
+        {
+            ZPackedOutput packed(dataCRC, &compressedControl, ISerializerStream::TYPE_StringTable,
+                ISerializerStream::CONTENT_SavedGame, false);
+            const ZToken token = packed.GetToken("EngineDataBase");
+            packed.ExchangeHeader(token, ISerializerStream::PT_Object);
+            packed.ExchangeData(this);
+            packed.ExchangeFooter(ISerializerStream::PT_Object);
+            packed.End();
+        }
+        m_SavingGame = false;
+        g_pSysInterface->ResetTime();
+        return true;
+    }
+
     bool ZEngineDataBase::IsLoadingGame() const
     {
         return m_LoadingGame;
@@ -2263,6 +2350,8 @@ namespace Glacier
     void ZEngineDataBase::FrameUpdate()
     {
         PUSH_MEMORY_COLOR(0xFFFFFFu);
+
+        ScheduledUpdate();
 
         if (g_pGameData)
         {

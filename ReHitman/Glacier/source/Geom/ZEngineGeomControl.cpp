@@ -29,12 +29,14 @@ namespace Glacier
     {
         if (GetChangeDetection() && (pBaseGeom->Control() & ZCHASMOVED) == 0)
         {
-            UpdateMovedGeoms();
+            if (m_lNrMovedGeoms == MAX_MOVED_GEOMS_NR)
+            {
+                UpdateMovedGeoms();
+                ZASSERT(m_lNrMovedGeoms == 0);
+            }
 
-            ZASSERT(m_lNrMovedGeoms < MAX_MOVED_GEOMS_NR);
-            m_MovedGeoms[m_lNrMovedGeoms] = ZGeomBuffer::Instance().GeomPtrToRef(pBaseGeom);
             pBaseGeom->SetControl(ZCHASMOVED | 0x3000000u, 0);
-            ++m_lNrMovedGeoms;
+            m_MovedGeoms[m_lNrMovedGeoms++] = ZGeomBuffer::Instance().GeomPtrToRef(pBaseGeom);
         }
 
         return true;

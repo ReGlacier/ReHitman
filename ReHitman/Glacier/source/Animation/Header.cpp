@@ -295,8 +295,9 @@ namespace Glacier::Animation
             }
             else
             {
-                int16_t aBuffer[56];
+                int16_t aBuffer[57];
                 float aSamples[12];
+                aBuffer[56] = 0;
 
                 StreamPacker::DePackVector(&manager->m_Data[m_GroundOffset], m_Frames, frame, aBuffer, aSamples, 0xFFFF);
                 q[0] = aSamples[0];

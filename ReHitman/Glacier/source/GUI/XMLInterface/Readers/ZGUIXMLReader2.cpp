@@ -4,8 +4,10 @@
 #include <Glacier/GUI/XMLInterface/Readers/ZGUIXMLReader2.h>
 #include <Glacier/GUI/XMLInterface/System/ZMenuElements.h>
 #include <Glacier/GUI/XMLInterface/Windows/IWindowInterface.h>
+#include <Glacier/Filesystem/IOFilesystem_t.h>
 #include <Glacier/Filesystem/ZSysFile.h>
 #include <Glacier/System/ZSysInterface.h>
+#include <Glacier/ZSTL/LINKREFTAB.h>
 #include <Glacier/ZSTL/ZFilePath.h>
 #include <malloc.h>
 #include <cstdlib>
@@ -88,7 +90,8 @@ namespace Glacier
     const char* ZGUIXMLReader2::ZGUITemplate::SetScope(const char* pszScope)
     {
         ZASSERT(m_iUsedAttrBuffer < SIZE_OF_ATTRIBUTE_BUFFER);
-        char* pDst = m_acAttrBuffer + m_iUsedAttrBuffer;
+        char* pResult = m_acAttrBuffer + m_iUsedAttrBuffer;
+        char* pDst = pResult;
         while (*pszScope)
         {
             ZASSERT(m_iUsedAttrBuffer < SIZE_OF_ATTRIBUTE_BUFFER);
@@ -98,7 +101,7 @@ namespace Glacier
         ZASSERT(m_iUsedAttrBuffer < SIZE_OF_ATTRIBUTE_BUFFER);
         *pDst = 0;
         ++m_iUsedAttrBuffer;
-        return pDst;
+        return pResult;
     }
 
     const char* ZGUIXMLReader2::ZGUITemplate::AddAttrToBuffer(const char* pszAttr)
@@ -186,11 +189,11 @@ namespace Glacier
 
     void ZGUIXMLReader2::ZGUITemplate::addElementsToParent(ZGUIBase* pParent)
     {
+        if (!pParent)
+            return;
+
         for (uint32_t i = 0; i < m_Elements.size(); ++i)
-        {
-            if (m_Elements[i].m_pElement)
-                pParent->addElement(m_Elements[i].m_szTagName, m_Elements[i].m_pElement);
-        }
+            pParent->addElement(m_Elements[i].m_szTagName, m_Elements[i].m_pElement);
     }
 
     // ZGUIXMLReader2
@@ -216,23 +219,39 @@ namespace Glacier
     {
         int32_t iFileSize = g_pSysFile->GetSize(pszFileName, false);
         if (iFileSize <= 0)
-            return false;
-
-        ZFilePath path(pszFileName);
-        char acScope[264];
-        ZFilePath noExt(path.AsChar());
-        const char* pszDot = strchr(path.AsChar(), '.');
-        if (pszDot)
         {
-            const char* pStart = path.AsChar();
-            uint32_t iLen = static_cast<uint32_t>(pszDot - pStart);
-            if (iLen >= sizeof(acScope))
-                iLen = sizeof(acScope) - 1;
-            memcpy(acScope, pStart, iLen);
-            acScope[iLen] = 0;
-            noExt = acScope;
+            ZWARN2("ZGUIXMLReader2::XMLParse: Failed to load %s GUI file. You will see nothing, good luck\n", pszFileName);
+            if (!g_pSysFile->m_pBigFiles)
+            {
+                ZWARN2("ZGUIXMLReader2::XMLParse: no big files are mounted\n");
+            }
+            else
+            {
+                for (auto* pFilesystem : g_pSysFile->m_pBigFiles->As<IOFilesystem_t*>())
+                {
+                    ZWARN2("ZGUIXMLReader2::XMLParse: big=%s status=%d size=%d\n",
+                        pFilesystem->fsName, pFilesystem->statusOK ? 1 : 0,
+                        pFilesystem->GetSize(pszFileName));
+                }
+            }
+            return false;
         }
-        m_strScope = noExt.AsChar();
+
+        const char* pszBaseName = pszFileName;
+        const char* pszSlash = strrchr(pszFileName, '/');
+        const char* pszBackslash = strrchr(pszFileName, '\\');
+        if (pszSlash || pszBackslash)
+        {
+            const char* pszSeparator = !pszSlash ? pszBackslash
+                : (!pszBackslash || pszSlash > pszBackslash ? pszSlash : pszBackslash);
+            pszBaseName = pszSeparator + 1;
+        }
+
+        const char* pszDot = strrchr(pszBaseName, '.');
+        const uint32_t lScopeLength = pszDot
+            ? static_cast<uint32_t>(pszDot - pszBaseName)
+            : static_cast<uint32_t>(strlen(pszBaseName));
+        m_strScope = zstring(pszBaseName, lScopeLength);
 
         m_pszPlatform = g_pSysInterface->m_bUseGameController ? "PS2" : "PC";
         ZSysInterface::GetOption("BuildTag", &m_pszBuildTag);
@@ -359,7 +378,7 @@ namespace Glacier
 
     const char** ZGUIXMLReader2::CreateAtts(const char** ppDestAtts, const char** ppSrcAtts, ZGUITemplate* pTemplate)
     {
-        if (pTemplate == nullptr)
+        if (!pTemplate || !pTemplate->ParamsOnly())
             return ppSrcAtts;
 
         int32_t iCount = 0;
@@ -392,7 +411,7 @@ namespace Glacier
 
         ZGUITemplate* pTemplate = &m_aGUITemplates[m_iNumOfUsedTemplates];
         ++m_iNumOfUsedTemplates;
-        pTemplate->SetScope(m_strScope.c_str());
+        pTemplate->m_pszTemplateScope = pTemplate->SetScope(m_strScope.c_str());
         return pTemplate;
     }
 
@@ -442,10 +461,9 @@ namespace Glacier
 
             if (pszColon)
             {
-                pszScope = pszColon + 1;
-                while (*pszScope == ':')
-                    ++pszScope;
-                pszNameStart = pszScope;
+                pszNameStart = pszColon;
+                while (*pszNameStart == ':')
+                    ++pszNameStart;
                 iScopeLen = static_cast<uint32_t>(pszColon - pszPart);
             }
             else

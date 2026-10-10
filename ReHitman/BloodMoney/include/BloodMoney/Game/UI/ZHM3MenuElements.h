@@ -1,39 +1,48 @@
 #pragma once
 
+#include <Glacier/GUI/XMLInterface/System/ZMenuElements.h>
+#include <Glacier/ReGlacier.h>
+#include <cstdint>
+
+
 namespace Glacier
 {
-    class ZGUIBase;
-    class ZXMLGUISystem;
-    class ZStandardMenuFactory;
+    class IOptionsInterface;
 }
 
 namespace Hitman
 {
+    class IHM3SaveInterface;
     class ZHM3MenuFactory;
-    class ZOnlineElements;
+    class ZHM3Options;
 
-    class ZHM3MenuElements
+    struct SCurrentDetailedWeapon
+    {
+        uint32_t m_Data[3];
+    };
+
+    class ZHM3MenuElements : public Glacier::ZMenuElements
     {
     public:
-        /// === members ===
-        Glacier::ZXMLGUISystem*			m_XMLGUISystem; //0x0004
-        char					pad_0008[8196]; //0x0008
-        Glacier::ZStandardMenuFactory*	m_standardMenuFactory_1; //0x200C
-        ZHM3MenuFactory*		m_hm3MenuFactory_1; //0x2010
-        ZOnlineElements*		m_onlineElementsFactory; //0x2014
-        char					pad_2018[8]; //0x2018
-        Glacier::ZStandardMenuFactory*	m_standardMenuFactory; //0x2020
-        ZHM3MenuFactory*		m_hm3MenuFactory; //0x2024
+        ZHM3MenuElements();
+        ~ZHM3MenuElements() override;
 
-        /// === vftable ===
-        virtual void Release(bool);
-        virtual void Init();
-        virtual void ReadXML();
-        virtual void WindowClosed(const char* menuName);
-        virtual void GetOptionsInterface();
-        virtual void GetActivatedBy(int);
+        void Init() override;
+        void ReadXML() override;
+        void WindowClosed(const char* pszWindowName) override;
+        Glacier::IOptionsInterface* GetOptionsInterface() override;
+        int GetActivatedBy(int lWhat) override;
 
-        // === api ===
-        Glacier::ZGUIBase* GetGUIElement(const char* psElementName);
+        ZHM3MenuFactory* m_pHM3MenuFactory; // +0x2024
+        IHM3SaveInterface* m_pSaveInterface; // +0x2028
+        SCurrentDetailedWeapon m_CurrentDetailedWeapon; // +0x202C
+        ZHM3Options* m_pHM3Options; // +0x2038
     };
+
+    RE_VERIFY_SIZE(SCurrentDetailedWeapon, 0xC);
+    RE_VERIFY_SIZE(ZHM3MenuElements, 0x203C);
+    RE_VERIFY_OFFSET(ZHM3MenuElements, m_pHM3MenuFactory, 0x2024);
+    RE_VERIFY_OFFSET(ZHM3MenuElements, m_pSaveInterface, 0x2028);
+    RE_VERIFY_OFFSET(ZHM3MenuElements, m_CurrentDetailedWeapon, 0x202C);
+    RE_VERIFY_OFFSET(ZHM3MenuElements, m_pHM3Options, 0x2038);
 }

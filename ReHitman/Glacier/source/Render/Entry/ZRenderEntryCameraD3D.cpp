@@ -16,7 +16,9 @@
 #include <Glacier/Camera/ZCameraSpace.h>
 #include <Glacier/Render/ZVolumeList.h>
 #include <Glacier/Render/Draw/ZDrawBufferSimple.h>
+#include <Glacier/Render/Draw/ZDrawSurfaceD3D.h>
 #include <Glacier/Render/ZRenderWintelD3D.h>
+#include <Glacier/Render/ZRenderX86.h>
 #include <Glacier/Render/ZViewSpace.h>
 #include <Glacier/ZSTL/ZMath.h>
 #include <Glacier/Com/CCom.h>
@@ -27,6 +29,7 @@
 #include <Glacier/Render/Entry/ZRenderEntryBones.h>
 #include <Glacier/Render/View/ZRenderView.h>
 #include <Glacier/Geom/ZENVIRONMENT.h>
+
 #include <cstring>
 
 
@@ -34,6 +37,25 @@ namespace Glacier
 {
     namespace
     {
+        struct ViewCommandPayload
+        {
+            ZMatrix mWorldToView;
+            ZMat4x4 mProjection;
+            float fFogNear;
+            float fFogFar;
+            uint32_t lFogColor;
+            uint32_t lDrawConForbid;
+            float aCameraPlane[4];
+        };
+        RE_VERIFY_SIZE(ViewCommandPayload, 0x90);
+
+        struct SurfaceCommandPayload
+        {
+            IDirect3DSurface9* pColor;
+            IDirect3DSurface9* pDepth;
+        };
+        RE_VERIFY_SIZE(SurfaceCommandPayload, 0x8);
+
         struct ShadowCandidate
         {
             const ZBaseGeom* pLight;
@@ -85,6 +107,35 @@ namespace Glacier
             pCmd->AddData(const_cast<T*>(&payload), sizeof(payload));
         }
 
+        ZCmdList::ZCmd* BeginCommand(ZCmdList* pCmdList, ZRenderView* pView, ZCmdList::CMD eType);
+
+        void AddSurfaceCommand(ZCmdList* pCmdList, ZRenderView* pView)
+        {
+            SurfaceCommandPayload payload {};
+            if (pView->m_pDrawSurface->m_lTarget == ZDrawSurface::SCREEN)
+            {
+                auto* pRender = static_cast<ZRenderWintelD3D*>(pView->m_pRender);
+                payload.pColor = pRender->m_pBackBufferSurface;
+                payload.pDepth = pRender->m_pDepthStencilSurface;
+            }
+            else
+            {
+                auto* pSurface = static_cast<ZDrawSurfaceD3D*>(pView->m_pDrawSurface);
+                payload.pColor = pSurface->m_pColorSurface;
+                payload.pDepth = pSurface->m_pDepthSurface;
+            }
+
+            ZCmdList::ZCmd* pCmd = BeginCommand(pCmdList, nullptr, ZCmdList::CMD_SET_SURFACE);
+            pCmd->AddData(&payload, sizeof(payload));
+        }
+
+        void AddViewportClearCommand(ZCmdList* pCmdList, ZRenderView* pView, uint32_t lFlags, uint32_t lColor)
+        {
+            uint32_t payload[2] { lFlags, lColor };
+            ZCmdList::ZCmd* pCmd = BeginCommand(pCmdList, pView, ZCmdList::CMD_VIEWPORT_CLEAR);
+            pCmd->AddData(payload, sizeof(payload));
+        }
+
         ZRenderEntry* EntryForBaseGeom(ZRenderDraw* pDraw, const ZBaseGeom* pBaseGeom)
         {
             return pBaseGeom && pBaseGeom->m_lDrawId
@@ -117,10 +168,16 @@ namespace Glacier
 
     ZRenderEntryCameraD3D::~ZRenderEntryCameraD3D() = default;
 
-    void ZRenderEntryCameraD3D::GetVisible(ZCmdList* pCmdList, ZRenderEntryGeom* pGeomEntry, ZViewSpace* pViewSpace, ZRenderView* pView, ZRenderEntryLists* pEntryList)
+    void ZRenderEntryCameraD3D::GetVisible(ZCmdList* pCmdList, ZRenderEntryGeom*, ZViewSpace* pViewSpace, ZRenderView* pView, ZRenderEntryLists* pEntryList)
     {
-        auto* pCamera = static_cast<ZCAMERA*>(pGeomEntry->GetBaseGeom()->GetGeom());
-        auto* pRender = pView->m_pRender;
+
+        ZBaseGeom* pCameraBaseGeom = GetBaseGeom();
+        if (!pCameraBaseGeom || !pCameraBaseGeom->GetGeom())
+            return;
+
+        auto* pCamera = static_cast<ZCAMERA*>(pCameraBaseGeom->GetGeom());
+        auto* pRender = static_cast<ZRenderWintelD3D*>(pView->m_pRender);
+        auto* pRenderX86 = static_cast<ZRenderX86*>(pRender);
         auto* pDraw = static_cast<ZRenderDraw*>(IDraw::Instance());
 
         ZCameraSpace cameraSpace;
@@ -129,19 +186,65 @@ namespace Glacier
 
         const float fLODScale = std::tan(cameraSpace.CalcFieldOfViewX() * 0.5f) /
             std::tan(0.5881760120391846f) * 0.01f;
+        m_fLODScale = fLODScale;
+
         const ZVector3 vObserver = m_ObjectToWorldMatrix.p0;
-        const uint32_t* pViewport = pView->Viewport();
+        const uint32_t* pViewViewport = pView->Viewport();
         ZVector4 cameraViewport;
         pCamera->GetViewport(&cameraViewport);
-        const uint32_t lViewportWidth = pViewport[2] - pViewport[0];
-        const uint32_t lViewportHeight = pViewport[3] - pViewport[1];
+        const uint32_t lViewWidth = pViewViewport[2] - pViewViewport[0];
+        const uint32_t lViewHeight = pViewViewport[3] - pViewViewport[1];
+        const uint32_t lViewportX = pViewViewport[0] + static_cast<uint32_t>(lViewWidth * cameraViewport.x);
+        const uint32_t lViewportY = pViewViewport[1] + static_cast<uint32_t>(lViewHeight * cameraViewport.y);
+        const uint32_t lViewportRight = pViewViewport[0] + static_cast<uint32_t>(lViewWidth * (cameraViewport.x + cameraViewport.z));
+        const uint32_t lViewportBottom = pViewViewport[1] + static_cast<uint32_t>(lViewHeight * (cameraViewport.y + cameraViewport.w));
+        const uint32_t lViewportWidth = lViewportRight - lViewportX;
+        const uint32_t lViewportHeight = lViewportBottom - lViewportY;
 
-        static_cast<ZRenderWintelD3D*>(pRender)->CreateFrustumFromCameraSpace(
-            reinterpret_cast<ZMat4x4*>(&m_matProjection), &cameraSpace, pViewport,
-            cameraSpace.GetFar() == 0.0f, false);
+        pRender->CreateFrustumFromCameraSpace(
+            reinterpret_cast<ZMat4x4*>(&m_matProjection), &cameraSpace, pViewViewport, true, false);
 
-        ZVolumeList volumeList;
-        pViewSpace->GetVisibleVolumesIncludingBackdrop(&volumeList, this, (pCamera->CameraCon & 0x2000) == 0);
+        m_lDrawConForbid = pRenderX86->m_lDrawConForbidRender;
+        if (pCamera->CameraCon & 0x2000)
+            m_lDrawConForbid |= 2;
+        if (pCamera->CameraCon & 0x1000)
+            m_lDrawConForbid |= 1;
+
+        ZVolumeList volumeList {};
+        ZBaseGeomVolume aAlwaysDrawVolumes[3] {};
+        uint32_t lNumAlwaysDrawVolumes = 0;
+
+        if (pCamera->m_lNrAlwaysDrawGeoms)
+        {
+            ZBaseGeomVolume** ppVolumes = volumeList.BeginGroup(nullptr);
+            for (int32_t i = 0; i < pCamera->m_lNrAlwaysDrawGeoms; ++i)
+            {
+                ZBaseGeom* pBaseGeom = pCamera->m_AlwaysDrawGeoms[i];
+                if (!pBaseGeom)
+                    continue;
+
+                ZBaseGeomVolume& volume = aAlwaysDrawVolumes[lNumAlwaysDrawVolumes];
+                pBaseGeom->GetRootTM(volume.m_RootPosition.m0, volume.m_RootPosition.p0);
+                volume.m_pBaseGeom = pBaseGeom;
+                ppVolumes[lNumAlwaysDrawVolumes++] = &volume;
+            }
+            volumeList.EndGroup(lNumAlwaysDrawVolumes);
+        }
+
+        if ((pCamera->CameraCon & 0x10000) == 0)
+        {
+            if (ZGEOM* pParticleController = ZGEOM::RefToPtr(g_pEngineData->m_rParticleControllerGeom))
+            {
+                ZBaseGeomVolume** ppVolumes = volumeList.BeginGroup(nullptr);
+                ZBaseGeomVolume& volume = aAlwaysDrawVolumes[lNumAlwaysDrawVolumes++];
+                volume.m_pBaseGeom = pParticleController->BaseGeom();
+                ppVolumes[0] = &volume;
+                volumeList.EndGroup(1);
+            }
+        }
+
+        pViewSpace->GetVisibleVolumesIncludingBackdrop(&volumeList, this, (m_lDrawConForbid & 2) == 0);
+
         ZRenderEntryLists lists;
         pEntryList->m_pViewList = &lists;
         ZRenderEntry* apRenderEntries[2048] {};
@@ -155,29 +258,100 @@ namespace Glacier
             auto* pEntry = *pDrawUpdate->Get(i);
             pEntry->GetBaseGeom()->GetGeom()->DrawBufferViewUpdate(&drawBuffer, &cameraSpace);
         }
+        const uint32_t lTotalRenderEntries = lNumRenderEntries + drawBuffer.m_lNumRenderEntries;
+        ZASSERT(lTotalRenderEntries <= 2048);
+
+
+        auto* pEnvironment = lists.GetList(ZRenderEntryLists::LT_ENVIRONMENT);
+        for (uint32_t i = 0; i < pEnvironment->Count(); ++i)
+        {
+            if (auto* pEntry = *pEnvironment->Get(i))
+                pEntry->GetVisible(pCmdList, this, pViewSpace, pView, pEntryList);
+        }
+
+        uint32_t lColorWriteMask = 7;
+        ZCmdList::ZCmd* pColorMaskCommand = BeginCommand(pCmdList, pView, ZCmdList::CMD_SET_COLOR_WRITE_MASK);
+        pColorMaskCommand->AddData(&lColorWriteMask, sizeof(lColorWriteMask));
+
+        AddSurfaceCommand(pCmdList, pView);
+        CmdSetViewport(pCmdList, lViewportX, lViewportY, lViewportWidth, lViewportHeight);
+
+
+        if (!pRender->m_bMovieRunning && (pCamera->CameraCon & 0x8000) == 0)
+        {
+            uint32_t lCameraType = static_cast<uint32_t>(pCamera->CameraType);
+            if ((pRender->m_bLetterBox && lCameraType == 4) || (pCamera->CameraCon & 0x800000))
+                lCameraType = 0;
+
+            uint32_t lClearFlags = 3;
+            uint32_t lClearColor = pCamera->BackCol & 0x00FFFFFF;
+            if (lCameraType == 5)
+            {
+                lClearFlags = 2;
+                lClearColor = 0;
+            }
+            else if (lCameraType)
+            {
+                lClearColor = pCamera->BackCol | 0xFF000000;
+            }
+            AddViewportClearCommand(pCmdList, pView, lClearFlags, lClearColor);
+        }
+
+        ViewCommandPayload viewPayload {};
+        tmat(viewPayload.mWorldToView.m0.Get(), cameraSpace.m_CameraToRoot.m0.Get());
+        vmtmul(viewPayload.mWorldToView.p0.Get(), cameraSpace.m_CameraToRoot.p0.Get(), cameraSpace.m_CameraToRoot.m0.Get());
+        vneg(viewPayload.mWorldToView.p0.Get());
+        std::memcpy(&viewPayload.mProjection, &m_matProjection, sizeof(viewPayload.mProjection));
+        viewPayload.fFogNear = cameraSpace.GetFogNear();
+        viewPayload.fFogFar = cameraSpace.GetFogFar();
+        viewPayload.lFogColor = cameraSpace.GetFogColor();
+        viewPayload.lDrawConForbid = m_lDrawConForbid;
+        viewPayload.aCameraPlane[0] = -cameraSpace.m_CameraToRoot.m0.data[0];
+        viewPayload.aCameraPlane[1] = -cameraSpace.m_CameraToRoot.m0.data[1];
+        viewPayload.aCameraPlane[2] = -cameraSpace.m_CameraToRoot.m0.data[2];
+        viewPayload.aCameraPlane[3] = vdot(cameraSpace.m_CameraToRoot.p0.Get(), cameraSpace.m_CameraToRoot.m0.data);
+        ZCmdList::ZCmd* pViewCommand = BeginCommand(pCmdList, pView, ZCmdList::CMD_SET_VIEW);
+        pViewCommand->m_pRenderEntryGeom = this;
+        pViewCommand->AddData(&viewPayload, sizeof(viewPayload));
+
+        const uint32_t lDrawDestination = (pCamera->CameraCon & 0x1000000) ? 1u : 17u;
+        CmdDrawEntries(pCmdList, pView, const_cast<const ZRenderEntry**>(apRenderEntries), lTotalRenderEntries,
+            vObserver, fLODScale, 1, lDrawDestination, 3);
+
+        // TODO: Finish me after BuildDrawChainDropShadows command payloads are fully reversed.
+        // PC: BuildDrawChainDropShadows(this, pView, pCmdList, pEntryList, &lMaxShadowProjections);
+
+        auto* pLights = lists.GetList(ZRenderEntryLists::LT_LIGHT);
+        for (uint32_t i = 0; i < pLights->Count(); ++i)
+        {
+            if (auto* pEntry = *pLights->Get(i))
+                pEntry->GetVisible(pCmdList, this, pViewSpace, pView, pEntryList);
+        }
 
         ZRenderEntry* apEnvironment[2048] {};
         uint32_t lNumEnvironment = 0;
-        auto* pEnvironment = lists.GetList(ZRenderEntryLists::LT_ENVIRONMENT);
         for (uint32_t i = 0; i < pEnvironment->Count(); ++i)
             apEnvironment[lNumEnvironment++] = *pEnvironment->Get(i);
         if (lNumEnvironment)
             CmdDrawEntries(pCmdList, pView, const_cast<const ZRenderEntry**>(apEnvironment), lNumEnvironment,
                 vObserver, fLODScale, 13, 1, 3);
 
-        CmdDrawEntries(pCmdList, pView, const_cast<const ZRenderEntry**>(apRenderEntries), lNumRenderEntries,
-            vObserver, fLODScale, 6, 1, 3);
-        CmdDrawEntries(pCmdList, pView, const_cast<const ZRenderEntry**>(apRenderEntries), lNumRenderEntries,
-            vObserver, fLODScale, 7, 1, 3);
-        CmdDrawEntries(pCmdList, pView, const_cast<const ZRenderEntry**>(apRenderEntries), lNumRenderEntries,
-            vObserver, fLODScale, 8, 1, 3);
+        CmdDrawEntries(pCmdList, pView, const_cast<const ZRenderEntry**>(apRenderEntries), lTotalRenderEntries,
+            vObserver, fLODScale, 6, lDrawDestination, 3);
+        CmdDrawEntries(pCmdList, pView, const_cast<const ZRenderEntry**>(apRenderEntries), lTotalRenderEntries,
+            vObserver, fLODScale, 7, lDrawDestination, 3);
+        CmdDrawEntries(pCmdList, pView, const_cast<const ZRenderEntry**>(apRenderEntries), lTotalRenderEntries,
+            vObserver, fLODScale, 8, lDrawDestination, 3);
+        CmdDrawEntries(pCmdList, pView, const_cast<const ZRenderEntry**>(apRenderEntries), lTotalRenderEntries,
+            vObserver, fLODScale, 1, lDrawDestination, 4);
+        CmdDrawEntries(pCmdList, pView, const_cast<const ZRenderEntry**>(apRenderEntries), lTotalRenderEntries,
+            vObserver, fLODScale, 7, lDrawDestination, 4);
+        CmdDrawEntries(pCmdList, pView, const_cast<const ZRenderEntry**>(apRenderEntries), lTotalRenderEntries,
+            vObserver, fLODScale, 8, lDrawDestination, 4);
 
-        BuildDrawChainDropShadows(pGeomEntry, pView, pCmdList, pEntryList, &m_lNumShadows);
-
-        if (!g_bDisablePostEffects && pView->GetPostFilter())
-        {
+        if (!pRender->m_bMovieRunning && !g_bDisablePostEffects && pView->GetPostFilter())
             BeginCommand(pCmdList, pView, ZCmdList::CMD_APPLY_POSTFILTER);
-        }
+
 
         pEntryList->m_pViewList = nullptr;
     }
@@ -282,7 +456,6 @@ namespace Glacier
             }
         }
 
-        BeginShadowCommand(pCmdList, nullptr, static_cast<ZCmdList::CMD>(36));
         const uint32_t lBatchSize = (std::min)(4u, static_cast<uint32_t>(pShared->m_lShadowMapPassesNr));
         for (uint32_t first = 0; first < lNumCandidates; first += lBatchSize)
         {

@@ -487,6 +487,7 @@ namespace Glacier
     // belongs to ZRenderX86/Wintel/D3D, not to the base class.
     void ZRender::Update()
     {
+
         if (!g_pSysInterface->m_bInitialized || !m_bInitialized || !g_pRenderDll->m_pPrimBuffer)
             return;
 
@@ -549,7 +550,7 @@ namespace Glacier
 
             EndScene();
 
-            if (!m_bFlipDisabled)
+            if (!m_lInCutSequence && !m_bFlipDisabled)
                 Flip();
         }
         else

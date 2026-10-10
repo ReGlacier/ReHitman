@@ -794,13 +794,13 @@ namespace Glacier
             }
         }
 
-        const auto* systemPath = g_pSysInterface ? g_pSysInterface->m_sSystemPath.String : nullptr;
-        if (systemPath && *systemPath)
+        const auto* projectPath = g_pSysInterface ? g_pSysInterface->m_sProjectPath.String : nullptr;
+        if (projectPath && *projectPath)
         {
-            const auto systemPathLength = strlen(systemPath);
-            if (strlen(pFileName) >= systemPathLength && memicmp(systemPath, pFileName, systemPathLength) == 0)
+            const auto projectPathLength = strlen(projectPath);
+            if (strlen(pFileName) >= projectPathLength && memicmp(projectPath, pFileName, projectPathLength) == 0)
             {
-                pFileName += systemPathLength;
+                pFileName += projectPathLength;
                 if (*pFileName == '\\')
                 {
                     ++pFileName;

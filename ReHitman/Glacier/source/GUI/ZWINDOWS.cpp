@@ -74,7 +74,7 @@ namespace Glacier
 
     void ZWINDOWS::LoadInit()
     {
-        BaseGeom()->SetControl(0x400, 0);
+        m_lGroupCon |= 0x400u;
         SetUseZBuffer(m_bUseZBuffer);
         m_bLeftMouseDownLastFrame = false;
         m_v2MousePos = {};
@@ -96,7 +96,7 @@ namespace Glacier
         ZASSERT(m_pMainCamera);
         ZASSERT(m_pMainCamera->IsDerivedFrom<ZCAMERA>());
         m_pMainCamera->SetCameraRoot(GetRef());
-        m_pMainCamera->BaseGeom()->SetControl(0x210000, 0);
+        m_pMainCamera->CameraCon |= 0x210000u;
 
         g_pSysInterface->GetConfiguration();
         SetMouseSpeed(CConfiguration::m_fMouseSpeed);

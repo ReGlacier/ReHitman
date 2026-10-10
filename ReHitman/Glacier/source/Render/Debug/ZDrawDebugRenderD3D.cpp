@@ -113,38 +113,66 @@ VS_OUT main(VS_IN In)
 
     void ZDrawDebugRenderD3D::Allocate()
     {
+        Free();
+
+        if (!g_pd3dDevice)
+        {
+            ZERROR("ZDrawDebugRenderD3D::Allocate called without a D3D9 device");
+            return;
+        }
+
         ID3DXBuffer* pShaderBuffer = nullptr;
         ID3DXBuffer* pErrorBuffer = nullptr;
 
-        if (SUCCEEDED(D3DXCompileShader(g_strVertexShaderProgram__3PBDB,
-                static_cast<UINT>(strlen(g_strVertexShaderProgram__3PBDB)),
-                nullptr, nullptr, "main", "vs_2_0", 0, &pShaderBuffer, &pErrorBuffer, nullptr)))
+        HRESULT hResult = D3DXCompileShader(g_strVertexShaderProgram__3PBDB,
+            static_cast<UINT>(strlen(g_strVertexShaderProgram__3PBDB)),
+            nullptr, nullptr, "main", "vs_2_0", 0, &pShaderBuffer, &pErrorBuffer, nullptr);
+        if (FAILED(hResult))
+        {
+            ZERROR("Debug vertex shader compilation failed (0x%08lX): %s",
+                static_cast<unsigned long>(hResult),
+                pErrorBuffer ? static_cast<const char*>(pErrorBuffer->GetBufferPointer()) : "no compiler diagnostics");
+        }
+        else
         {
             g_pd3dDevice->CreateVertexShader(static_cast<DWORD*>(pShaderBuffer->GetBufferPointer()), &m_pVertexShader);
-            pShaderBuffer->Release();
-            pShaderBuffer = nullptr;
         }
+        D3D_SAFE_RELEASE(pShaderBuffer)
+        D3D_SAFE_RELEASE(pErrorBuffer)
 
-        if (SUCCEEDED(D3DXCompileShader(g_strPixelShaderProgram__3PBDB,
-                static_cast<UINT>(strlen(g_strPixelShaderProgram__3PBDB)),
-                nullptr, nullptr, "main", "ps_2_0", 0, &pShaderBuffer, &pErrorBuffer, nullptr)))
+        hResult = D3DXCompileShader(g_strPixelShaderProgram__3PBDB,
+            static_cast<UINT>(strlen(g_strPixelShaderProgram__3PBDB)),
+            nullptr, nullptr, "main", "ps_2_0", 0, &pShaderBuffer, &pErrorBuffer, nullptr);
+        if (FAILED(hResult))
+        {
+            ZERROR("Debug pixel shader compilation failed (0x%08lX): %s",
+                static_cast<unsigned long>(hResult),
+                pErrorBuffer ? static_cast<const char*>(pErrorBuffer->GetBufferPointer()) : "no compiler diagnostics");
+        }
+        else
         {
             g_pd3dDevice->CreatePixelShader(static_cast<DWORD*>(pShaderBuffer->GetBufferPointer()), &m_pPixelShader);
-            pShaderBuffer->Release();
-            pShaderBuffer = nullptr;
         }
-
-        if (pErrorBuffer)
-            pErrorBuffer->Release();
+        D3D_SAFE_RELEASE(pShaderBuffer)
+        D3D_SAFE_RELEASE(pErrorBuffer)
 
         g_pd3dDevice->CreateVertexDeclaration(g_DebugVertexElements, &m_pVertexDecl);
+
+        if (!m_pVertexShader || !m_pPixelShader || !m_pVertexDecl)
+        {
+            ZERROR("ZDrawDebugRenderD3D initialization incomplete: VS=%p PS=%p Decl=%p",
+                m_pVertexShader, m_pPixelShader, m_pVertexDecl);
+        }
     }
 
     void ZDrawDebugRenderD3D::Free()
     {
-        g_pd3dDevice->SetVertexShader(nullptr);
-        g_pd3dDevice->SetPixelShader(nullptr);
-        g_pd3dDevice->SetVertexDeclaration(nullptr);
+        if (g_pd3dDevice)
+        {
+            g_pd3dDevice->SetVertexShader(nullptr);
+            g_pd3dDevice->SetPixelShader(nullptr);
+            g_pd3dDevice->SetVertexDeclaration(nullptr);
+        }
 
         if (m_pVertexShader)
         {
@@ -174,11 +202,22 @@ VS_OUT main(VS_IN In)
     {
         ZDrawDebugRender::Begin(pIView, pCameraSpace);
 
+        if (!g_pd3dDevice || !m_pVertexShader || !m_pPixelShader || !m_pVertexDecl)
+        {
+            ZERROR("ZDrawDebugRenderD3D::Begin skipped because D3D9 resources are unavailable");
+            return;
+        }
+
         SetDrawMode(0);
         SetTexture(0u);
 
         const uint32_t lSizeX = static_cast<uint32_t>(m_pRender->GetSizeX());
         const uint32_t lSizeY = static_cast<uint32_t>(m_pRender->GetSizeY());
+        if (!lSizeX || !lSizeY)
+        {
+            ZERROR("ZDrawDebugRenderD3D::Begin skipped for invalid render size %ux%u", lSizeX, lSizeY);
+            return;
+        }
 
         ZMat4x4 matProj;
 
@@ -283,6 +322,17 @@ VS_OUT main(VS_IN In)
 
     void ZDrawDebugRenderD3D::DrawPrimitives(D3DPRIMITIVETYPE eType, const SVertex* pVertices, uint32_t lNumPrimitives)
     {
+        if (!lNumPrimitives)
+            return;
+
+        if (!g_pd3dDevice || !m_pVertexShader || !m_pPixelShader || !m_pVertexDecl || !pVertices)
+        {
+            ZERROR("ZDrawDebugRenderD3D draw skipped: type=%u primitives=%u vertices=%p VS=%p PS=%p Decl=%p",
+                static_cast<uint32_t>(eType), lNumPrimitives, pVertices,
+                m_pVertexShader, m_pPixelShader, m_pVertexDecl);
+            return;
+        }
+
         g_pd3dDevice->DrawPrimitiveUP(eType, lNumPrimitives, pVertices, sizeof(SVertex));
     }
 

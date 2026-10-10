@@ -9,23 +9,17 @@ namespace Glacier
 {
     struct SSpriteArrayElementParticle
     {
-        ZVector3 vC1;
-        ZVector3 vC2;
-        float fStartTime;
-        float fEndTime;
-        float fStartAngle;
-        float fStartScale;
-        float fDepthBias;
-        float fAgeDepthBias;
-        uint8_t u8Flags;
-        uint8_t u8Phase;
-        uint8_t u8OverdrawCtrl;
-        uint8_t u8RoomIdx;
-        uint8_t u8AttachIdx;
-        uint8_t u8Pad01;
-        uint8_t u8Pad02;
-        uint8_t u8Pad03;
-        void* piLightInfo;
+        ZVector3 vC1;             // 0x00
+        ZVector3 vC2;             // 0x0C
+        float fStartTime;         // 0x18
+        float fEndTime;           // 0x1C
+        float fStartAngle;        // 0x20
+        float fStartScale;        // 0x24
+        ZVector3 vEffectPosition; // 0x28
+        uint8_t u8Flags;          // 0x34
+        uint8_t u8Phase;          // 0x35
+        uint8_t u8OverdrawCtrl;   // 0x36
+        uint8_t u8RoomIdx;        // 0x37
     };
-    RE_VERIFY_SIZE(SSpriteArrayElementParticle, 0x3C);
+    RE_VERIFY_SIZE(SSpriteArrayElementParticle, 0x38);
 }

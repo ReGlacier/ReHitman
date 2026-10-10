@@ -1,4 +1,5 @@
 #include <BloodMoney/Game/ZHM3GameData.h>
+#include <BloodMoney/Game/UI/ZHM3MenuElements.h>
 #include <BloodMoney/Game/ZItemUpgradeSelector.h>
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/Com/CGlobalCom.h>
@@ -8,6 +9,7 @@
 #include <Glacier/ZUniMemory.h>
 #include <Glacier/ZUniAssert.h>
 #include <Glacier/Materials/BS_Runtime.h>
+#include <Glacier/System/ZSysInterface.h>
 
 
 namespace Hitman
@@ -25,10 +27,15 @@ namespace Hitman
         , m_WantedPosts(16, 0)
     {
         Glacier::g_pGameData = this;
+
+        // PC 0x69EA30 creates ZHM3MenuElements immediately after publishing g_pGameData.
+        m_pMenuElements = ZUniMemory::New<ZHM3MenuElements>();
     }
 
     ZHM3GameData::~ZHM3GameData()
     {
+        ZUniMemory::Delete(static_cast<ZHM3MenuElements*>(m_pMenuElements));
+        m_pMenuElements = nullptr;
         // PC 0x69ED10 frees the packed weapon-prim tables (InitWeaponHandles).
         if (m_pTotalWeaponPrims)
         {
@@ -277,18 +284,136 @@ namespace Hitman
         return (ProfileInt(*this, 0x40) & (1 << levelIndex)) != 0;
     }
 
-    int ZLevelLinking::LevelNameToNum(const char* pszLevelName) const
+    namespace
     {
-        static const char* const s_asLevelName[]{
+        constexpr const char* s_asLevelName[]{
             "M00", "M01", "M03", "M04", "M05", "M06", "M02",
             "M08", "M09", "M10", "M11", "M12", "M13"};
+    }
 
+    int ZLevelLinking::LevelNameToNum(const char* pszLevelName) const
+    {
         for (int i = 0; i < 13; ++i)
         {
             if (_stricmp(pszLevelName, s_asLevelName[i]) == 0)
                 return i;
         }
         return -1;
+    }
+
+    const char* ZLevelLinking::LevelNumToName(int levelIndex)
+    {
+        return static_cast<uint32_t>(levelIndex) < 13 ? s_asLevelName[levelIndex] : nullptr;
+    }
+
+    int ZLevelLinking::GetCurrentLevelNum() const
+    {
+        return ProfileInt(*this, 0x64);
+    }
+
+    const char* ZLevelLinking::GetCurrentLevelName() const
+    {
+        return LevelNumToName(GetCurrentLevelNum());
+    }
+
+    int ZLevelLinking::SetCurrentLevel(const char* pszLevelName)
+    {
+        const int level = LevelNameToNum(pszLevelName);
+        if (level < 0)
+            return -1;
+
+        SetProfileInt(*this, 0x64, level);
+        SetProfileInt(*this, 0x7C, 9);
+        SetProfileInt(*this, 0x60, -1);
+        auto* pGlobalCom = Glacier::ZEngineDataBase::GetGlobalCom();
+        m_pCom = pGlobalCom;
+        pGlobalCom->SetVal("dataProfile", reinterpret_cast<const char*>(m_Profile), 24208);
+        return 0;
+    }
+
+    const char* ZLevelLinking::PreparePreviousScene()
+    {
+        const int previousLevel = ProfileInt(*this, 0x60);
+        SetProfileInt(*this, 0x64, previousLevel);
+        SetProfileInt(*this, 0x7C, 0);
+        auto* pGlobalCom = Glacier::ZEngineDataBase::GetGlobalCom();
+        m_pCom = pGlobalCom;
+        pGlobalCom->SetVal("dataProfile", reinterpret_cast<const char*>(m_Profile), 24208);
+        return LevelNumToName(previousLevel);
+    }
+
+    Glacier::zstring ZLevelLinking::GetNextSceneName()
+    {
+        int state = ProfileInt(*this, 0x7C);
+        const int currentLevel = ProfileInt(*this, 0x64);
+        const int previousLevel = ProfileInt(*this, 0x60);
+        const bool noBriefing = Glacier::ZSysInterface::GetOption("NoBriefing", nullptr);
+
+        if (state == 9)
+            state = noBriefing ? 0 : 2;
+        else if (state == 2)
+            state = noBriefing ? 0 : 3;
+        else if (state == 3 || state == 5)
+            state = 0;
+        else if (state == 0)
+            state = previousLevel == 12 ? 2 : 7;
+        else if (state == 7)
+            state = previousLevel == 12 ? 2 : 6;
+        else if (state == 6)
+            state = 2;
+        else if (state == 8 && noBriefing)
+            state = 0;
+
+        SetProfileInt(*this, 0x7C, state);
+
+        Glacier::zstring scene;
+        const char* pCurrentName = LevelNumToName(currentLevel);
+        const char* pPreviousName = LevelNumToName(previousLevel);
+        switch (state)
+        {
+        case 0:
+            scene.format("%s/%s_MAIN", pCurrentName, pCurrentName);
+            break;
+        case 2:
+            if (previousLevel == 12)
+            {
+                SetProfileInt(*this, 0x60, 1);
+                scene = "HitmanBloodmoney";
+            }
+            else
+            {
+                scene.format("%s/%s_%s", pCurrentName, pCurrentName, currentLevel == 0 || currentLevel == 12 ? "Intro" : "premission");
+                SetProfileInt(*this, 0x7C, 3);
+            }
+            break;
+        case 3:
+            scene.format("%s/%s_briefing", pCurrentName, pCurrentName);
+            break;
+        case 4:
+            scene = "premission";
+            break;
+        case 6:
+            scene.format("%s/%s_News", pPreviousName, pPreviousName);
+            break;
+        case 7:
+            scene.format("%s/%s_postmission", pPreviousName, pPreviousName);
+            break;
+        case 8:
+            scene = "Mission_debriefing";
+            SetProfileInt(*this, 0x7C, 9);
+            break;
+        case 10:
+            scene = "saveandcontinue";
+            SetProfileInt(*this, 0x7C, 8);
+            break;
+        default:
+            break;
+        }
+
+        auto* pGlobalCom = Glacier::ZEngineDataBase::GetGlobalCom();
+        m_pCom = pGlobalCom;
+        pGlobalCom->SetVal("dataProfile", reinterpret_cast<const char*>(m_Profile), 24208);
+        return scene;
     }
 
     void ZLevelLinking::ClearSuitcase()

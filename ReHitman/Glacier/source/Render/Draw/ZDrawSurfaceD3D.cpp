@@ -19,16 +19,14 @@ namespace Glacier
 
     ZDrawSurfaceD3D::~ZDrawSurfaceD3D()
     {
-        if (TEXTURE != ZDrawSurface::TARGET::TEXTURE)
-        {
-            // Nothing allocated -> nothing released
+        if (m_lTarget != ZDrawSurface::TARGET::TEXTURE)
             return;
-        }
 
+        D3D_SAFE_RELEASE(m_pColorSurfaceOld)
+        D3D_SAFE_RELEASE(m_pDepthSurfaceOld)
         D3D_SAFE_RELEASE(m_pColorSurface)
         D3D_SAFE_RELEASE(m_pDepthSurface)
         D3D_SAFE_RELEASE(m_pColorTexture)
-        // Saved device state is owned by the active Begin/End pair.
     }
 
     void ZDrawSurfaceD3D::Begin()
@@ -36,6 +34,8 @@ namespace Glacier
         if (m_lTarget != ZDrawSurface::TARGET::TEXTURE)
             return;
         
+        D3D_SAFE_RELEASE(m_pColorSurfaceOld)
+        D3D_SAFE_RELEASE(m_pDepthSurfaceOld)
         g_pd3dDevice->GetRenderTarget(0, &m_pColorSurfaceOld);
         g_pd3dDevice->GetDepthStencilSurface(&m_pDepthSurfaceOld);
         g_pd3dDevice->GetViewport(&m_ViewportOld);
@@ -51,6 +51,8 @@ namespace Glacier
         g_pd3dDevice->SetRenderTarget(0, m_pColorSurfaceOld);
         g_pd3dDevice->SetDepthStencilSurface(m_pDepthSurfaceOld);
         g_pd3dDevice->SetViewport(&m_ViewportOld);
+        D3D_SAFE_RELEASE(m_pColorSurfaceOld)
+        D3D_SAFE_RELEASE(m_pDepthSurfaceOld)
     }
 
     void ZDrawSurfaceD3D::SetViewport(uint32_t x, uint32_t y, uint32_t w, uint32_t h)

@@ -20,6 +20,7 @@
 #include <Glacier/Render/Material/ZRenderMaterialBuffer.h>
 #include <Glacier/Render/Material/ZRenderMaterialInstance.h>
 #include <Glacier/Render/Prim/SPrims.h>
+#include <Glacier/Render/Prim/SPrimObject.h>
 #include <Glacier/Render/Prim/SPrimSpritesArray.h>
 #include <Glacier/Render/Object/ZRenderObject.h>
 #include <Glacier/Render/Object/ZRenderObjectInstance.h>
@@ -36,6 +37,7 @@
 #include <Glacier/Geom/ZEnvSampler.h>
 #include <Glacier/Render/Entry/ZRenderEntryEnvSamplerD3D.h>
 #include <Glacier/Render/Entry/ZRenderEntryReflectorD3D.h>
+#include <Glacier/Render/Entry/ZRenderEntryRoom.h>
 #include <Glacier/IK/ZLNKOBJ.h>
 #include <Glacier/IK/ZBoneModifyBase.h>
 #include <Glacier/Animation/Model.h>
@@ -110,21 +112,29 @@ namespace Glacier
             return ZRenderEntryDeformerD3D::Create(sInfo);
         }
 
+        ZRenderEntry* CreateRoom(ZRenderEntryGeomCreateInfo& sInfo)
+        {
+            return ZRenderEntryRoom::Create(sInfo);
+        }
+
         ZRenderEntry* CreateRenderEntryFromFactories(
             ZBaseGeom* pBaseGeom, uint32_t lPrim, ZRenderEntry* pObserverEntry)
         {
             ZRenderEntryGeomCreateInfo sInfo{ pObserverEntry, pBaseGeom, lPrim };
             static const RenderEntryFactory apFactories[] = {
-                // PC nodes 0x7F81F8..0x7F8240, in linked-list order.
-                CreateGeomD3D,
-                CreateBonesD3D,
-                CreateBonesRigidD3D,
-                CreateCameraD3D,
-                CreateLight,
-                CreateSpriteD3D,
-                CreateEnvSamplerD3D,
-                CreateReflectorD3D,
+                // PC nodes 0x7F81F8..0x7F8240 are registered by prepending each node.
+                // Runtime traversal is therefore the reverse of their static-data order:
+                // specialized entries must run before the generic geometry fallback.
+                CreateRoom,
                 CreateDeformerD3D,
+                CreateReflectorD3D,
+                CreateEnvSamplerD3D,
+                CreateSpriteD3D,
+                CreateLight,
+                CreateCameraD3D,
+                CreateBonesRigidD3D,
+                CreateBonesD3D,
+                CreateGeomD3D,
             };
 
             for (RenderEntryFactory pFactory : apFactories)
@@ -472,7 +482,7 @@ namespace Glacier
                 const uint32_t lMaterialId = pPrim->lType == 2 && pSprite
                     ? ZRenderMaterialBuffer::g_pMaterialBufferInstance->CreateMaterialInstanceSprite(
                         pSprite->lTextureId, pSprite->lDrawMode, pSprite->lSpriteType)
-                    : pPrim->lTextureId;
+                    : hPrim.Get<SPrimObject>()->lMaterialId;
                 auto* pMaterial = ZRenderMaterialBuffer::g_pMaterialBufferInstance->GetMaterialInstance(lMaterialId);
                 if (pMaterial)
                 {
@@ -498,7 +508,7 @@ namespace Glacier
                     const uint32_t lMaterialId = pPrim->lType == 2 && pSprite
                         ? ZRenderMaterialBuffer::g_pMaterialBufferInstance->CreateMaterialInstanceSprite(
                             pSprite->lTextureId, pSprite->lDrawMode, pSprite->lSpriteType)
-                        : pPrim->lTextureId;
+                        : hPrim.Get<SPrimObject>()->lMaterialId;
                     auto* pMaterial = ZRenderMaterialBuffer::g_pMaterialBufferInstance->GetMaterialInstance(lMaterialId);
                     if (pMaterial)
                     {

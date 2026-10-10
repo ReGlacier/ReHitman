@@ -31,6 +31,7 @@ namespace Glacier
     class STRREFTAB;
     class ZGeomBuffer;
     struct IInputStream;
+    struct IOutputStream;
     struct ZGEOMCLASSINFO;
     struct ZROUTCLASSINFO;
     struct CGlobalCom;
@@ -203,6 +204,7 @@ namespace Glacier
         void NetworkUpdate();
         uint32_t GetNextAnimId();
         void SetLoadCallBack(ILoadCallBack* pCallBack);
+        bool SaveGame(IOutputStream& controlStream, IOutputStream& dataStream);
         bool IsLoadingGame() const;
         bool IsSavingGame() const;
         void ScheduledUpdate();

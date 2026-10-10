@@ -50,6 +50,40 @@ namespace Glacier
         constexpr uint32_t Radeon_7500_RV200 = 0x5157;
     }
 
+    namespace
+    {
+        // PC 0x007F6D68. Only display modes present in this table are exposed to the game.
+        constexpr _GLC_RENDER_RESOLUTION kRenderResolutions[] =
+        {
+            { 800, 600, 32, 0, _GLC_RENDER_RESOLUTION::Aspect4_3 },
+            { 1024, 768, 32, 0, _GLC_RENDER_RESOLUTION::Aspect4_3 },
+            { 1280, 960, 32, 0, _GLC_RENDER_RESOLUTION::Aspect4_3 },
+            { 1600, 1200, 32, 0, _GLC_RENDER_RESOLUTION::Aspect4_3 },
+            { 1920, 1440, 32, 0, _GLC_RENDER_RESOLUTION::Aspect4_3 },
+            { 720, 576, 32, 1, _GLC_RENDER_RESOLUTION::Aspect4_3 },
+            { 1280, 1024, 32, 1, _GLC_RENDER_RESOLUTION::Aspect5_4 },
+            { 1600, 1280, 32, 1, _GLC_RENDER_RESOLUTION::Aspect5_4 },
+            { 1024, 576, 32, 0, _GLC_RENDER_RESOLUTION::Aspect16_9 },
+            { 1280, 720, 32, 0, _GLC_RENDER_RESOLUTION::Aspect16_9 },
+            { 1600, 900, 32, 0, _GLC_RENDER_RESOLUTION::Aspect16_9 },
+            { 1920, 1080, 32, 0, _GLC_RENDER_RESOLUTION::Aspect16_9 },
+            { 1440, 900, 32, 0, _GLC_RENDER_RESOLUTION::Aspect16_10 },
+            { 1680, 1050, 32, 0, _GLC_RENDER_RESOLUTION::Aspect16_10 },
+            { 1920, 1200, 32, 0, _GLC_RENDER_RESOLUTION::Aspect16_10 },
+            { 2560, 1600, 32, 0, _GLC_RENDER_RESOLUTION::Aspect16_10 },
+        };
+
+        const _GLC_RENDER_RESOLUTION* FindRenderResolution(uint32_t lWidth, uint32_t lHeight)
+        {
+            for (const auto& resolution : kRenderResolutions)
+            {
+                if (resolution.dwSizeX == lWidth && resolution.dwSizeY == lHeight)
+                    return &resolution;
+            }
+            return nullptr;
+        }
+    }
+
     // Minimal stand-in for the engine's ZExceptionRenderD3D (thrown from Init), derived from
     // the Wintel exception (module + description).
     class ZExceptionRenderD3D : public stlp::exception
@@ -72,25 +106,25 @@ namespace Glacier
     ZRenderWintelD3D::ZRenderWintelD3D(int hInstance, void* hParentWnd)
         : ZRenderWintel(hInstance, hParentWnd)
     {
-        m_field1524 = 0;
-        m_field1525 = 0;
-        field_1526 = 0;
-        m_pOffscreenSurface = 0;
+        m_bReserved1524 = 0;
+        m_bReserved1525 = 0;
+        m_bMatroxG550Workaround = 0;
+        m_bOffscreenSurfaceRequested = 0;
         m_iOffscreenSurfaceWidth = 0;
         m_iOffscreenSurfaceHeight = 0;
         m_pSwapChain = nullptr;
-        m_pSurface16A4 = nullptr;
-        m_pSurface16A8 = nullptr;
-        field_16AC = 0;
-        field_16AE = 0;
-        field_16AF = 1;
-        m_bDisableMMX = 0;
-        m_field16B4 = 0;
-        m_pTexture16B8 = nullptr;
-        m_pSurface16BC = nullptr;
+        m_pBackBufferSurface = nullptr;
+        m_pDepthStencilSurface = nullptr;
+        m_bRequiresPowerOfTwoTextures = 0;
+        m_bStencilBufferAvailable = 0;
+        m_bEMBMUVLAvailable = 1;
+        m_bUseMMX = 0;
+        m_lReserved16B4 = 0;
+        m_pAlphaBlendTexture = nullptr;
+        m_pAlphaBlendSurface = nullptr;
         m_pAntialiasSurface = nullptr;
-        m_pBinkVideoTextureD3D = nullptr;
-        m_field1710 = 0;
+        m_pBinkVideoTexture = nullptr;
+        m_lReserved1710 = 0;
 
         if (!ZSharedResourcesD3D::g_pInstance)
             ZSharedResourcesD3D::Create();
@@ -98,12 +132,12 @@ namespace Glacier
         m_pRenderDraw = reinterpret_cast<ZRenderDrawBase*>(ZSharedResourcesD3D::g_pInstance->m_pRenderDrawShared);
         m_pDrawDebugRender = ZUniMemory::New<ZDrawDebugRenderD3D>(this);
 
-        m_field16F4 = nullptr;
-        m_field16F8 = nullptr;
-        m_field16EC = nullptr;
-        m_field16F0 = nullptr;
-        m_field16FC = nullptr;
-        m_field1700 = 0;
+        m_pViewSurfaces[0] = nullptr;
+        m_pViewSurfaces[1] = nullptr;
+        m_pViewTextures[0] = nullptr;
+        m_pViewTextures[1] = nullptr;
+        m_pViewDepthStencilSurface = nullptr;
+        m_lViewBufferIndex = 0;
     }
 
     // PC 0x004887E0. Releases the D3D surfaces/textures owned by the render (no-op when null).
@@ -111,35 +145,30 @@ namespace Glacier
     {
         if (m_pAntialiasSurface && !m_pAntialiasSurface->Release())
             m_pAntialiasSurface = nullptr;
-        if (m_pSurface16BC)
+        if (m_pAlphaBlendSurface)
         {
-            m_pSurface16BC->Release();
-            m_pSurface16BC = nullptr;
+            m_pAlphaBlendSurface->Release();
+            m_pAlphaBlendSurface = nullptr;
         }
-        if (m_pTexture16B8 && !m_pTexture16B8->Release())
-            m_pTexture16B8 = nullptr;
-        if (m_pSurface16A4 && !m_pSurface16A4->Release())
-            m_pSurface16A4 = nullptr;
-        if (m_pSurface16A8 && !m_pSurface16A8->Release())
-            m_pSurface16A8 = nullptr;
+        if (m_pAlphaBlendTexture && !m_pAlphaBlendTexture->Release())
+            m_pAlphaBlendTexture = nullptr;
+        if (m_pBackBufferSurface && !m_pBackBufferSurface->Release())
+            m_pBackBufferSurface = nullptr;
+        if (m_pDepthStencilSurface && !m_pDepthStencilSurface->Release())
+            m_pDepthStencilSurface = nullptr;
         if (m_pSwapChain && !m_pSwapChain->Release())
             m_pSwapChain = nullptr;
 
         for (int i = 0; i < 2; ++i)
         {
-            IDirect3DTexture9* pTex = (i == 0) ? m_field16EC : m_field16F0;
-            IDirect3DSurface9* pSurf = (i == 0) ? m_field16F4 : m_field16F8;
-            if (pTex && !pTex->Release())
-                (i == 0) ? (m_field16EC = nullptr) : (m_field16F0 = nullptr);
-            if (pSurf && !pSurf->Release())
-                (i == 0) ? (m_field16F4 = nullptr) : (m_field16F8 = nullptr);
+            if (m_pViewTextures[i] && !m_pViewTextures[i]->Release())
+                m_pViewTextures[i] = nullptr;
+            if (m_pViewSurfaces[i] && !m_pViewSurfaces[i]->Release())
+                m_pViewSurfaces[i] = nullptr;
         }
 
-        if (m_field16FC)
-        {
-            m_field16FC->Release();
-            m_field16FC = nullptr;
-        }
+        if (m_pViewDepthStencilSurface && !m_pViewDepthStencilSurface->Release())
+            m_pViewDepthStencilSurface = nullptr;
     }
 
     void ZRenderWintelD3D::CreateFrustumFromCameraSpace(ZMat4x4* pMat, ZCameraSpace* pCameraSpace,
@@ -169,11 +198,12 @@ namespace Glacier
             pMat->data[4] = 0.0f;
             pMat->data[5] = 2.0f / (fTop - fBottom);
             pMat->data[6] = pMat->data[7] = pMat->data[8] = pMat->data[9] = 0.0f;
-            pMat->data[10] = 1.0f / (fTop - fBottom);
+            const float fDepthRange = (fFar + fFar) - fNear;
+            pMat->data[10] = 1.0f / fDepthRange;
             pMat->data[11] = 0.0f;
             pMat->data[12] = -(fLeft + fRight) / (fRight - fLeft);
             pMat->data[13] = -(fBottom + fTop) / (fTop - fBottom);
-            pMat->data[14] = -fNear / (fTop - fBottom);
+            pMat->data[14] = -fNear / fDepthRange;
             pMat->data[15] = 1.0f;
             return;
         }
@@ -217,7 +247,7 @@ namespace Glacier
         {
             ZASSERT(m_pSwapChain == nullptr);
             g_pd3dDevice->CreateAdditionalSwapChain(&m_d3dPresentParameters, &m_pSwapChain);
-            m_pSwapChain->GetBackBuffer(0, D3DBACKBUFFER_TYPE_MONO, &m_pSurface16A4);
+            m_pSwapChain->GetBackBuffer(0, D3DBACKBUFFER_TYPE_MONO, &m_pBackBufferSurface);
             g_pd3dDevice->CreateDepthStencilSurface(
                 m_d3dPresentParameters.BackBufferWidth,
                 m_d3dPresentParameters.BackBufferHeight,
@@ -225,20 +255,20 @@ namespace Glacier
                 m_d3dPresentParameters.MultiSampleType,
                 0,
                 false,
-                &m_pSurface16A8,
+                &m_pDepthStencilSurface,
                 nullptr);
-            g_pd3dDevice->ColorFill(m_pSurface16A4, nullptr, 0);
+            g_pd3dDevice->ColorFill(m_pBackBufferSurface, nullptr, 0);
         }
         else
         {
             g_pd3dDevice->GetSwapChain(0, &m_pSwapChain);
-            g_pd3dDevice->GetRenderTarget(0, &m_pSurface16A4);
-            g_pd3dDevice->GetDepthStencilSurface(&m_pSurface16A8);
+            g_pd3dDevice->GetRenderTarget(0, &m_pBackBufferSurface);
+            g_pd3dDevice->GetDepthStencilSurface(&m_pDepthStencilSurface);
         }
 
         D3DSURFACE_DESC sColorDesc, sDepthDesc;
-        m_pSurface16A4->GetDesc(&sColorDesc);
-        m_pSurface16A8->GetDesc(&sDepthDesc);
+        m_pBackBufferSurface->GetDesc(&sColorDesc);
+        m_pDepthStencilSurface->GetDesc(&sDepthDesc);
 
         if (g_pRenderDll->m_lAntialias)
         {
@@ -261,19 +291,18 @@ namespace Glacier
             1u,
             sColorDesc.Format,
             D3DPOOL_DEFAULT,
-            &m_pTexture16B8,
+            &m_pAlphaBlendTexture,
             nullptr);
-        ZASSERT(m_pTexture16B8 != nullptr);
-        m_pTexture16B8->GetSurfaceLevel(0, &m_pSurface16BC);
-        ZASSERT(m_pSurface16BC != nullptr);
-        g_pd3dDevice->ColorFill(m_pSurface16BC, nullptr, 0);
+        ZASSERT(m_pAlphaBlendTexture != nullptr);
+        m_pAlphaBlendTexture->GetSurfaceLevel(0, &m_pAlphaBlendSurface);
+        ZASSERT(m_pAlphaBlendSurface != nullptr);
+        g_pd3dDevice->ColorFill(m_pAlphaBlendSurface, nullptr, 0);
 
         for (int i = 0; i < 2; ++i)
         {
-            IDirect3DTexture9** ppTex = (i == 0) ? &m_field16EC : &m_field16F0;
-            IDirect3DSurface9** ppSurf = (i == 0) ? &m_field16F4 : &m_field16F8;
-            g_pd3dDevice->CreateTexture(sColorDesc.Width, sColorDesc.Height, 1u, 1u, sColorDesc.Format, D3DPOOL_DEFAULT, ppTex, nullptr);
-            (*ppTex)->GetSurfaceLevel(0, ppSurf);
+            g_pd3dDevice->CreateTexture(sColorDesc.Width, sColorDesc.Height, 1u, 1u, sColorDesc.Format,
+                D3DPOOL_DEFAULT, &m_pViewTextures[i], nullptr);
+            m_pViewTextures[i]->GetSurfaceLevel(0, &m_pViewSurfaces[i]);
         }
 
         g_pd3dDevice->CreateDepthStencilSurface(
@@ -283,20 +312,26 @@ namespace Glacier
             D3DMULTISAMPLE_NONE,
             0,
             false,
-            &m_field16FC,
+            &m_pViewDepthStencilSurface,
             nullptr);
     }
 
     // PC 0x0048B210 (Release PC 0x0048C090)
     ZRenderWintelD3D::~ZRenderWintelD3D()
     {
+        if (m_pDrawDebugRender)
+        {
+            ZUniMemory::Delete(m_pDrawDebugRender);
+            m_pDrawDebugRender = nullptr;
+        }
+
         if (m_bInitialized)
         {
             ZRender::Close();
             FreeViewBuffers();
         }
 
-        ZASSERT(m_pSwapChain == nullptr); // PC: if (m_pSwapChain) __debugbreak();
+        ZSAFE_ASSERT(m_pSwapChain == nullptr); // PC: if (m_pSwapChain) __debugbreak();
     }
 
     // PC 0x00488BE0 (slot 9, fills the antialias + backbuffer surfaces)
@@ -304,7 +339,7 @@ namespace Glacier
     {
         if (g_pRenderDll->m_lAntialias)
             g_pd3dDevice->ColorFill(m_pAntialiasSurface, nullptr, 0);
-        g_pd3dDevice->ColorFill(m_pSurface16BC, nullptr, 0);
+        g_pd3dDevice->ColorFill(m_pAlphaBlendSurface, nullptr, 0);
     }
 
     // PC 0x00488C20
@@ -320,8 +355,8 @@ namespace Glacier
             return false;
 
         m_bInScene = true;
-        g_pd3dDevice->SetRenderTarget(0, m_pSurface16A4);
-        g_pd3dDevice->SetDepthStencilSurface(m_pSurface16A8);
+        g_pd3dDevice->SetRenderTarget(0, m_pBackBufferSurface);
+        g_pd3dDevice->SetDepthStencilSurface(m_pDepthStencilSurface);
 
         if (ZSharedResourcesD3D::g_bSVBLockAcquired)
         {
@@ -340,6 +375,7 @@ namespace Glacier
 
         g_pd3dDevice->EndScene();
         m_bInScene = false;
+        g_pSysInterface->m_fDirection = -g_pSysInterface->m_fDirection;
         return true;
     }
 
@@ -363,10 +399,10 @@ namespace Glacier
                 m_pRenderDraw->FreeDeviceBuffers();
                 FreeViewBuffers();
 
-                if (m_pBinkVideoTextureD3D)
+                if (m_pBinkVideoTexture)
                 {
                     DestroyOffscreenSurface();
-                    m_pOffscreenSurface = 1;
+                    m_bOffscreenSurfaceRequested = 1;
                 }
 
                 g_pRenderDll->m_pMaterialBuffer->FreeResources();
@@ -433,7 +469,7 @@ namespace Glacier
         if (lFlags & 2)
         {
             lClearFlags |= D3DCLEAR_ZBUFFER;
-            if (field_16AE)
+            if (m_bStencilBufferAvailable)
                 lClearFlags |= D3DCLEAR_STENCIL;
         }
 
@@ -486,7 +522,7 @@ namespace Glacier
     // PC 0x004884F0 (implements BackupBufferExists, slot 152)
     bool ZRenderWintelD3D::BackupBufferExists()
     {
-        return m_field159C != 0;
+        return m_d3dCaps.MaxAnisotropy != 0;
     }
 
     // PC 0x004888E0. Fills the GLC caps from the D3D device: antialias multisample support plus
@@ -501,7 +537,7 @@ namespace Glacier
         {
             if (lSamplesNr >= static_cast<int>(D3DMULTISAMPLE_2_SAMPLES)
                 && g_pd3dInterface->CheckDeviceMultiSampleType(
-                       uActiveAdapter,
+                       m_uActiveAdapter,
                        D3DDEVTYPE_HAL,
                        m_d3dPresentParameters.BackBufferFormat,
                        !g_pSysInterface->m_bFullScreen,
@@ -514,7 +550,7 @@ namespace Glacier
             ++lSamplesNr;
         } while (lSamplesNr < static_cast<int>(D3DMULTISAMPLE_16_SAMPLES));
 
-        if ((m_field1554 & 0x20000) != 0)
+        if ((m_d3dCaps.RasterCaps & 0x20000) != 0)
             lCaps |= 1u;
 
         auto* pTexMan = static_cast<ZTextureManagerD3D*>(g_pRenderDll->m_pTexCon);
@@ -523,7 +559,7 @@ namespace Glacier
         if (pTexMan->HasEMBM())
             lCaps |= 4u;
 
-        pCaps->dwCaps = (m_field1570 & 0x20000) != 0 ? (lCaps | 0x10) : lCaps;
+        pCaps->dwCaps = (m_d3dCaps.TextureFilterCaps & 0x20000) != 0 ? (lCaps | 0x10) : lCaps;
         pCaps->dwMultiSample = lMultiSample;
     }
 
@@ -535,13 +571,13 @@ namespace Glacier
         switch (eRenderState)
         {
         case GLC_RENDERSTATE_ANISOTROPY:
-            if (m_field159C > 1)
+            if (m_d3dCaps.MaxAnisotropy > 1)
             {
                 if (lValue)
                 {
                     g_lMaxAnisotropy = lValue;
-                    if (lValue >= static_cast<unsigned int>(m_field159C))
-                        g_lMaxAnisotropy = static_cast<unsigned int>(m_field159C);
+                    if (lValue >= m_d3dCaps.MaxAnisotropy)
+                        g_lMaxAnisotropy = m_d3dCaps.MaxAnisotropy;
                     g_dwMinFilter = 2;
                     g_dwMagFilter = 3;
                 }
@@ -562,7 +598,7 @@ namespace Glacier
             {
                 if (g_pRenderDll->m_lAntialias != lValue
                     && g_pd3dInterface->CheckDeviceMultiSampleType(
-                           uActiveAdapter,
+                           m_uActiveAdapter,
                            D3DDEVTYPE_HAL,
                            m_d3dPresentParameters.BackBufferFormat,
                            0,
@@ -592,7 +628,7 @@ namespace Glacier
                 g_pRenderDll->m_bDisableEMBM = (lValue == 0);
             break;
         case GLC_RENDERSTATE_TRILINEAR:
-            if ((m_field1570 & 0x20000) != 0)
+            if ((m_d3dCaps.TextureFilterCaps & 0x20000) != 0)
             {
                 g_dwMipFilter = (lValue != 0) + 1;
                 g_pRenderDll->m_bTrilinearFiltering = (lValue != 0);
@@ -616,7 +652,7 @@ namespace Glacier
             if (i)
             {
                 v = std::pow(static_cast<double>(i) * 0.00390625, 2.0 - fGamma) * 65535.0;
-                if (v < 0.0)
+                if (!(v >= 0.0))
                     v = 0.0;
                 else if (v > 65535.0)
                     v = 65535.0;
@@ -666,8 +702,8 @@ namespace Glacier
                 m_d3dPresentParameters.BackBufferHeight = v7;
                 SetSize(v6, v7);
                 InitSwapChain();
-                g_pd3dDevice->SetRenderTarget(0, m_pSurface16A4);
-                g_pd3dDevice->SetDepthStencilSurface(m_pSurface16A8);
+                g_pd3dDevice->SetRenderTarget(0, m_pBackBufferSurface);
+                g_pd3dDevice->SetDepthStencilSurface(m_pDepthStencilSurface);
             }
 
             m_pRenderDraw->UpdateRenderSize(this, v6, v7);
@@ -741,7 +777,11 @@ namespace Glacier
         if (ZSysInterface::GetOption("MaxAnisotropy", &pszOpt))
             g_lMaxAnisotropy = static_cast<uint32_t>(atol(pszOpt));
 
-        if (!g_pd3dInterface)
+        if (g_pd3dInterface)
+        {
+            g_pd3dInterface->AddRef();
+        }
+        else
         {
             g_pd3dInterface = Direct3DCreate9(D3D_SDK_VERSION);
             if (!g_pd3dInterface)
@@ -751,14 +791,14 @@ namespace Glacier
         // Adapter selection: pick the adapter that owns the render window's monitor.
         const UINT lAdapterCount = g_pd3dInterface->GetAdapterCount();
         HMONITOR hRenderMonitor = MonitorFromWindow(static_cast<HWND>(m_hWnd), MONITOR_DEFAULTTONEAREST);
-        uActiveAdapter = 0;
+        m_uActiveAdapter = 0;
         UINT lAdapter = 0;
         for (UINT i = 0; i < lAdapterCount; ++i)
         {
             if (g_pd3dInterface->GetAdapterMonitor(i) == hRenderMonitor)
             {
-                uActiveAdapter = static_cast<int>(i);
-                m_field169C = reinterpret_cast<int>(hRenderMonitor);
+                m_uActiveAdapter = i;
+                m_hAdapterMonitor = hRenderMonitor;
                 lAdapter = i;
                 break;
             }
@@ -770,24 +810,24 @@ namespace Glacier
         if (ZSysInterface::GetOption("DebugPixelShader", nullptr))
             ZSharedResourcesD3D::g_pInstance->m_bDebugPixelShader = true;
 
-        D3DCAPS9 sCaps;
-        g_pd3dInterface->GetDeviceCaps(uActiveAdapter, D3DDEVTYPE_HAL, &sCaps);
-        const bool bHWTnL = (sCaps.DevCaps & D3DDEVCAPS_HWTRANSFORMANDLIGHT) != 0;
+        g_pd3dInterface->GetDeviceCaps(m_uActiveAdapter, D3DDEVTYPE_HAL, &m_d3dCaps);
+        const bool bHWTnL = (m_d3dCaps.DevCaps & D3DDEVCAPS_HWTRANSFORMANDLIGHT) != 0;
 
-        if (!bHWTnL)
-            ZSharedResourcesD3D::g_pInstance->m_bUseSoftwareVertexProcessing = true;
-        if (ZSharedResourcesD3D::g_pInstance->m_bUseSoftwareVertexProcessing && g_pRenderDll->m_bDisableHWTnL)
+        if (!bHWTnL || g_pRenderDll->m_bDisableHWTnL)
             ZSharedResourcesD3D::g_pInstance->m_bUseSoftwareVertexProcessing = true;
 
-        // TextureCaps / surface flags: m_field16AC (Z-stencil enabled without a specific cap),
-        // m_field16AD (hardware TnL available).
-        field_16AC = (sCaps.TextureCaps & D3DPTEXTURECAPS_ALPHAPALETTE) && !(sCaps.TextureCaps & D3DPTEXTURECAPS_SQUAREONLY);
-        field_16AD = 1;
+        m_bRequiresPowerOfTwoTextures = (m_d3dCaps.TextureCaps & D3DPTEXTURECAPS_POW2) != 0;
+        if ((m_d3dCaps.TextureCaps & D3DPTEXTURECAPS_POW2)
+            && (m_d3dCaps.TextureCaps & D3DPTEXTURECAPS_NONPOW2CONDITIONAL))
+        {
+            m_bRequiresPowerOfTwoTextures = 0;
+        }
+        m_bHardwareTnLEnabled = 1;
         if (g_pRenderDll->m_bDisableHWTnL)
-            field_16AD = 0;
+            m_bHardwareTnLEnabled = 0;
 
         // Shader-quality level derived from the vertex shader version + the "ShaderQuality" option.
-        const DWORD lVertexShaderVersion = sCaps.VertexShaderVersion & 0xFFFF;
+        const DWORD lVertexShaderVersion = m_d3dCaps.VertexShaderVersion & 0xFFFF;
         int lShaderQuality = 0;
         if (lVertexShaderVersion >= 0x101)
         {
@@ -811,11 +851,16 @@ namespace Glacier
                 lShaderQuality = lQuality;
         }
 
+        // StandardMesh currently provides the PC low/medium four-byte lighting stream.
+        // Keep effect selection on the matching PC shader path until the 12-byte HQ stream is available.
+        if (lShaderQuality > ZSharedResourcesD3D::SHADERQUALITY_MEDIUM)
+            lShaderQuality = ZSharedResourcesD3D::SHADERQUALITY_MEDIUM;
+
         if (!lShaderQuality)
             g_pSysInterface->m_bPostFiltersAvailable = false;
         ZSharedResourcesD3D::g_pInstance->m_lShaderQuality = lShaderQuality;
 
-        if ((sCaps.PixelShaderVersion & 0xFFFF) == 0)
+        if ((m_d3dCaps.PixelShaderVersion & 0xFFFF) == 0)
             ZSharedResourcesD3D::g_pInstance->m_bUseSoftwareVertexProcessing = true;
 
         // CPUID feature flags: MMX (bit 23) / SSE2 (bit 26, the PC shifts EDX by 26), kept enabled
@@ -823,12 +868,12 @@ namespace Glacier
         int aCpuInfo[4] = {};
         __cpuid(aCpuInfo, 1);
         const bool bHasMMX = (aCpuInfo[3] & 0x800000) != 0;
-        m_bDisableMMX = bHasMMX && !ZSysInterface::GetOption("DisableMMX", nullptr);
+        m_bUseMMX = bHasMMX && !ZSysInterface::GetOption("DisableMMX", nullptr);
         const bool bHasSSE = ((aCpuInfo[3] >> 26) & 1) != 0;
         m_bDisableSSE = bHasSSE && !ZSysInterface::GetOption("DisableSSE", nullptr);
 
         D3DDISPLAYMODE sDisplayMode;
-        if (g_pd3dInterface->GetAdapterDisplayMode(uActiveAdapter, &sDisplayMode) < 0)
+        if (g_pd3dInterface->GetAdapterDisplayMode(m_uActiveAdapter, &sDisplayMode) < 0)
             throw ZExceptionRenderD3D("Direct3D", "Unable to get adapter display mode");
 
         D3DFORMAT lBackBufferFormat = sDisplayMode.Format;
@@ -846,14 +891,12 @@ namespace Glacier
         m_d3dPresentParameters.EnableAutoDepthStencil = TRUE;
         m_d3dPresentParameters.PresentationInterval = g_pRenderDll->m_bDisableVSync ? D3DPRESENT_INTERVAL_IMMEDIATE : D3DPRESENT_INTERVAL_ONE;
 
-        D3DDEVTYPE eDeviceType = D3DDEVTYPE_HAL;
         if (ZSharedResourcesD3D::g_pInstance->m_bDebugVertexShader)
-        {
             ZSharedResourcesD3D::g_pInstance->m_bUseSoftwareVertexProcessing = true;
-            eDeviceType = D3DDEVTYPE_REF;
-        }
-        if (ZSharedResourcesD3D::g_pInstance->m_bDebugPixelShader)
-            eDeviceType = D3DDEVTYPE_REF;
+
+        const D3DDEVTYPE eDeviceType = ZSharedResourcesD3D::g_pInstance->m_bDebugPixelShader
+            ? D3DDEVTYPE_REF
+            : D3DDEVTYPE_HAL;
 
         if (g_pSysInterface->m_bFullScreen)
         {
@@ -865,7 +908,7 @@ namespace Glacier
             if (g_pRenderDll->m_lAntialias)
             {
                 if (g_pd3dInterface->CheckDeviceMultiSampleType(
-                        uActiveAdapter,
+                        m_uActiveAdapter,
                         eDeviceType,
                         sDisplayMode.Format,
                         !g_pSysInterface->m_bFullScreen,
@@ -882,26 +925,26 @@ namespace Glacier
         }
 
         // Depth-stencil format selection: prefer D24S8, fall back through D24X4S4/D15S1/D32/D16.
-        field_16AE = 1;
+        m_bStencilBufferAvailable = 1;
         m_d3dPresentParameters.AutoDepthStencilFormat = D3DFMT_D24S8;
         int lDepthPrecision = 24;
-        if (g_pd3dInterface->CheckDeviceFormat(uActiveAdapter, eDeviceType, lBackBufferFormat, D3DUSAGE_DEPTHSTENCIL, D3DRTYPE_SURFACE, D3DFMT_D24S8) < 0)
+        if (g_pd3dInterface->CheckDeviceFormat(m_uActiveAdapter, eDeviceType, lBackBufferFormat, D3DUSAGE_DEPTHSTENCIL, D3DRTYPE_SURFACE, D3DFMT_D24S8) < 0)
         {
             m_d3dPresentParameters.AutoDepthStencilFormat = D3DFMT_D24X4S4;
-            if (g_pd3dInterface->CheckDeviceFormat(uActiveAdapter, eDeviceType, lBackBufferFormat, D3DUSAGE_DEPTHSTENCIL, D3DRTYPE_SURFACE, D3DFMT_D24X4S4) < 0)
+            if (g_pd3dInterface->CheckDeviceFormat(m_uActiveAdapter, eDeviceType, lBackBufferFormat, D3DUSAGE_DEPTHSTENCIL, D3DRTYPE_SURFACE, D3DFMT_D24X4S4) < 0)
             {
                 m_d3dPresentParameters.AutoDepthStencilFormat = D3DFMT_D15S1;
                 lDepthPrecision = 15;
-                if (g_pd3dInterface->CheckDeviceFormat(uActiveAdapter, eDeviceType, lBackBufferFormat, D3DUSAGE_DEPTHSTENCIL, D3DRTYPE_SURFACE, D3DFMT_D15S1) < 0)
+                if (g_pd3dInterface->CheckDeviceFormat(m_uActiveAdapter, eDeviceType, lBackBufferFormat, D3DUSAGE_DEPTHSTENCIL, D3DRTYPE_SURFACE, D3DFMT_D15S1) < 0)
                 {
-                    field_16AE = 0;
+                    m_bStencilBufferAvailable = 0;
                     m_d3dPresentParameters.AutoDepthStencilFormat = D3DFMT_D32;
                     lDepthPrecision = 32;
-                    if (g_pd3dInterface->CheckDeviceFormat(uActiveAdapter, eDeviceType, lBackBufferFormat, D3DUSAGE_DEPTHSTENCIL, D3DRTYPE_SURFACE, D3DFMT_D32) < 0)
+                    if (g_pd3dInterface->CheckDeviceFormat(m_uActiveAdapter, eDeviceType, lBackBufferFormat, D3DUSAGE_DEPTHSTENCIL, D3DRTYPE_SURFACE, D3DFMT_D32) < 0)
                     {
                         m_d3dPresentParameters.AutoDepthStencilFormat = D3DFMT_D16;
                         lDepthPrecision = 16;
-                        if (g_pd3dInterface->CheckDeviceFormat(uActiveAdapter, eDeviceType, lBackBufferFormat, D3DUSAGE_DEPTHSTENCIL, D3DRTYPE_SURFACE, D3DFMT_D16) < 0)
+                        if (g_pd3dInterface->CheckDeviceFormat(m_uActiveAdapter, eDeviceType, lBackBufferFormat, D3DUSAGE_DEPTHSTENCIL, D3DRTYPE_SURFACE, D3DFMT_D16) < 0)
                             throw ZExceptionRenderD3D("Direct3D", "Unable to create device. Try changing resolution or color depth");
                     }
                 }
@@ -914,11 +957,12 @@ namespace Glacier
         {
             const DWORD lCreateFlags = (ZSharedResourcesD3D::g_pInstance->m_bUseSoftwareVertexProcessing ? D3DCREATE_SOFTWARE_VERTEXPROCESSING : D3DCREATE_MIXED_VERTEXPROCESSING) | D3DCREATE_MULTITHREADED;
             IDirect3DDevice9* pRawDevice = nullptr;
-            const HRESULT hCreate = g_pd3dInterface->CreateDevice(uActiveAdapter, eDeviceType, static_cast<HWND>(m_hWnd), lCreateFlags, &m_d3dPresentParameters, &pRawDevice);
+            const HRESULT hCreate = g_pd3dInterface->CreateDevice(m_uActiveAdapter, eDeviceType, static_cast<HWND>(m_hWnd), lCreateFlags, &m_d3dPresentParameters, &pRawDevice);
             if (hCreate < 0)
                 throw ZExceptionRenderD3D("Direct3D", hCreate == 0x8876017C ? "Not enough video memory. Try changing resolution or color depth" : "Unable to create device. Try changing resolution or color depth");
 
             g_pd3dDevice = ZUniMemory::New<ZDirect3DDevice>(pRawDevice);
+            g_pd3dDevice->AddRef();
 
             g_pd3dDevice->GetSwapChain(0, &m_pSwapChain);
             if (m_pSwapChain && !m_pSwapChain->Release())
@@ -928,12 +972,12 @@ namespace Glacier
             g_pRenderDll->m_pTexCon = pTexMan;
             pTexMan->CheckFormats(lBackBufferFormat);
 
-            if (!g_pd3dInterface->CheckDeviceFormat(uActiveAdapter, eDeviceType, lBackBufferFormat, 0x8 /*D3DUSAGE_TEXTURE*/, D3DRTYPE_TEXTURE, D3DFMT_R32F))
+            if (!g_pd3dInterface->CheckDeviceFormat(m_uActiveAdapter, eDeviceType, lBackBufferFormat, D3DUSAGE_RENDERTARGET, D3DRTYPE_TEXTURE, D3DFMT_R32F))
             {
                 ZSharedResourcesD3D::g_pInstance->m_lShadowColorFormat = static_cast<D3DFORMAT>(114); // D3DFMT_R32F
                 ZSharedResourcesD3D::g_pInstance->m_eShadowMode = ZSharedResourcesD3D::SHADOWMODE_COLOR;
             }
-            if (!g_pd3dInterface->CheckDeviceFormat(uActiveAdapter, eDeviceType, lBackBufferFormat, 0x8 /*D3DUSAGE_TEXTURE*/, D3DRTYPE_TEXTURE, D3DFMT_R16F))
+            if (!g_pd3dInterface->CheckDeviceFormat(m_uActiveAdapter, eDeviceType, lBackBufferFormat, D3DUSAGE_RENDERTARGET, D3DRTYPE_TEXTURE, D3DFMT_R16F))
             {
                 ZSharedResourcesD3D::g_pInstance->m_lShadowColorFormat = static_cast<D3DFORMAT>(111); // D3DFMT_R16F
                 ZSharedResourcesD3D::g_pInstance->m_eShadowMode = ZSharedResourcesD3D::SHADOWMODE_COLOR;
@@ -945,7 +989,7 @@ namespace Glacier
             ZSharedResourcesD3D::g_pInstance->Allocate();
             g_pRenderDll->m_pMaterialBuffer->AllocateResources();
 
-            if (m_pOffscreenSurface)
+            if (m_bOffscreenSurfaceRequested)
                 CreateOffscreenSurface(m_iOffscreenSurfaceWidth, m_iOffscreenSurfaceHeight);
         }
 
@@ -960,7 +1004,7 @@ namespace Glacier
         if (pTexCon->HasEMBM())
         {
             if (!pTexCon->HasEMBMUVL())
-                field_16AF = 0;
+                m_bEMBMUVLAvailable = 0;
         }
         else
         {
@@ -971,18 +1015,18 @@ namespace Glacier
 
         // Vendor-specific workarounds from the adapter identifier.
         D3DADAPTER_IDENTIFIER9 sAdapterIdentifier;
-        g_pd3dInterface->GetAdapterIdentifier(uActiveAdapter, 0, &sAdapterIdentifier);
+        g_pd3dInterface->GetAdapterIdentifier(m_uActiveAdapter, 0, &sAdapterIdentifier);
 
-        m_field1708 = 8;
+        m_lVendorTextureStageLimit = 8;
         if (sAdapterIdentifier.VendorId == VendorID::SiS)
         {
-            m_field1708 = 0;
+            m_lVendorTextureStageLimit = 0;
         }
         else if (sAdapterIdentifier.VendorId == VendorID::Matrox)
         {
             if (sAdapterIdentifier.DeviceId == DeviceID::Matrox_G550)
             {
-                field_1526 = 1;
+                m_bMatroxG550Workaround = 1;
             }
         }
         else
@@ -998,14 +1042,14 @@ namespace Glacier
             }
         }
 
-        g_dwTextureUnits = static_cast<uint32_t>(sCaps.MaxSimultaneousTextures);
-        g_dwTextureStages = static_cast<uint32_t>(sCaps.MaxTextureBlendStages);
+        g_dwTextureUnits = m_d3dCaps.MaxSimultaneousTextures;
+        g_dwTextureStages = m_d3dCaps.MaxTextureBlendStages;
 
         if (g_pRenderDll->m_fGammaValue != 1.0f)
             SetGammaValue(g_pRenderDll->m_fGammaValue);
         SetRenderState(GLC_RENDERSTATE_ANISOTROPY, g_pRenderDll->m_lAnisotropy);
 
-        if (field_16AC)
+        if (m_bRequiresPowerOfTwoTextures)
             g_pSysInterface->m_bPostFiltersAvailable = false;
 
         SetRenderState(GLC_RENDERSTATE_DXT, 0);
@@ -1026,7 +1070,8 @@ namespace Glacier
             D3DDISPLAYMODE mode;
             if (g_pd3dInterface->EnumAdapterModes(lAdapter, D3DFMT_X8R8G8B8, i, &mode))
                 continue;
-            if (g_pSysInterface->m_bFullScreen || (mode.Width <= lMaxWidth && mode.Height <= lMaxHeight))
+            const _GLC_RENDER_RESOLUTION* pResolution = FindRenderResolution(mode.Width, mode.Height);
+            if (pResolution && (g_pSysInterface->m_bFullScreen || (mode.Width <= lMaxWidth && mode.Height <= lMaxHeight)))
             {
                 bool bDup = false;
                 for (uint32_t d = 0; d < lResCount; ++d)
@@ -1038,13 +1083,7 @@ namespace Glacier
                     }
                 }
                 if (!bDup)
-                {
-                    m_Resolutions[lResCount].dwSizeX = mode.Width;
-                    m_Resolutions[lResCount].dwSizeY = mode.Height;
-                    m_Resolutions[lResCount].dwBitsPerPixel = (mode.Format == D3DFMT_X8R8G8B8) ? 32 : 16;
-                    m_Resolutions[lResCount].bFullScreen = g_pSysInterface->m_bFullScreen ? 1 : 0;
-                    ++lResCount;
-                }
+                    m_Resolutions[lResCount++] = *pResolution;
             }
         }
         if (lResCount < 20)
@@ -1055,6 +1094,9 @@ namespace Glacier
         {
             pDebugRender->Allocate();
         }
+
+        if (m_d3dPresentParameters.BackBufferWidth / 3 >= m_d3dPresentParameters.BackBufferHeight)
+            SetSurroundGaming(true);
     }
 
     // PC 0x00489270
@@ -1202,7 +1244,7 @@ namespace Glacier
     void ZRenderWintelD3D::Dump(const char* pName)
     {
         D3DDISPLAYMODE sDisplayMode;
-        if (g_pd3dInterface->GetAdapterDisplayMode(uActiveAdapter, &sDisplayMode) < 0)
+        if (g_pd3dInterface->GetAdapterDisplayMode(m_uActiveAdapter, &sDisplayMode) < 0)
             return;
 
         IDirect3DSurface9* pSurface = nullptr;
@@ -1301,7 +1343,7 @@ namespace Glacier
     {
         if (ZSharedResourcesD3D::g_pInstance->m_eShadowMode)
             return 1;
-        return 2 - ((m_field15B8 & 0x100) != 0);
+        return 2 - ((m_d3dCaps.StencilCaps & D3DSTENCILCAPS_TWOSIDED) != 0);
     }
 
     // PC 0x005BD050
@@ -1319,17 +1361,17 @@ namespace Glacier
         g_pd3dDevice->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
         g_pd3dDevice->SetRenderState(D3DRS_ZFUNC, D3DCMP_LESS);
 
-        if (m_field15B8 & 0x100)
+        if (m_d3dCaps.StencilCaps & D3DSTENCILCAPS_TWOSIDED)
         {
             if (!lCaster)
             {
-                g_pd3dDevice->SetRenderState(D3DRS_CULLMODE, D3DCULL_CW);
+                g_pd3dDevice->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
                 g_pd3dDevice->SetRenderState(D3DRS_STENCILPASS, D3DSTENCILOP_KEEP);
                 g_pd3dDevice->SetRenderState(D3DRS_STENCILFAIL, D3DSTENCILOP_KEEP);
                 g_pd3dDevice->SetRenderState(D3DRS_STENCILZFAIL, D3DSTENCILOP_INCR);
                 g_pd3dDevice->SetRenderState(D3DRS_CCW_STENCILFAIL, D3DSTENCILOP_KEEP);
                 g_pd3dDevice->SetRenderState(D3DRS_CCW_STENCILPASS, D3DSTENCILOP_KEEP);
-                g_pd3dDevice->SetRenderState(D3DRS_CCW_STENCILZFAIL, D3DSTENCILOP_INCRSAT);
+                g_pd3dDevice->SetRenderState(D3DRS_CCW_STENCILZFAIL, D3DSTENCILOP_DECR);
             }
         }
         else if (lCaster == 1)
@@ -1337,11 +1379,11 @@ namespace Glacier
             g_pd3dDevice->SetRenderState(D3DRS_CULLMODE, D3DCULL_CCW);
             g_pd3dDevice->SetRenderState(D3DRS_STENCILPASS, D3DSTENCILOP_KEEP);
             g_pd3dDevice->SetRenderState(D3DRS_STENCILFAIL, D3DSTENCILOP_KEEP);
-            g_pd3dDevice->SetRenderState(D3DRS_STENCILZFAIL, D3DSTENCILOP_INCRSAT);
+            g_pd3dDevice->SetRenderState(D3DRS_STENCILZFAIL, D3DSTENCILOP_DECR);
         }
         else
         {
-            g_pd3dDevice->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+            g_pd3dDevice->SetRenderState(D3DRS_CULLMODE, D3DCULL_CW);
             g_pd3dDevice->SetRenderState(D3DRS_STENCILPASS, D3DSTENCILOP_KEEP);
             g_pd3dDevice->SetRenderState(D3DRS_STENCILFAIL, D3DSTENCILOP_KEEP);
             g_pd3dDevice->SetRenderState(D3DRS_STENCILZFAIL, D3DSTENCILOP_INCR);
@@ -1355,15 +1397,15 @@ namespace Glacier
         const auto lShadowMode = ZSharedResourcesD3D::g_pInstance->m_eShadowMode;
         if (lShadowMode)
         {
-            g_pd3dDevice->SetRenderTarget(0, m_pSurface16A4);
-            g_pd3dDevice->SetDepthStencilSurface(m_pSurface16A8);
+            g_pd3dDevice->SetRenderTarget(0, m_pBackBufferSurface);
+            g_pd3dDevice->SetDepthStencilSurface(m_pDepthStencilSurface);
             if (lShadowMode == ZSharedResourcesD3D::SHADOWMODE_COLOR)
             {
                 if (g_bD3DViewportInited)
                 {
                     g_bD3DViewportInited = false;
                     g_pd3dDevice->SetViewport(&g_sD3DViewport);
-                    SetProjection(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, false);
+                    SetScissorRect(0.0f, 0.0f, 0.0f, 0.0f, false);
                 }
             }
             else
@@ -1374,13 +1416,13 @@ namespace Glacier
         }
 
         g_pd3dDevice->SetRenderState(D3DRS_COLORWRITEENABLE, 15);
-        g_pd3dDevice->SetRenderState(D3DRS_ZFUNC, D3DCMP_GREATEREQUAL);
-        g_pd3dDevice->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
-        g_pd3dDevice->SetRenderState(D3DRS_STENCILFUNC, D3DCMP_NOTEQUAL);
+        g_pd3dDevice->SetRenderState(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
+        g_pd3dDevice->SetRenderState(D3DRS_CULLMODE, D3DCULL_CW);
+        g_pd3dDevice->SetRenderState(D3DRS_STENCILFUNC, D3DCMP_EQUAL);
         g_pd3dDevice->SetRenderState(D3DRS_STENCILREF, 128);
         g_pd3dDevice->SetRenderState(D3DRS_STENCILWRITEMASK, 0);
 
-        if (m_field15B8 & 0x100)
+        if (m_d3dCaps.StencilCaps & D3DSTENCILCAPS_TWOSIDED)
             g_pd3dDevice->SetRenderState(D3DRS_TWOSIDEDSTENCILMODE, FALSE);
     }
 
@@ -1416,7 +1458,7 @@ namespace Glacier
     // PC 0x00489810 (stencil-based mirror render setup)
     bool ZRenderWintelD3D::MirrorRenderBegin()
     {
-        if (!field_16AE)
+        if (!m_bStencilBufferAvailable)
             return false;
 
         g_pd3dDevice->Clear(0, nullptr, D3DCLEAR_STENCIL, 0xFF, 1.0f, 0);
@@ -1439,7 +1481,7 @@ namespace Glacier
     void ZRenderWintelD3D::MirrorRenderReflected()
     {
         g_pd3dDevice->SetRenderState(D3DRS_COLORWRITEENABLE, 7);  // state 0xA8
-        g_pd3dDevice->SetRenderState(D3DRS_STENCILFUNC, D3DCMP_NOTEQUAL); // state 0x38 = 3
+        g_pd3dDevice->SetRenderState(D3DRS_STENCILFUNC, D3DCMP_EQUAL); // state 0x38 = 3
         g_pd3dDevice->SetRenderState(D3DRS_STENCILWRITEMASK, 0);  // state 0x3B
     }
 
@@ -1471,7 +1513,7 @@ namespace Glacier
         g_pd3dDevice->SetRenderState(D3DRS_ZFUNC, D3DCMP_ALWAYS); // state 0x17 = 8
         g_pd3dDevice->SetRenderState(D3DRS_FOGENABLE, FALSE);
         g_pd3dDevice->SetRenderState(D3DRS_ZWRITEENABLE, TRUE);
-        g_pd3dDevice->SetRenderState(D3DRS_CULLMODE, D3DCULL_CW);
+        g_pd3dDevice->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
         g_pd3dDevice->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
         g_pd3dDevice->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
         g_pd3dDevice->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, aVertices, sizeof(SVertexXYZRHWColor));
@@ -1488,33 +1530,34 @@ namespace Glacier
 
     // PC 0x004899B0. Locks the offscreen texture's level-0 rect; reports the pitch through the
     // output parameters (the exact output layout follows the D3DSURFACE_DESC of the texture).
-    void* ZRenderWintelD3D::LockOffscreenSurface(unsigned int* pWidth, int* pHeight, int* pPitch, SZVRECT*)
+    void* ZRenderWintelD3D::LockOffscreenSurface(int* pPitch, unsigned int* pWidth, int* pHeight, SZVRECT*)
     {
-        D3DSURFACE_DESC sDesc;
-        m_pBinkVideoTextureD3D->GetLevelDesc(0, &sDesc);
-        D3DLOCKED_RECT sLockedRect;
-        m_pBinkVideoTextureD3D->LockRect(0, &sLockedRect, nullptr, 0);
+        D3DSURFACE_DESC sDesc {};
+        m_pBinkVideoTexture->GetLevelDesc(0, &sDesc);
+        D3DLOCKED_RECT sLockedRect {};
+        if (FAILED(m_pBinkVideoTexture->LockRect(0, &sLockedRect, nullptr, 0)))
+            return nullptr;
 
+        if (pPitch)
+            *pPitch = sLockedRect.Pitch;
         if (pWidth)
             *pWidth = sDesc.Width;
         if (pHeight)
-            *pHeight = sDesc.Height;
-        if (pPitch)
-            *pPitch = sLockedRect.Pitch;
+            *pHeight = static_cast<int>(sDesc.Height);
         return sLockedRect.pBits;
     }
 
     // PC 0x00489A10
     void ZRenderWintelD3D::UnlockOffscreenSurface(void*)
     {
-        m_pBinkVideoTextureD3D->UnlockRect(0);
+        m_pBinkVideoTexture->UnlockRect(0);
     }
 
     // PC 0x00489A30. Draws the offscreen surface as a centered, aspect-corrected textured quad.
     void ZRenderWintelD3D::BlitOffscreenSurface()
     {
         D3DSURFACE_DESC sDesc;
-        m_pBinkVideoTextureD3D->GetLevelDesc(0, &sDesc);
+        m_pBinkVideoTexture->GetLevelDesc(0, &sDesc);
 
         const float fAspectRatio = static_cast<float>(sDesc.Height) / static_cast<float>(sDesc.Width);
         const float fSizeX = static_cast<float>(GetSizeX());
@@ -1523,7 +1566,7 @@ namespace Glacier
 
         g_pd3dDevice->SetPixelShader(nullptr);
         g_pd3dDevice->SetRenderState(D3DRS_ZENABLE, FALSE);
-        g_pd3dDevice->SetTexture(0, m_pBinkVideoTextureD3D);
+        g_pd3dDevice->SetTexture(0, m_pBinkVideoTexture);
         g_pd3dDevice->SetTexture(1, nullptr);
         g_pd3dDevice->SetTexture(2, nullptr);
         g_pd3dDevice->SetTexture(3, nullptr);
@@ -1540,6 +1583,7 @@ namespace Glacier
         g_pd3dDevice->SetSamplerState(0, D3DSAMP_MAXMIPLEVEL, 0);
         g_pd3dDevice->SetSamplerState(0, D3DSAMP_MIPMAPLODBIAS, 0);
         ZDirect3DDevice::DrawPlane(g_pd3dDevice, 0.0f, fOffsetY, fSizeX, fSizeY, 0xFFFFFFFF, 0.0f, 1.0f, 1.0f);
+        g_pd3dDevice->SetTexture(0, nullptr);
         g_pd3dDevice->SetRenderState(D3DRS_ZENABLE, TRUE);
     }
 
@@ -1556,7 +1600,7 @@ namespace Glacier
             D3DUSAGE_DYNAMIC,
             D3DFMT_X8R8G8B8,
             D3DPOOL_DEFAULT,
-            &m_pBinkVideoTextureD3D,
+            &m_pBinkVideoTexture,
             nullptr);
         return true;
     }
@@ -1564,12 +1608,15 @@ namespace Glacier
     // PC 0x00489970
     void ZRenderWintelD3D::DestroyOffscreenSurface()
     {
-        if (m_pBinkVideoTextureD3D)
+        if (g_pd3dDevice)
+            g_pd3dDevice->SetTexture(0, nullptr);
+
+        if (m_pBinkVideoTexture)
         {
-            m_pBinkVideoTextureD3D->Release();
-            m_pBinkVideoTextureD3D = nullptr;
+            m_pBinkVideoTexture->Release();
+            m_pBinkVideoTexture = nullptr;
         }
-        m_pOffscreenSurface = 0;
+        m_bOffscreenSurfaceRequested = 0;
     }
 
     // PC slot 156 (stub)
@@ -1580,7 +1627,7 @@ namespace Glacier
 
     // PC 0x00489C90. Stencil shadow-volume caster start (states decoded from assembly); the
     // colour/depth shadow-map modes bind the shadow-map render targets instead.
-    unsigned int ZRenderWintelD3D::ShadowRenderCasterStart(unsigned int lCaster, unsigned int lPass, float fUnknown)
+    unsigned int ZRenderWintelD3D::ShadowRenderCasterStart(unsigned int lCaster, unsigned int lPass, bool bSetScissor)
     {
         g_pd3dDevice->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
 
@@ -1594,7 +1641,7 @@ namespace Glacier
                     g_pd3dDevice->SetTexture(i, nullptr);
 
                 IDirect3DSurface9* pSurface = nullptr;
-                auto* pColorMap = reinterpret_cast<IDirect3DTexture9*>(g_texShadowMapColor[lPass * 17 % 4].m_pUserData);
+                auto* pColorMap = reinterpret_cast<IDirect3DTexture9*>(g_texShadowMapColor[lPass].m_pUserData);
                 pColorMap->GetSurfaceLevel(0, &pSurface);
 
                 if (!g_bD3DViewportInited)
@@ -1607,7 +1654,7 @@ namespace Glacier
                 g_pd3dDevice->SetDepthStencilSurface(g_pShadowMapDepthBuffers);
                 g_pd3dDevice->Clear(0, nullptr, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, 0xFFFFFFFF, 1.0f, 0);
 
-                if (fUnknown != 0.0f)
+                if (bSetScissor)
                 {
                     // PC (0x00489C90) vtbl[412] = slot 103 = SetScissorRect: a near-fullscreen scissor
                     // inset by 1 pixel, limiting the shadow-map rendering to the square area.
@@ -1648,7 +1695,7 @@ namespace Glacier
         g_pd3dDevice->SetRenderState(D3DRS_STENCILMASK, 0xFFFFFFFF); // state 0x3A
         g_pd3dDevice->SetRenderState(D3DRS_STENCILWRITEMASK, 0xFFFFFFFF); // state 0x3B
 
-        if (m_field15B8 & 0x100)
+        if (m_d3dCaps.StencilCaps & D3DSTENCILCAPS_TWOSIDED)
         {
             g_pd3dDevice->SetRenderState(D3DRS_TWOSIDEDSTENCILMODE, TRUE); // state 0xB9
             g_pd3dDevice->SetRenderState(D3DRS_CCW_STENCILFUNC, D3DCMP_ALWAYS); // state 0xBD
@@ -1664,7 +1711,7 @@ namespace Glacier
         ZSharedResourcesD3D::g_pInstance->Allocate();
         g_pRenderDll->m_pMaterialBuffer->AllocateResources();
 
-        if (m_pOffscreenSurface)
+        if (m_bOffscreenSurfaceRequested)
             CreateOffscreenSurface(m_iOffscreenSurfaceWidth, m_iOffscreenSurfaceHeight);
     }
 

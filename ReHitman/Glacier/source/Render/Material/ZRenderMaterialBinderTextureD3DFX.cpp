@@ -212,6 +212,8 @@ namespace Glacier
             pD3DXEffect->SetTexture(m_hTexture, pD3DTexture);
         }
 
+
+
         if (m_hMinFilter)
         {
             uint32_t lMinFilter = m_lMinFilter;

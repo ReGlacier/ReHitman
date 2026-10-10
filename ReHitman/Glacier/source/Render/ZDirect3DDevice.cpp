@@ -139,6 +139,48 @@ namespace Glacier
 
         SStateCacheInitializer g_StateCacheInitializer;
 
+        const char* GetD3DErrorName(HRESULT hResult)
+        {
+            switch (hResult)
+            {
+            case D3DERR_CONFLICTINGRENDERSTATE: return "D3DERR_CONFLICTINGRENDERSTATE";
+            case D3DERR_CONFLICTINGTEXTUREFILTER: return "D3DERR_CONFLICTINGTEXTUREFILTER";
+            case D3DERR_CONFLICTINGTEXTUREPALETTE: return "D3DERR_CONFLICTINGTEXTUREPALETTE";
+            case D3DERR_DEVICELOST: return "D3DERR_DEVICELOST";
+            case D3DERR_DEVICENOTRESET: return "D3DERR_DEVICENOTRESET";
+            case D3DERR_DRIVERINTERNALERROR: return "D3DERR_DRIVERINTERNALERROR";
+            case D3DERR_INVALIDCALL: return "D3DERR_INVALIDCALL";
+            case D3DERR_INVALIDDEVICE: return "D3DERR_INVALIDDEVICE";
+            case D3DERR_MOREDATA: return "D3DERR_MOREDATA";
+            case D3DERR_NOTAVAILABLE: return "D3DERR_NOTAVAILABLE";
+            case D3DERR_NOTFOUND: return "D3DERR_NOTFOUND";
+            case D3DERR_OUTOFVIDEOMEMORY: return "D3DERR_OUTOFVIDEOMEMORY";
+            case D3DERR_TOOMANYOPERATIONS: return "D3DERR_TOOMANYOPERATIONS";
+            case D3DERR_UNSUPPORTEDALPHAARG: return "D3DERR_UNSUPPORTEDALPHAARG";
+            case D3DERR_UNSUPPORTEDALPHAOPERATION: return "D3DERR_UNSUPPORTEDALPHAOPERATION";
+            case D3DERR_UNSUPPORTEDCOLORARG: return "D3DERR_UNSUPPORTEDCOLORARG";
+            case D3DERR_UNSUPPORTEDCOLOROPERATION: return "D3DERR_UNSUPPORTEDCOLOROPERATION";
+            case D3DERR_UNSUPPORTEDFACTORVALUE: return "D3DERR_UNSUPPORTEDFACTORVALUE";
+            case D3DERR_UNSUPPORTEDTEXTUREFILTER: return "D3DERR_UNSUPPORTEDTEXTUREFILTER";
+            case E_INVALIDARG: return "E_INVALIDARG";
+            case E_OUTOFMEMORY: return "E_OUTOFMEMORY";
+            default: return "unknown error";
+            }
+        }
+
+        HRESULT CheckD3DResult(const char* pCall, HRESULT hResult)
+        {
+            if (FAILED(hResult))
+            {
+                ZERROR("D3D9 call failed: %s -> %s (0x%08lX)",
+                    pCall, GetD3DErrorName(hResult), static_cast<unsigned long>(hResult));
+            }
+            return hResult;
+        }
+
+#define RETURN_D3D_CALL(call) return CheckD3DResult(#call, (call))
+#define CHECK_D3D_CALL(call) CheckD3DResult(#call, (call))
+
         // PC sub_4903B0: after a device BeginScene, reset the tracked render/texture/sampler
         // cache call+set counters (the cached values themselves are re-applied below).
         void ResetStateCaches()
@@ -180,8 +222,9 @@ namespace Glacier
                 if (entry.dwEnabled)
                 {
                     const uint32_t dwValue = entry.dwUnused;
-                    entry.dwValue = dwValue;
-                    pDevice->SetRenderState(static_cast<D3DRENDERSTATETYPE>(i), dwValue);
+                    const HRESULT hResult = CHECK_D3D_CALL(pDevice->SetRenderState(static_cast<D3DRENDERSTATETYPE>(i), dwValue));
+                    if (SUCCEEDED(hResult))
+                        entry.dwValue = dwValue;
                 }
             }
         }
@@ -206,8 +249,9 @@ namespace Glacier
                     if (entry.dwEnabled)
                     {
                         const uint32_t dwValue = entry.dwUnused;
-                        entry.dwValue = dwValue;
-                        pDevice->SetSamplerState(s, static_cast<D3DSAMPLERSTATETYPE>(st), dwValue);
+                        const HRESULT hResult = CHECK_D3D_CALL(pDevice->SetSamplerState(s, static_cast<D3DSAMPLERSTATETYPE>(st), dwValue));
+                        if (SUCCEEDED(hResult))
+                            entry.dwValue = dwValue;
                     }
                 }
             }
@@ -224,7 +268,7 @@ namespace Glacier
     // re-applies the cached render/sampler states (the device reset them on BeginScene).
     HRESULT ZDirect3DDevice::BeginScene()
     {
-        const HRESULT hResult = m_pDevice->BeginScene();
+        const HRESULT hResult = CheckD3DResult("IDirect3DDevice9::BeginScene", m_pDevice->BeginScene());
         if (!hResult)
         {
             ResetStateCaches();
@@ -236,7 +280,7 @@ namespace Glacier
 
     HRESULT ZDirect3DDevice::EndScene()
     {
-        return m_pDevice->EndScene();
+        RETURN_D3D_CALL(m_pDevice->EndScene());
     }
 
     void ZDirect3DDevice::SynchronizeStateCaches()
@@ -247,27 +291,27 @@ namespace Glacier
 
     HRESULT ZDirect3DDevice::ColorFill(IDirect3DSurface9* pSurface, const RECT* pRect, D3DCOLOR dwColor)
     {
-        return m_pDevice->ColorFill(pSurface, pRect, dwColor);
+        RETURN_D3D_CALL(m_pDevice->ColorFill(pSurface, pRect, dwColor));
     }
 
     HRESULT ZDirect3DDevice::TestCooperativeLevel()
     {
-        return m_pDevice->TestCooperativeLevel();
+        RETURN_D3D_CALL(m_pDevice->TestCooperativeLevel());
     }
 
     HRESULT ZDirect3DDevice::CreateAdditionalSwapChain(D3DPRESENT_PARAMETERS* pPresentParameters, IDirect3DSwapChain9** ppSwapChain)
     {
-        return m_pDevice->CreateAdditionalSwapChain(pPresentParameters, ppSwapChain);
+        RETURN_D3D_CALL(m_pDevice->CreateAdditionalSwapChain(pPresentParameters, ppSwapChain));
     }
 
     HRESULT ZDirect3DDevice::GetSwapChain(UINT iSwapChain, IDirect3DSwapChain9** ppSwapChain)
     {
-        return m_pDevice->GetSwapChain(iSwapChain, ppSwapChain);
+        RETURN_D3D_CALL(m_pDevice->GetSwapChain(iSwapChain, ppSwapChain));
     }
 
     HRESULT ZDirect3DDevice::CreateRenderTarget(UINT iWidth, UINT iHeight, D3DFORMAT format, D3DMULTISAMPLE_TYPE multiSample, DWORD msQuality, BOOL bLockable, IDirect3DSurface9** ppSurface, HANDLE* pSharedHandle)
     {
-        return m_pDevice->CreateRenderTarget(iWidth, iHeight, format, multiSample, msQuality, bLockable, ppSurface, pSharedHandle);
+        RETURN_D3D_CALL(m_pDevice->CreateRenderTarget(iWidth, iHeight, format, multiSample, msQuality, bLockable, ppSurface, pSharedHandle));
     }
 
     STDMETHODIMP ZDirect3DDevice::QueryInterface(REFIID riid, void** ppvObject)
@@ -302,35 +346,37 @@ namespace Glacier
 
     STDMETHODIMP ZDirect3DDevice::SetTransform(D3DTRANSFORMSTATETYPE State, const D3DMATRIX* pMatrix)
     {
-        return m_pDevice->SetTransform(State, pMatrix);
+        RETURN_D3D_CALL(m_pDevice->SetTransform(State, pMatrix));
     }
 
     STDMETHODIMP ZDirect3DDevice::SetMaterial(const D3DMATERIAL9* pMaterial)
     {
-        return m_pDevice->SetMaterial(pMaterial);
+        RETURN_D3D_CALL(m_pDevice->SetMaterial(pMaterial));
     }
 
     STDMETHODIMP ZDirect3DDevice::SetLight(DWORD Index, const D3DLIGHT9* pLight)
     {
-        return m_pDevice->SetLight(Index, pLight);
+        RETURN_D3D_CALL(m_pDevice->SetLight(Index, pLight));
     }
 
     STDMETHODIMP ZDirect3DDevice::LightEnable(DWORD Index, BOOL Enable)
     {
-        return m_pDevice->LightEnable(Index, Enable);
+        RETURN_D3D_CALL(m_pDevice->LightEnable(Index, Enable));
     }
 
     STDMETHODIMP ZDirect3DDevice::SetRenderState(D3DRENDERSTATETYPE State, DWORD Value)
     {
         if (State >= kRenderStateCount)
         {
-            ZASSERT(false);
+            ZSAFE_ASSERT(false);
+            return CheckD3DResult("IDirect3DDevice9::SetRenderState (state out of range)", D3DERR_INVALIDCALL);
         }
 
         SStateCacheEntry& entry = g_RenderStateCache.aEntries[State];
         if (!entry.dwEnabled)
         {
-            ZASSERT(false);
+            ZSAFE_ASSERT(false);
+            return CheckD3DResult("IDirect3DDevice9::SetRenderState (unregistered state)", D3DERR_INVALIDCALL);
         }
 
         ++entry.dwCallCount;
@@ -340,15 +386,18 @@ namespace Glacier
         }
 
         ++entry.dwSetCount;
-        entry.dwValue = Value;
-        return m_pDevice->SetRenderState(State, Value);
+        const HRESULT hResult = CheckD3DResult("IDirect3DDevice9::SetRenderState", m_pDevice->SetRenderState(State, Value));
+        if (SUCCEEDED(hResult))
+            entry.dwValue = Value;
+        return hResult;
     }
 
     STDMETHODIMP ZDirect3DDevice::SetTexture(DWORD Stage, IDirect3DBaseTexture9* pTexture)
     {
         if (Stage >= kTextureStageCount)
         {
-            ZASSERT(false);
+            ZSAFE_ASSERT(false);
+            return CheckD3DResult("IDirect3DDevice9::SetTexture (stage out of range)", D3DERR_INVALIDCALL);
         }
 
         STextureStageCacheEntry& stage = g_TextureStateCache.aStages[Stage];
@@ -358,16 +407,19 @@ namespace Glacier
             return S_OK;
         }
 
-        stage.pTexture = pTexture;
         ++g_TextureStateCache.dwSetTextureSets;
-        return m_pDevice->SetTexture(Stage, pTexture);
+        const HRESULT hResult = CheckD3DResult("IDirect3DDevice9::SetTexture", m_pDevice->SetTexture(Stage, pTexture));
+        if (SUCCEEDED(hResult))
+            stage.pTexture = pTexture;
+        return hResult;
     }
 
     STDMETHODIMP ZDirect3DDevice::SetTextureStageState(DWORD Stage, D3DTEXTURESTAGESTATETYPE Type, DWORD Value)
     {
-        if (Stage >= kTextureStageCount)
+        if (Stage >= kTextureStageCount || Type >= kTextureStageStateSlots)
         {
-            ZASSERT(false);
+            ZSAFE_ASSERT(false);
+            return CheckD3DResult("IDirect3DDevice9::SetTextureStageState (index out of range)", D3DERR_INVALIDCALL);
         }
 
         STextureStageCacheEntry& stage = g_TextureStateCache.aStages[Stage];
@@ -377,22 +429,26 @@ namespace Glacier
             return S_OK;
         }
 
-        stage.dwStateValues[Type] = Value;
         ++g_TextureStateCache.dwSetTextureStageStateSets;
-        return m_pDevice->SetTextureStageState(Stage, Type, Value);
+        const HRESULT hResult = CheckD3DResult("IDirect3DDevice9::SetTextureStageState", m_pDevice->SetTextureStageState(Stage, Type, Value));
+        if (SUCCEEDED(hResult))
+            stage.dwStateValues[Type] = Value;
+        return hResult;
     }
 
     STDMETHODIMP ZDirect3DDevice::SetSamplerState(DWORD Sampler, D3DSAMPLERSTATETYPE Type, DWORD Value)
     {
-        if (Sampler >= kSamplerCount)
+        if (Sampler >= kSamplerCount || Type >= kSamplerStateRecords)
         {
-            ZASSERT(false);
+            ZSAFE_ASSERT(false);
+            return CheckD3DResult("IDirect3DDevice9::SetSamplerState (index out of range)", D3DERR_INVALIDCALL);
         }
 
         SStateCacheEntry& entry = g_SamplerStateCache.aEntries[Sampler * kSamplerStateRecords + Type];
         if (!entry.dwEnabled)
         {
-            ZASSERT(false);
+            ZSAFE_ASSERT(false);
+            return CheckD3DResult("IDirect3DDevice9::SetSamplerState (unregistered state)", D3DERR_INVALIDCALL);
         }
 
         ++entry.dwCallCount;
@@ -402,183 +458,185 @@ namespace Glacier
         }
 
         ++entry.dwSetCount;
-        entry.dwValue = Value;
-        return m_pDevice->SetSamplerState(Sampler, Type, Value);
+        const HRESULT hResult = CheckD3DResult("IDirect3DDevice9::SetSamplerState", m_pDevice->SetSamplerState(Sampler, Type, Value));
+        if (SUCCEEDED(hResult))
+            entry.dwValue = Value;
+        return hResult;
     }
 
     STDMETHODIMP ZDirect3DDevice::SetNPatchMode(FLOAT NumSegments)
     {
-        return m_pDevice->SetNPatchMode(NumSegments);
+        RETURN_D3D_CALL(m_pDevice->SetNPatchMode(NumSegments));
     }
 
     STDMETHODIMP ZDirect3DDevice::SetFVF(DWORD FVF)
     {
-        return m_pDevice->SetFVF(FVF);
+        RETURN_D3D_CALL(m_pDevice->SetFVF(FVF));
     }
 
     STDMETHODIMP ZDirect3DDevice::SetVertexShader(IDirect3DVertexShader9* pShader)
     {
-        return m_pDevice->SetVertexShader(pShader);
+        RETURN_D3D_CALL(m_pDevice->SetVertexShader(pShader));
     }
 
     STDMETHODIMP ZDirect3DDevice::SetVertexShaderConstantF(UINT Register, const FLOAT* pConstantData, UINT RegisterCount)
     {
-        return m_pDevice->SetVertexShaderConstantF(Register, pConstantData, RegisterCount);
+        RETURN_D3D_CALL(m_pDevice->SetVertexShaderConstantF(Register, pConstantData, RegisterCount));
     }
 
     STDMETHODIMP ZDirect3DDevice::SetVertexShaderConstantI(UINT Register, const INT* pConstantData, UINT RegisterCount)
     {
-        return m_pDevice->SetVertexShaderConstantI(Register, pConstantData, RegisterCount);
+        RETURN_D3D_CALL(m_pDevice->SetVertexShaderConstantI(Register, pConstantData, RegisterCount));
     }
 
     STDMETHODIMP ZDirect3DDevice::SetVertexShaderConstantB(UINT Register, const BOOL* pConstantData, UINT RegisterCount)
     {
-        return m_pDevice->SetVertexShaderConstantB(Register, pConstantData, RegisterCount);
+        RETURN_D3D_CALL(m_pDevice->SetVertexShaderConstantB(Register, pConstantData, RegisterCount));
     }
 
     STDMETHODIMP ZDirect3DDevice::SetPixelShader(IDirect3DPixelShader9* pShader)
     {
-        return m_pDevice->SetPixelShader(pShader);
+        RETURN_D3D_CALL(m_pDevice->SetPixelShader(pShader));
     }
 
     STDMETHODIMP ZDirect3DDevice::SetPixelShaderConstantF(UINT Register, const FLOAT* pConstantData, UINT RegisterCount)
     {
-        return m_pDevice->SetPixelShaderConstantF(Register, pConstantData, RegisterCount);
+        RETURN_D3D_CALL(m_pDevice->SetPixelShaderConstantF(Register, pConstantData, RegisterCount));
     }
 
     STDMETHODIMP ZDirect3DDevice::SetPixelShaderConstantI(UINT Register, const INT* pConstantData, UINT RegisterCount)
     {
-        return m_pDevice->SetPixelShaderConstantI(Register, pConstantData, RegisterCount);
+        RETURN_D3D_CALL(m_pDevice->SetPixelShaderConstantI(Register, pConstantData, RegisterCount));
     }
 
     STDMETHODIMP ZDirect3DDevice::SetPixelShaderConstantB(UINT Register, const BOOL* pConstantData, UINT RegisterCount)
     {
-        return m_pDevice->SetPixelShaderConstantB(Register, pConstantData, RegisterCount);
+        RETURN_D3D_CALL(m_pDevice->SetPixelShaderConstantB(Register, pConstantData, RegisterCount));
     }
 
     HRESULT ZDirect3DDevice::Reset(D3DPRESENT_PARAMETERS* pPresentationParameters)
     {
-        return m_pDevice->Reset(pPresentationParameters);
+        RETURN_D3D_CALL(m_pDevice->Reset(pPresentationParameters));
     }
 
     HRESULT ZDirect3DDevice::Clear(DWORD dwCount, const D3DRECT* pRect, DWORD dwFlags, D3DCOLOR Color, float fZ, DWORD dwStencil)
     {
-        return m_pDevice->Clear(dwCount, pRect, dwFlags, Color, fZ, dwStencil);
+        RETURN_D3D_CALL(m_pDevice->Clear(dwCount, pRect, dwFlags, Color, fZ, dwStencil));
     }
 
     HRESULT ZDirect3DDevice::StretchRect(IDirect3DSurface9* pSourceSurface, const RECT* pSourceRect, IDirect3DSurface9* pDestSurface, const RECT* pDestRect, D3DTEXTUREFILTERTYPE Filter)
     {
-        return m_pDevice->StretchRect(pSourceSurface, pSourceRect, pDestSurface, pDestRect, Filter);
+        RETURN_D3D_CALL(m_pDevice->StretchRect(pSourceSurface, pSourceRect, pDestSurface, pDestRect, Filter));
     }
 
     HRESULT ZDirect3DDevice::SetRenderTarget(DWORD dwRenderTargetIndex, IDirect3DSurface9* pRenderTarget)
     {
-        return m_pDevice->SetRenderTarget(dwRenderTargetIndex, pRenderTarget);
+        RETURN_D3D_CALL(m_pDevice->SetRenderTarget(dwRenderTargetIndex, pRenderTarget));
     }
 
     HRESULT ZDirect3DDevice::GetRenderTarget(DWORD dwRenderTargetIndex, IDirect3DSurface9** ppRenderTarget)
     {
-        return m_pDevice->GetRenderTarget(dwRenderTargetIndex, ppRenderTarget);
+        RETURN_D3D_CALL(m_pDevice->GetRenderTarget(dwRenderTargetIndex, ppRenderTarget));
     }
 
     HRESULT ZDirect3DDevice::SetDepthStencilSurface(IDirect3DSurface9* pNewZStencil)
     {
-        return m_pDevice->SetDepthStencilSurface(pNewZStencil);
+        RETURN_D3D_CALL(m_pDevice->SetDepthStencilSurface(pNewZStencil));
     }
 
     HRESULT ZDirect3DDevice::GetDepthStencilSurface(IDirect3DSurface9** ppZStencilSurface)
     {
-        return m_pDevice->GetDepthStencilSurface(ppZStencilSurface);
+        RETURN_D3D_CALL(m_pDevice->GetDepthStencilSurface(ppZStencilSurface));
     }
 
     HRESULT ZDirect3DDevice::SetViewport(const D3DVIEWPORT9* pViewport)
     {
-        return m_pDevice->SetViewport(pViewport);
+        RETURN_D3D_CALL(m_pDevice->SetViewport(pViewport));
     }
 
     HRESULT ZDirect3DDevice::GetViewport(D3DVIEWPORT9* pViewport)
     {
-        return m_pDevice->GetViewport(pViewport);
+        RETURN_D3D_CALL(m_pDevice->GetViewport(pViewport));
     }
 
     HRESULT ZDirect3DDevice::SetScissorRect(const RECT* pRect)
     {
-        return m_pDevice->SetScissorRect(pRect);
+        RETURN_D3D_CALL(m_pDevice->SetScissorRect(pRect));
     }
 
     HRESULT ZDirect3DDevice::DrawPrimitive(D3DPRIMITIVETYPE PrimitiveType, UINT StartVertex, UINT PrimitiveCount)
     {
-        return m_pDevice->DrawPrimitive(PrimitiveType, StartVertex, PrimitiveCount);
+        RETURN_D3D_CALL(m_pDevice->DrawPrimitive(PrimitiveType, StartVertex, PrimitiveCount));
     }
 
     HRESULT ZDirect3DDevice::DrawPrimitiveUP(D3DPRIMITIVETYPE PrimitiveType, UINT PrimitiveCount, const void* pVertexStreamZeroData, UINT VertexStreamZeroStride)
     {
-        return m_pDevice->DrawPrimitiveUP(PrimitiveType, PrimitiveCount, pVertexStreamZeroData, VertexStreamZeroStride);
+        RETURN_D3D_CALL(m_pDevice->DrawPrimitiveUP(PrimitiveType, PrimitiveCount, pVertexStreamZeroData, VertexStreamZeroStride));
     }
 
     HRESULT ZDirect3DDevice::SetVertexDeclaration(IDirect3DVertexDeclaration9* pDecl)
     {
-        return m_pDevice->SetVertexDeclaration(pDecl);
+        RETURN_D3D_CALL(m_pDevice->SetVertexDeclaration(pDecl));
     }
 
     HRESULT ZDirect3DDevice::SetIndices(IDirect3DIndexBuffer9* pIndexBuffer)
     {
-        return m_pDevice->SetIndices(pIndexBuffer);
+        RETURN_D3D_CALL(m_pDevice->SetIndices(pIndexBuffer));
     }
 
     HRESULT ZDirect3DDevice::SetStreamSource(uint32_t lStreamNumber, IDirect3DVertexBuffer9* pVertexBuffer, uint32_t lOffset, uint32_t lStride)
     {
-        return m_pDevice->SetStreamSource(lStreamNumber, pVertexBuffer, lOffset, lStride);
+        RETURN_D3D_CALL(m_pDevice->SetStreamSource(lStreamNumber, pVertexBuffer, lOffset, lStride));
     }
 
     HRESULT ZDirect3DDevice::CreateTexture(UINT iWidth, UINT iHeight, UINT iLevels, DWORD dwUsage, D3DFORMAT format, D3DPOOL pool, IDirect3DTexture9** pOutTexture, HANDLE* pHandle)
     {
-        return m_pDevice->CreateTexture(iWidth, iHeight, iLevels, dwUsage, format, pool, pOutTexture, pHandle);
+        RETURN_D3D_CALL(m_pDevice->CreateTexture(iWidth, iHeight, iLevels, dwUsage, format, pool, pOutTexture, pHandle));
     }
 
     HRESULT ZDirect3DDevice::CreateCubeTexture(UINT iEdgeLength, UINT iLevels, DWORD dwUsage, D3DFORMAT format, D3DPOOL pool, IDirect3DCubeTexture9** pOutTexture, HANDLE* pHandle)
     {
-        return m_pDevice->CreateCubeTexture(iEdgeLength, iLevels, dwUsage, format, pool, pOutTexture, pHandle);
+        RETURN_D3D_CALL(m_pDevice->CreateCubeTexture(iEdgeLength, iLevels, dwUsage, format, pool, pOutTexture, pHandle));
     }
 
     HRESULT ZDirect3DDevice::CreateVertexBuffer(UINT Length, DWORD Usage, DWORD FVF, D3DPOOL Pool, IDirect3DVertexBuffer9** pOutVertexBuffer, HANDLE* pHandle)
     {
-        return m_pDevice->CreateVertexBuffer(Length, Usage, FVF, Pool, pOutVertexBuffer, pHandle);
+        RETURN_D3D_CALL(m_pDevice->CreateVertexBuffer(Length, Usage, FVF, Pool, pOutVertexBuffer, pHandle));
     }
 
     HRESULT ZDirect3DDevice::CreateIndexBuffer(UINT Length, DWORD Usage, D3DFORMAT Format, D3DPOOL Pool, IDirect3DIndexBuffer9** pOutIndexBuffer, HANDLE* pHandle)
     {
-        return m_pDevice->CreateIndexBuffer(Length, Usage, Format, Pool, pOutIndexBuffer, pHandle);
+        RETURN_D3D_CALL(m_pDevice->CreateIndexBuffer(Length, Usage, Format, Pool, pOutIndexBuffer, pHandle));
     }
 
-    HRESULT ZDirect3DDevice::CreateVertexDeclaration(D3DVERTEXELEMENT9* pVertexElements, IDirect3DVertexDeclaration9** ppDecl)
+    HRESULT ZDirect3DDevice::CreateVertexDeclaration(const D3DVERTEXELEMENT9* pVertexElements, IDirect3DVertexDeclaration9** ppDecl)
     {
-        return m_pDevice->CreateVertexDeclaration(pVertexElements, ppDecl);
+        RETURN_D3D_CALL(m_pDevice->CreateVertexDeclaration(pVertexElements, ppDecl));
     }
 
     HRESULT ZDirect3DDevice::CreateVertexShader(DWORD* pFunction, IDirect3DVertexShader9** ppShader)
     {
-        return m_pDevice->CreateVertexShader(pFunction, ppShader);
+        RETURN_D3D_CALL(m_pDevice->CreateVertexShader(pFunction, ppShader));
     }
 
     HRESULT ZDirect3DDevice::CreatePixelShader(DWORD* pFunction, IDirect3DPixelShader9** ppShader)
     {
-        return m_pDevice->CreatePixelShader(pFunction, ppShader);
+        RETURN_D3D_CALL(m_pDevice->CreatePixelShader(pFunction, ppShader));
     }
     
     HRESULT ZDirect3DDevice::DrawIndexedPrimitive(D3DPRIMITIVETYPE ePrimitiveType, INT BaseVertexIndex, UINT MinVertexIndex, UINT NumVertices, UINT startIndex, UINT primCount)
     {
-        return m_pDevice->DrawIndexedPrimitive(ePrimitiveType, BaseVertexIndex, MinVertexIndex, NumVertices, startIndex, primCount);
+        RETURN_D3D_CALL(m_pDevice->DrawIndexedPrimitive(ePrimitiveType, BaseVertexIndex, MinVertexIndex, NumVertices, startIndex, primCount));
     }
 
     HRESULT ZDirect3DDevice::CreateDepthStencilSurface(DWORD lWidth, DWORD lHeight, _D3DFORMAT Format, _D3DMULTISAMPLE_TYPE MutlisampleType, DWORD Quality, bool Discard, IDirect3DSurface9** ppSurface, HANDLE* pHandle)
     {
-        return m_pDevice->CreateDepthStencilSurface(lWidth, lHeight, Format, MutlisampleType, Quality, Discard, ppSurface, pHandle);
+        RETURN_D3D_CALL(m_pDevice->CreateDepthStencilSurface(lWidth, lHeight, Format, MutlisampleType, Quality, Discard, ppSurface, pHandle));
     }
 
     HRESULT ZDirect3DDevice::GetDeviceCaps(D3DCAPS9* pCaps)
     {
-        return m_pDevice->GetDeviceCaps(pCaps);
+        RETURN_D3D_CALL(m_pDevice->GetDeviceCaps(pCaps));
     }
 
     void ZDirect3DDevice::SetGammaRamp(UINT iSwapChain, DWORD dwFlags, const D3DGAMMARAMP* pRamp)
@@ -588,7 +646,7 @@ namespace Glacier
 
     HRESULT ZDirect3DDevice::CreateOffscreenPlainSurface(UINT iWidth, UINT iHeight, D3DFORMAT format, D3DPOOL pool, IDirect3DSurface9** ppSurface, HANDLE* pSharedHandle)
     {
-        return m_pDevice->CreateOffscreenPlainSurface(iWidth, iHeight, format, pool, ppSurface, pSharedHandle);
+        RETURN_D3D_CALL(m_pDevice->CreateOffscreenPlainSurface(iWidth, iHeight, format, pool, ppSurface, pSharedHandle));
     }
 
     // PC 0x004A4D50. Draws a textured quad (XYZRHW | DIFFUSE | TEX1) into g_pVBPDT1.

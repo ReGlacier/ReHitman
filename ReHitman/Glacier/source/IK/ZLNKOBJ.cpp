@@ -18,6 +18,7 @@
 #include <Glacier/Audio/ZSoundDllBase.h>
 #include <Glacier/Serializer/ISerializerStream.h>
 #include <Glacier/Items/ZItem.h>
+#include <Glacier/GameBase/ZActor.h>
 #include <Glacier/Geom/ZGROUP.h>
 #include <Glacier/Geom/ZEngineGeomControl.h>
 #include <Glacier/ZSTL/ZFilePath.h>
@@ -571,26 +572,58 @@ namespace Glacier
         if (!UpdateAnimationsAndGroundLink(-1.0f))
             return;
 
+        for (const float component : m_Ground._Mat.data)
+            ZASSERT(std::isfinite(component));
+        ZASSERT(std::isfinite(m_Ground._Pos.x));
+        ZASSERT(std::isfinite(m_Ground._Pos.y));
+        ZASSERT(std::isfinite(m_Ground._Pos.z));
+        ZASSERT(vlen(m_Ground._Pos.Get()) < 1000000.0f);
+
         ZGROUP* pParent = Parent();
         if (!pParent)
             return;
         ZMat3x3 parentMat;
         ZVector3 parentPos;
         pParent->GetMatPos(parentMat, parentPos);
+        for (const float component : parentMat.data)
+            ZASSERT(std::isfinite(component));
+        ZASSERT(std::isfinite(parentPos.x));
+        ZASSERT(std::isfinite(parentPos.y));
+        ZASSERT(std::isfinite(parentPos.z));
+        ZASSERT(vlen(parentPos.Get()) < 1000000.0f);
+
         ZMat3x3 resultMat;
         ZVector3 resultPos;
         mmmul(resultMat, m_Ground._Mat, parentMat);
         vmmul(resultPos, m_Ground._Pos, parentMat);
         resultPos += parentPos;
-        vcross(resultMat.YAxis(), resultMat.XAxis(), resultMat.ZAxis());
-        vcross(resultMat.XAxis(), resultMat.ZAxis(), resultMat.YAxis());
-        vnorm(resultMat.ZAxis());
-        vnorm(resultMat.YAxis());
-        vnorm(resultMat.XAxis());
+        for (const float component : resultMat.data)
+            ZASSERT(std::isfinite(component));
+        ZASSERT(std::isfinite(resultPos.x));
+        ZASSERT(std::isfinite(resultPos.y));
+        ZASSERT(std::isfinite(resultPos.z));
+        ZASSERT(vlen(resultPos.Get()) < 1000000.0f);
 
-        // TODO: Finish this place after ZActor will be reversed
-        // Actors set their grandparent root transform; other links set the parent local transform.
-        pParent->SetMatPos(resultMat, resultPos);
+        vcross(resultMat.YAxis(), resultMat.ZAxis(), resultMat.XAxis());
+        vcross(resultMat.ZAxis(), resultMat.XAxis(), resultMat.YAxis());
+        vnorm(resultMat.XAxis());
+        vnorm(resultMat.YAxis());
+        vnorm(resultMat.ZAxis());
+
+        for (const float component : resultMat.data)
+            ZASSERT(std::isfinite(component));
+
+        if (IsDerivedFrom<ZActor>())
+        {
+            ZGROUP* pGrandParent = pParent->BaseGeom()->ParentGroup();
+            ZASSERT(pGrandParent);
+            pGrandParent->GetRootMatPos(resultMat, resultPos);
+            pParent->SetRootTM(resultMat, resultPos);
+        }
+        else
+        {
+            pParent->SetMatPos(resultMat, resultPos);
+        }
     }
 
     void ZLNKOBJ::Invisible()

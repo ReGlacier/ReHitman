@@ -60,10 +60,17 @@ namespace Glacier
     class ZRenderMaterialSubClassSpritesArrayD3D : public ZRenderMaterialSubClassD3D
     {
     public:
-        using ZRenderMaterialSubClassD3D::ZRenderMaterialSubClassD3D;
+        ZRenderMaterialSubClassSpritesArrayD3D(const char* pszName, ZRenderMaterialClass* pMaterialClass,
+            uint16_t lObjectType, uint16_t lObjectSubType, uint32_t lMaterialFlags);
+        ~ZRenderMaterialSubClassSpritesArrayD3D() override;
+        uint32_t Begin(uint32_t lLayerIndex, const ZRenderContext* pCtx) override;
 
         GLACIER_MATERIAL_SUB_CLASS_CREATOR(ZRenderObjectSpritesArrayD3D)
+
+        IDirect3DVertexDeclaration9* m_pVertexDeclaration;
     };
+    RE_VERIFY_OFFSET(ZRenderMaterialSubClassSpritesArrayD3D, m_pVertexDeclaration, 0xE4);
+    RE_VERIFY_SIZE(ZRenderMaterialSubClassSpritesArrayD3D, 0xE8);
 
     class ZRenderMaterialSubClassSpritesArraySnowD3D : public ZRenderMaterialSubClassSpritesArrayD3D
     {

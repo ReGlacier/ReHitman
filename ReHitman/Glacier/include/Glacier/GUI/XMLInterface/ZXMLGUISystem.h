@@ -64,6 +64,9 @@ namespace Glacier
         static const RTP::ZPropertyInfo& Properties();
 
         // ZEventBase
+        void Init() override;
+        void Init2() override;
+        void FrameUpdate() override;
         int Command(Glacier::ZMSGID command, Glacier::ZDATA data) override;
 
         // CWinEvent<ZWINDOW>
@@ -101,6 +104,7 @@ namespace Glacier
         void Set2DBackgroundCamClear(bool bCamClear);
         bool Get2DBackgroundCamClear() const;
         void HandleCachedFunctions();
+        void InvalidateTopWindow();
         void ActivateMenu(const char* pszMenuName, bool bShowMouse);
         void RollBack(const char* pszWindowName, const char* pszPushWindowName, bool bPushWindow, bool bKeepRollbackWindow);
 
@@ -130,15 +134,16 @@ namespace Glacier
         ZCAMERA* m_pMenuCam; // +0x438
         ZCAMERA* m_pDialogCam; // +0x43c
         ZCAMERA* m_pTRCCam; // +0x440
-        SOpenWindowParams m_OpenWindowParams; // +0x444
-        SCloseWindowParams m_CloseWindowParams; // +0x458
-        SRollBackParams m_RollBackParams; // +0x45c
-        SMenuLayer m_aMenuLayer[3]; // +0x47c - Verified by constructor vector init at +0x480
-        RE_ADD_PADDING(4); // +0x560..0x563
+        ZCAMERA* m_pMouseCam; // +0x444
+        SOpenWindowParams m_OpenWindowParams; // +0x448
+        SCloseWindowParams m_CloseWindowParams; // +0x45C
+        SRollBackParams m_RollBackParams; // +0x460
+        SMenuLayer m_aMenuLayer[3]; // +0x480
         int32_t m_eCurrentLayer; // +0x564 - Verified by ChangeLayer (DWORD index 0x159)
         bool m_bWindowPush; // +0x568
         bool m_bRollBack; // +0x569
-        RE_ADD_PADDING(2); // +0x56A..0x56B
+        bool m_bInvalidatingWindow; // +0x56A
+        bool m_bInvalidateWindowPending; // +0x56B
         IWindowInterface* m_apTRCWindows[4]; // +0x56C
         int32_t m_iNumOfTRCWindows; // +0x57C
     };
@@ -151,9 +156,13 @@ namespace Glacier
     RE_VERIFY_OFFSET(ZXMLGUISystem, m_pMenuElements, 0x428); // Verified by ZXMLGUISystem::ZXMLGUISystem
     RE_VERIFY_OFFSET(ZXMLGUISystem, m_bAddBackgroundCamAnd3DCams, 0x433); // Verified by ZXMLGUISystem::Command ("CreateViews" command impl)
     RE_VERIFY_OFFSET(ZXMLGUISystem, m_pTRCCam, 0x440); // Verified by ZXMLGUISystem::SetupCameras
-    RE_VERIFY_OFFSET(ZXMLGUISystem, m_aMenuLayer, 0x47C); // Verified by constructor vector init at +0x480
+    RE_VERIFY_OFFSET(ZXMLGUISystem, m_pMouseCam, 0x444); // Verified by PC ZXMLGUISystem::SetupCameras
+    RE_VERIFY_OFFSET(ZXMLGUISystem, m_OpenWindowParams, 0x448); // Verified by PC FrameUpdate
+    RE_VERIFY_OFFSET(ZXMLGUISystem, m_aMenuLayer, 0x480); // Verified by constructor vector init
     RE_VERIFY_OFFSET(ZXMLGUISystem, m_eCurrentLayer, 0x564); // Verified by ChangeLayer (DWORD index 0x159)
     RE_VERIFY_OFFSET(ZXMLGUISystem, m_bWindowPush, 0x568); // Verified by ZXMLGUISystem::ZXMLGUISystem
+    RE_VERIFY_OFFSET(ZXMLGUISystem, m_bInvalidatingWindow, 0x56A); // Verified by PC 0x566650
+    RE_VERIFY_OFFSET(ZXMLGUISystem, m_bInvalidateWindowPending, 0x56B); // Verified by PC 0x566650
     RE_VERIFY_OFFSET(ZXMLGUISystem, m_apTRCWindows, 0x56C); // Verified by ZXMLGUISystem::IsOnStack
     RE_VERIFY_OFFSET(ZXMLGUISystem, m_iNumOfTRCWindows, 0x57C); // Verified by ZXMLGUISystem::IsOnStack
 }

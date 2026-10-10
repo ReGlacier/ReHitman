@@ -100,7 +100,11 @@ namespace Glacier
         const char* pPosTimes = reinterpret_cast<const char*>(pStaticBuffer + pData[8]);
         const float* pPosKeys = reinterpret_cast<const float*>(pStaticBuffer + pData[9]);
 
-        const float fElapsed = t - m_fStTime;
+        int lElapsedTicks = t.secs - m_fStTime.secs;
+        if (lElapsedTicks < 0)
+            lElapsedTicks = 0;
+
+        const float fElapsed = static_cast<float>(lElapsedTicks) * TIMETYPE::kInvTPS;
         float fFrame = fElapsed * m_fFPS + m_fFrameStart;
         if (bReversed)
             fFrame = -fElapsed * m_fFPS + m_fFrameStart;
@@ -131,9 +135,9 @@ namespace Glacier
         {
             if (bReversed)
             {
-                if (fFrame < m_fFrameStart)
+                if (fFrame > m_fFrameStart)
                     fResult = m_fFrameStart;
-                else if (fFrame > m_fFrameEnd)
+                else if (fFrame < m_fFrameEnd)
                 {
                     fResult = m_fFrameEnd;
                     bEnded = true;

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <numbers>
 #include <cmath>
+#include <cstring>
 
 
 namespace Glacier
@@ -863,9 +864,11 @@ namespace Glacier
      */
     inline void mmmul(float* out, const float* a, const float* b)
     {
-        vmmul(&out[6], &a[6], b);
-        vmmul(&out[3], &a[3], b);
-        vmmul(out, a, b);
+        float result[9];
+        vmmul(&result[6], &a[6], b);
+        vmmul(&result[3], &a[3], b);
+        vmmul(result, a, b);
+        memcpy(out, result, sizeof(result));
     }
 
     /**

@@ -28,7 +28,7 @@ namespace Glacier
         if (m_pStandardFactory)
             new (m_pStandardFactory) ZStandardMenuFactory();
 
-        ZASSERT(m_iNumOfMenuFactories >= 1);
+        ZASSERT(m_iNumOfMenuFactories < NUM_OF_MENU_FACTORIES);
         m_apMenuFactory[m_iNumOfMenuFactories++] = m_pStandardFactory;
     }
 

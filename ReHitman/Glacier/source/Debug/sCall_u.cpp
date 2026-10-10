@@ -249,6 +249,10 @@ namespace Glacier
             m_bDisplayOnce ? "Yes" : "No"
         );
 
+        printf("%s\n", aMessageBuffer);
+        fflush(stdout);
+        OutputDebugString(aMessageBuffer);
+
         if (m_eSeverity == ZDebug::uSeverityEnums::eSEV_ERROR)
         {
             g_pSysInterface->DisplayAssert(aMessageBuffer, m_szFile, m_iLine);

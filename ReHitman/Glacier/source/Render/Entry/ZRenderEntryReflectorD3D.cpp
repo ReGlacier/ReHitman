@@ -50,7 +50,7 @@ namespace Glacier
             uint32_t lCapacity, float fLODScale, const ZVector3& vObserver)
         {
             auto* pDraw = IDraw::Instance<ZRenderDraw>();
-            ZVolumeList volumeList;
+            ZVolumeList volumeList {};
             pViewSpace->GetVisibleVolumesIncludingBackdrop(&volumeList, pReflector, true);
             ZRenderEntryLists lists;
             pEntryList->m_pViewList = &lists;

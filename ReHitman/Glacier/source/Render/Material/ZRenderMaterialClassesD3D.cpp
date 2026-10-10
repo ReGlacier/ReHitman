@@ -1,11 +1,90 @@
 #include <Glacier/Render/Material/ZRenderMaterialClassesD3D.h>
 #include <Glacier/Render/Material/ZRenderMaterialSubClassesD3D.h>
+#include <Glacier/Render/Globals.h>
+#include <Glacier/Render/ZDirect3DDevice.h>
 
 
 namespace Glacier
 {
     namespace
     {
+        const D3DVERTEXELEMENT9 s_aSpritesArrayDecl[] =
+        {
+            { 0, 0,  D3DDECLTYPE_FLOAT3,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0 },
+            { 0, 12, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 0 },
+            { 0, 16, D3DDECLTYPE_FLOAT2,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 0 },
+            D3DDECL_END()
+        };
+
+        const D3DVERTEXELEMENT9 s_aStandardMeshDecl[] =
+        {
+            { 0, 0,  D3DDECLTYPE_FLOAT3,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0 },
+            { 0, 12, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_NORMAL, 0 },
+            { 0, 16, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 1 },
+            { 0, 20, D3DDECLTYPE_FLOAT2,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 0 },
+            { 0, 28, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TANGENT, 0 },
+            { 0, 32, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_BINORMAL, 0 },
+            { 0, 36, D3DDECLTYPE_SHORT2,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 1 },
+            { 1, 0,  D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 0 },
+            D3DDECL_END()
+        };
+
+        const D3DVERTEXELEMENT9 s_aStandardMeshRigidDecl[] =
+        {
+            { 0, 0,  D3DDECLTYPE_FLOAT3,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0 },
+            { 0, 12, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_NORMAL, 0 },
+            { 0, 16, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 1 },
+            { 0, 20, D3DDECLTYPE_FLOAT2,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 0 },
+            { 0, 28, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TANGENT, 0 },
+            { 0, 32, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_BINORMAL, 0 },
+            { 0, 36, D3DDECLTYPE_SHORT2,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 1 },
+            { 0, 40, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 0 },
+            D3DDECL_END()
+        };
+
+        const D3DVERTEXELEMENT9 s_aStandardMeshWeightedDecl[] =
+        {
+            { 0, 0,  D3DDECLTYPE_FLOAT3,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0 },
+            { 0, 12, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_NORMAL, 0 },
+            { 0, 16, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 0 },
+            { 0, 20, D3DDECLTYPE_FLOAT2,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 0 },
+            { 0, 28, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TANGENT, 0 },
+            { 0, 32, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_BINORMAL, 0 },
+            { 0, 36, D3DDECLTYPE_SHORT2,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 1 },
+            D3DDECL_END()
+        };
+
+        const D3DVERTEXELEMENT9 s_aStandardMeshTweenedDecl[] =
+        {
+            { 0, 0,  D3DDECLTYPE_FLOAT3,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0 },
+            { 0, 12, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_NORMAL, 0 },
+            { 0, 16, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 1 },
+            { 0, 20, D3DDECLTYPE_FLOAT2,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 0 },
+            { 0, 28, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TANGENT, 0 },
+            { 0, 32, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_BINORMAL, 0 },
+            { 1, 0,  D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 0 },
+            { 2, 0,  D3DDECLTYPE_FLOAT3,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 1 },
+            { 2, 12, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_NORMAL, 1 },
+            { 2, 16, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 3 },
+            { 2, 28, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TANGENT, 1 },
+            { 2, 32, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_BINORMAL, 1 },
+            { 3, 0,  D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 2 },
+            D3DDECL_END()
+        };
+
+        const D3DVERTEXELEMENT9 s_aStandardMeshWeightedExtraDecl[] =
+        {
+            { 0, 0,  D3DDECLTYPE_FLOAT3,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0 },
+            { 0, 12, D3DDECLTYPE_FLOAT2,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_BLENDWEIGHT, 0 },
+            { 0, 24, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_BLENDINDICES, 0 },
+            { 0, 28, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_NORMAL, 0 },
+            { 0, 32, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 0 },
+            { 0, 36, D3DDECLTYPE_FLOAT2,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 0 },
+            { 0, 44, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TANGENT, 0 },
+            { 0, 48, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_BINORMAL, 0 },
+            D3DDECL_END()
+        };
+
         // Each family member is the shared ZRenderMaterialSubClassD3D storage
         // with the family vtable (PC creators stamp the base Ctor and swap the
         // vftable, e.g. Fur 0x49F5E0).
@@ -78,6 +157,32 @@ namespace Glacier
         }
     }
 
+    ZRenderMaterialSubClassSpritesArrayD3D::ZRenderMaterialSubClassSpritesArrayD3D(
+        const char* pszName, ZRenderMaterialClass* pMaterialClass,
+        uint16_t lObjectType, uint16_t lObjectSubType, uint32_t lMaterialFlags)
+        : ZRenderMaterialSubClassD3D(pszName, pMaterialClass, lObjectType, lObjectSubType, lMaterialFlags)
+        , m_pVertexDeclaration(nullptr)
+    {
+        g_pd3dDevice->CreateVertexDeclaration(s_aSpritesArrayDecl, &m_pVertexDeclaration);
+    }
+
+    ZRenderMaterialSubClassSpritesArrayD3D::~ZRenderMaterialSubClassSpritesArrayD3D()
+    {
+        if (m_pVertexDeclaration)
+        {
+            m_pVertexDeclaration->Release();
+            m_pVertexDeclaration = nullptr;
+        }
+    }
+
+    uint32_t ZRenderMaterialSubClassSpritesArrayD3D::Begin(uint32_t lLayerIndex, const ZRenderContext* pCtx)
+    {
+        const uint32_t lPasses = ZRenderMaterialSubClassD3D::Begin(lLayerIndex, pCtx);
+        if (lPasses)
+            g_pd3dDevice->SetVertexDeclaration(m_pVertexDeclaration);
+        return lPasses;
+    }
+
     // ------------------------------------------------------------- Standard
 
     ZRenderMaterialClassStandardD3D::ZRenderMaterialClassStandardD3D()
@@ -85,11 +190,17 @@ namespace Glacier
         m_pszName = "Standard";
         m_pszType = "Standard";
 
-        // TODO: Finish me after the D3DVERTEXELEMENT9 tables (PC .rdata
-        // 0x765368/0x765320, 0x7652C8/0x765280, 0x7651F8/0x765188, 0x765148,
-        // 0x765100) are reversed and ZDirect3DDevice::CreateVertexDeclaration
-        // is implemented — PC 0x49EC40 fills the five declarations from them
-        // depending on ZSharedResourcesD3D::g_pInstance->m_lShaderQuality >= 2.
+        m_bHighQualityShaders = false;
+        g_pd3dDevice->CreateVertexDeclaration(s_aStandardMeshDecl,
+            reinterpret_cast<IDirect3DVertexDeclaration9**>(&m_pVertexDeclarations[0]));
+        g_pd3dDevice->CreateVertexDeclaration(s_aStandardMeshRigidDecl,
+            reinterpret_cast<IDirect3DVertexDeclaration9**>(&m_pVertexDeclarations[1]));
+        g_pd3dDevice->CreateVertexDeclaration(s_aStandardMeshWeightedDecl,
+            reinterpret_cast<IDirect3DVertexDeclaration9**>(&m_pVertexDeclarations[2]));
+        g_pd3dDevice->CreateVertexDeclaration(s_aStandardMeshTweenedDecl,
+            reinterpret_cast<IDirect3DVertexDeclaration9**>(&m_pVertexDeclarations[3]));
+        g_pd3dDevice->CreateVertexDeclaration(s_aStandardMeshWeightedExtraDecl,
+            reinterpret_cast<IDirect3DVertexDeclaration9**>(&m_pVertexDeclarations[4]));
     }
 
     ZRenderMaterialSubClass* ZRenderMaterialClassStandardD3D::CreateMaterialSubClass(const char* pszSubClassName, uint32_t lObjectType, uint32_t lObjectSubType, uint32_t lMaterialFlags)

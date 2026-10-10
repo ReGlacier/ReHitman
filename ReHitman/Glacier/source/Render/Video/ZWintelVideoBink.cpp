@@ -22,7 +22,7 @@ namespace Glacier
     ZWintelVideoBink::ZWintelVideoBink()
         : ZBaseVideo()
         , m_pBink(nullptr)
-        , m_lLastFrame(0)
+        , m_lPlaybackStartTime(0)
     {
     }
 
@@ -32,16 +32,17 @@ namespace Glacier
         if (m_pBink)
             BinkVideoInterface::Interface::Instance().Close(m_pBink);
         m_pBink = nullptr;
+
+        if (auto* pRender = dynamic_cast<ZRenderWintelD3D*>(g_pSysInterface->WindowFirst))
+        {
+            pRender->DestroyOffscreenSurface();
+            pRender->ClearViewport(1, 0);
+        }
     }
 
     ZWintelVideoBink* ZWintelVideoBink::BuildInstance()
     {
         return ZUniMemory::New<ZWintelVideoBink>();
-    }
-
-    bool ZWintelVideoBink::EndOfFile()
-    {
-        return m_bEOF || IsLastFrame();
     }
 
     void ZWintelVideoBink::SetFileName(const char* pszFileName)
@@ -87,7 +88,7 @@ namespace Glacier
     {
         ZBaseVideo::OnBeginPlay();
         if (m_bInitialized)
-            m_lLastFrame = 0;
+            m_lPlaybackStartTime = 0;
     }
 
     void ZWintelVideoBink::OnEndPlay()
@@ -99,33 +100,60 @@ namespace Glacier
 
     void ZWintelVideoBink::ShowNextFrame()
     {
-        if (!m_bInitialized || !m_pBink)
+        if (!m_bInitialized || !m_pBink || g_bd3dDeviceLost)
             return;
+
         auto& bink = BinkVideoInterface::Interface::Instance();
-        if (bink.Wait(m_pBink))
-            return;
+        if (!m_lPlaybackStartTime)
+            m_lPlaybackStartTime = g_pSysInterface->m_fRealTime.secs;
+
+        while (bink.Wait(m_pBink))
+            g_pSysInterface->Sleep(0.0f);
+
         bink.DoFrame(m_pBink);
-        if (auto* pRender = dynamic_cast<ZRenderWintelD3D*>(g_pSysInterface->WindowFirst))
+        auto* pRender = dynamic_cast<ZRenderWintelD3D*>(g_pSysInterface->WindowFirst);
+        if (!pRender)
+            return;
+
+        int lPitch = 0;
+        unsigned int lWidth = 0;
+        int lHeight = 0;
+        void* pSurface = pRender->LockOffscreenSurface(&lPitch, &lWidth, &lHeight, nullptr);
+        int lOffsetX = 0;
+        int lOffsetY = 0;
+        if (pSurface)
         {
-            unsigned int lWidth = 0;
-            int lHeight = 0;
-            int lPitch = 0;
-            void* pSurface = pRender->LockOffscreenSurface(&lWidth, &lHeight, &lPitch, nullptr);
-            if (pSurface)
-                bink.CopyToBuffer(m_pBink, pSurface, lPitch, lHeight, 0, 0, 0x80000005u);
+            lOffsetX = (static_cast<int>(lWidth) - m_lVideoSize[0]) >> 1;
+            lOffsetY = (lHeight - m_lVideoSize[1]) >> 1;
+            bink.CopyToBuffer(m_pBink, pSurface, lPitch, lHeight, lOffsetX, lOffsetY, 0x80000005u);
             pRender->UnlockOffscreenSurface(pSurface);
-            pRender->BlitOffscreenSurface();
         }
+
+
+        if (pRender->BeginScene())
+        {
+            pRender->ClearViewport(1, 0);
+            pRender->BlitOffscreenSurface();
+
+            TIMETYPE playbackTime;
+            playbackTime.secs = g_pSysInterface->m_fRealTime.secs - m_lPlaybackStartTime;
+            UpdateSubtitles(playbackTime);
+
+            pRender->EndScene();
+            pRender->Update();
+            pRender->Flip();
+        }
+
         bink.NextFrame(m_pBink);
-        ++m_lLastFrame;
-        UpdateSubtitles(TIMETYPE(static_cast<float>(m_lLastFrame) / 30.0f));
+        BinkVideoInterface::VideoInfo info {};
+        if (!bink.GetInfo(m_pBink, info) || info.lFrameNumber >= info.lFrameCount)
+            m_bEOF = true;
     }
 
     void ZWintelVideoBink::SetSize(uint32_t lWidth, uint32_t lHeight)
     {
-        ZBaseVideo::SetSize(lWidth, lHeight);
-        m_lVideoSize[0] = static_cast<int>(lWidth);
-        m_lVideoSize[1] = static_cast<int>(lHeight);
+        m_lResolution[0] = static_cast<int>(lWidth);
+        m_lResolution[1] = static_cast<int>(lHeight);
     }
 
     bool ZWintelVideoBink::IsLastFrame()

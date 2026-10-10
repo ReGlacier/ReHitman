@@ -22,12 +22,16 @@ namespace Hitman
         virtual void PopEvent(int);
         virtual ZGEOM* CameraGeom();
 
+        void SetPipCamEnabled(bool bEnabled);
+
         //data (total size is 0x6A8, ZHM3CameraClass size is 0x1AC)
         int m_field1AC;
         int m_field1B0;
         int m_field1B4;
         int m_field1B8;
-        int m_field1BC;
+        uint8_t m_field1BC;
+        bool m_bPipCamEnabled;
+        RE_ADD_PADDING(2);
         int m_field1C0;
         int m_field1C4;
         int m_field1C8;
@@ -343,4 +347,7 @@ namespace Hitman
         int m_field6A0;
         int m_field6A4;
     };
+
+    RE_VERIFY_SIZE(ZHM3CameraEventCameraClass, 0x6A8);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_bPipCamEnabled, 0x1BD);
 }
