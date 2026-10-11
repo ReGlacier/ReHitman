@@ -5,6 +5,8 @@
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/Render/ZRenderBaseDll.h>
 #include <Glacier/Render/Globals.h>
+#include <Glacier/Render/Debug/Globals.h>
+#include <Glacier/Render/Debug/ZDrawDebugText.h>
 #include <Glacier/System/ZSysMem.h>
 #include <Glacier/Geom/ZGEOM.h>
 #include <Glacier/Geom/ZCAMERA.h>
@@ -530,6 +532,9 @@ namespace Glacier
             {
                 pConsole->Update();
             }
+
+            if (g_pDrawDebugText && m_pDrawDebugRender)
+                g_pDrawDebugText->Update(m_pDrawDebugRender);
 
             // FPS / triangles-per-second counter (PC 0x00468CF0).
             // TIMETYPE is fixed-point at 1024 ticks/second, so elapsed * (1.0f / 1024.0f) gives seconds.

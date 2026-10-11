@@ -10,7 +10,6 @@
 
 #include <cstdio>
 #include <cstring>
-#include <cmath>
 
 
 namespace Glacier
@@ -120,7 +119,7 @@ namespace Glacier
 
     void ZDrawDebugTextLayer::DrawConsole(ZDrawDebugRender* pRender)
     {
-        CConsole* pConsole = g_pConsole;
+        CConsole* pConsole = g_pSysInterface ? g_pSysInterface->GetConsole() : nullptr;
         if (pConsole == nullptr)
             return;
 
@@ -135,77 +134,78 @@ namespace Glacier
         const float fViewportW = (float)pRender->m_Viewport.w;
         const float fViewportH = (float)pRender->m_Viewport.h;
 
-        const float fLeft = fFontSizeX * 0.15f;
-        const float fRight = fViewportW - fLeft;
-        const float fPanelTop = fViewportH - fOffset * (fViewportH * 0.5f);
-        const float fPanelBottom = fViewportH;
+        const float fMarginX = fViewportW * 0.075f;
+        const float fLeft = fViewportX + fMarginX;
+        const float fRight = fViewportX + fViewportW - fMarginX;
+        const float fPanelEdge = fViewportY + fViewportH - fOffset * (fViewportH * 0.5f);
+        const float fScreenTop = fViewportY + fViewportH;
 
-        // Background panel.
         const uint32_t lAlpha = static_cast<uint32_t>(fOffset * 204.0f);
         const uint32_t lClampedAlpha = lAlpha > 255 ? 255u : lAlpha;
         pRender->xSetTexture(0u);
         pRender->xSetDrawMode(0x20001);
         pRender->xColor((lClampedAlpha << 24) | 0x202030);
         pRender->xBegin(ZDrawDebugRender::PT_TRIANGLES);
-
-        float vBL[3] = { fViewportX + fLeft, fPanelBottom, 0.0f };
-        float vBR[3] = { fViewportX + fRight, fPanelBottom, 0.0f };
-        float vTR[3] = { fViewportX + fRight, fPanelTop, 0.0f };
-        float vTL[3] = { fViewportX + fLeft, fPanelTop, 0.0f };
-        pRender->xVertex2v(vBL);
-        pRender->xVertex2v(vBR);
-        pRender->xVertex2v(vTR);
-        pRender->xVertex2v(vBL);
-        pRender->xVertex2v(vTR);
-        pRender->xVertex2v(vTL);
+        pRender->xVertex2(fLeft, fPanelEdge);
+        pRender->xVertex2(fRight, fScreenTop);
+        pRender->xVertex2(fLeft, fScreenTop);
+        pRender->xVertex2(fLeft, fPanelEdge);
+        pRender->xVertex2(fRight, fPanelEdge);
+        pRender->xVertex2(fRight, fScreenTop);
         pRender->xEnd();
 
-        // Console text.
         float mText[9];
         mreset(mText);
-        float sScale[3] = { fFontSizeX, fFontSizeY, 0.0f };
+        const float sScale[3] = { fFontSizeX, fFontSizeY, 0.0f };
 
         uint32_t lMaxChars = static_cast<uint32_t>((fViewportW / fFontSizeX) * 0.85f);
         if (lMaxChars < 1)
             lMaxChars = 1;
 
-        int lMaxLines = static_cast<int>((fPanelBottom - fPanelTop) / fFontSizeY);
-        if (lMaxLines > 256)
-            lMaxLines = 256;
+        int lHistoryLine = 0;
+        int lVisualLine = 0;
+        const char* pRecord = nullptr;
+        const char* pSegment = nullptr;
+        float fY = fPanelEdge;
 
-        float fY = fPanelBottom - fFontSizeY;
-        for (int i = 0; i < lMaxLines; ++i)
+        while (fY <= fScreenTop - fFontSizeY)
         {
-            fY -= fFontSizeY;
-            if (fY < fPanelTop)
-                break;
+            if (pSegment == pRecord)
+            {
+                pRecord = pConsole->GetLine(lHistoryLine--);
+                pSegment = pRecord;
 
-            const char* pLine = (i == 0) ? pConsole->GetLine(0) : pConsole->GetLine(-i);
-            if (pLine == nullptr)
-                break;
+                const uint32_t lRecordLength = static_cast<uint32_t>(std::strlen(pRecord));
+                if (lRecordLength > lMaxChars)
+                    pSegment += ((lRecordLength - 1) / lMaxChars) * lMaxChars;
+            }
+            else
+            {
+                pSegment -= lMaxChars;
+            }
 
-            uint32_t lLen = static_cast<uint32_t>(std::strlen(pLine));
-            if (lLen > lMaxChars)
-                lLen = lMaxChars;
+            const uint32_t lRemaining = static_cast<uint32_t>(std::strlen(pSegment));
+            const uint32_t lLength = lRemaining < lMaxChars ? lRemaining : lMaxChars;
+            float vPos[3] =
+            {
+                fLeft - 0.5f + (lVisualLine == 0 ? 0.0f : fFontSizeX),
+                fY - 0.5f,
+                0.0f,
+            };
+            pRender->xDrawText(mText, vPos, sScale, pSegment, lLength,
+                lVisualLine == 0 ? 0xFFFFFFFFu : 0xFFC0C0C0u, 0);
 
-            float vPos[3] = { fViewportX + fFontSizeX, fY, 0.0f };
-            pRender->xDrawText(mText, vPos, sScale, pLine, lLen, 0xFFFFFFFFu, 0);
+            ++lVisualLine;
+            fY += fFontSizeY;
         }
     }
 
     void ZDrawDebugTextLayer::DrawFullScreen(ZDrawDebugRender* pRender)
     {
-        if (!g_lShowDebugText.m_iValue || !g_lShowDebug.m_iValue)
-            return;
-
-        if (m_bDisplayHelp)
-        {
+        if (g_lShowDebugText.m_iValue && g_lShowDebug.m_iValue && m_bDisplayHelp)
             DrawHelp(pRender);
-        }
-        else
-        {
-            pRender->xSetDrawMode(0x60001);
-            DrawConsole(pRender);
-        }
+
+        pRender->xSetDrawMode(0x60001);
+        DrawConsole(pRender);
     }
 }

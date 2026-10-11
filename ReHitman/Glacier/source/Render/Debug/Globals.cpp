@@ -1,10 +1,15 @@
 #include <Glacier/Render/Debug/Globals.h>
+#include <Glacier/Render/Debug/ZDrawDebugText.h>
 
 
 namespace Glacier
 {
 #pragma region " --- DEBUG GLOBALS --- "
     ZDrawDebugText* g_pDrawDebugText = nullptr;
+    namespace
+    {
+        ZDrawDebugText g_DrawDebugText;
+    }
     ZDrawDebugTimer* g_pDrawDebugTimer = nullptr;
     ZDrawDebugConCmd* g_pDrawDebugConCmd = nullptr;
     ZRenderDebugMenu g_RenderDebugMenu {};

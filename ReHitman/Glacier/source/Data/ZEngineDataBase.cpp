@@ -63,6 +63,7 @@
 #include <Glacier/Render/ZRender.h>
 #include <Glacier/Render/Prim/ZPrimHandle.h>
 #include <Glacier/Action/ActionInterface.h>
+#include <Glacier/Debug/Console.h>
 #include <Glacier/ZSTL/ZPoolAllocRefTab.h>
 #include <Glacier/ZSTL/REFTAB32.h>
 #include <Glacier/ZSTL/StringUtils.h>
@@ -334,6 +335,26 @@ namespace Glacier
 
         g_pSysInterface->UnlockRefs();
         {
+            static int s_iConsoleKeyboard = -1;
+            static int s_iConsoleKey = -1;
+            static bool s_bConsoleKeyDown = false;
+
+            if (auto* pConsole = g_pSysInterface->GetConsole(); pConsole && SysInput::instance)
+            {
+                if (s_iConsoleKeyboard < 0)
+                    SysInput::instance->MapDigital("kb", "tilde", &s_iConsoleKeyboard, &s_iConsoleKey);
+
+                const bool bConsoleKeyDown = s_iConsoleKeyboard >= 0
+                    && SysInput::instance->Digital(s_iConsoleKeyboard, s_iConsoleKey) != 0;
+                if (bConsoleKeyDown && !s_bConsoleKeyDown)
+                    pConsole->FlipDown();
+                s_bConsoleKeyDown = bConsoleKeyDown;
+            }
+            else
+            {
+                s_bConsoleKeyDown = false;
+            }
+
             if (s_PauseAction.Digital())
             {
                 m_bPause = !m_bPause;

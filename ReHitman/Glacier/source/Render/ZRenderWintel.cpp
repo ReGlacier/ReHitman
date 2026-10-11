@@ -302,7 +302,7 @@ namespace Glacier
             OnPaint(m_lPaintOnActivate);
             return DefWindowProcA(hWnd, lMsg, wParam, lParam);
         case WM_ACTIVATE:
-            if (wParam)
+            if (LOWORD(wParam) != WA_INACTIVE)
                 OnSetFocus();
             else
                 OnKillFocus();

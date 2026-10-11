@@ -385,30 +385,30 @@ namespace Glacier
 
     inline void quattomat(float* pMat, const float* pQuat)
     {
-        const float twoW = pQuat[3] + pQuat[3];
         const float twoI = pQuat[0] + pQuat[0];
         const float twoJ = pQuat[1] + pQuat[1];
         const float twoK = pQuat[2] + pQuat[2];
 
-        const float twoWK = twoW * pQuat[2];
-        const float twoIK = twoI * pQuat[2];
-        const float twoJK = twoJ * pQuat[2];
-        const float twoKK = twoK * pQuat[2];
-        const float twoIW = twoI * pQuat[3];
-        const float twoJW = twoJ * pQuat[3];
         const float twoII = twoI * pQuat[0];
-        const float twoJI = twoJ * pQuat[0];
+        const float twoIJ = twoI * pQuat[1];
+        const float twoIK = twoI * pQuat[2];
+        const float twoIW = twoI * pQuat[3];
         const float twoJJ = twoJ * pQuat[1];
+        const float twoJK = twoJ * pQuat[2];
+        const float twoJW = twoJ * pQuat[3];
+        const float twoKK = twoK * pQuat[2];
+        const float twoKW = twoK * pQuat[3];
 
-        pMat[6] = 1.0f - (twoJJ + twoII);
-        pMat[7] = twoIW + twoJK;
-        pMat[8] = twoJW - twoIK;
-        pMat[3] = twoIW - twoJK;
-        pMat[4] = 1.0f - (twoJJ + twoKK);
-        pMat[5] = twoWK + twoJI;
+        // Glacier stores the logical X/Y/Z rows at indices 6/3/0.
+        pMat[6] = 1.0f - (twoJJ + twoKK);
+        pMat[7] = twoIJ + twoKW;
+        pMat[8] = twoIK - twoJW;
+        pMat[3] = twoIJ - twoKW;
+        pMat[4] = 1.0f - (twoII + twoKK);
+        pMat[5] = twoJK + twoIW;
         pMat[0] = twoJW + twoIK;
-        pMat[1] = twoJI - twoWK;
-        pMat[2] = 1.0f - (twoII + twoKK);
+        pMat[1] = twoJK - twoIW;
+        pMat[2] = 1.0f - (twoII + twoJJ);
     }
 
     inline void quattomat(ZMat3x3& mat, const ZQuat& quat)

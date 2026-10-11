@@ -9,7 +9,6 @@
 #include <Glacier/ZSTL/ZMath.h>
 #include <Glacier/ZUniAssert.h>
 
-#include <cmath>
 #include <cstring>
 
 
@@ -308,6 +307,15 @@ VS_OUT main(VS_IN In)
         g_pd3dDevice->SetPixelShader(m_pPixelShader);
         g_pd3dDevice->SetVertexDeclaration(m_pVertexDecl);
 
+        g_pd3dDevice->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+        g_pd3dDevice->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+        g_pd3dDevice->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+        g_pd3dDevice->SetRenderState(D3DRS_FILLMODE, D3DFILL_SOLID);
+        g_pd3dDevice->SetRenderState(D3DRS_COLORWRITEENABLE,
+            D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN |
+            D3DCOLORWRITEENABLE_BLUE | D3DCOLORWRITEENABLE_ALPHA);
+        g_pd3dDevice->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
+
         g_pd3dDevice->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_POINT);
         g_pd3dDevice->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
         g_pd3dDevice->SetSamplerState(0, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
@@ -359,8 +367,13 @@ VS_OUT main(VS_IN In)
         }
 
         g_pd3dDevice->SetRenderState(D3DRS_LIGHTING, FALSE);
-        g_pd3dDevice->SetRenderState(D3DRS_ZWRITEENABLE, (lDrawMode & 0x20000) ? TRUE : FALSE);
-        g_pd3dDevice->SetRenderState(D3DRS_ZENABLE, (lDrawMode & 0x80000) ? D3DZB_FALSE : D3DZB_TRUE);
+
+        const bool bFullScreen = m_pIView == nullptr;
+        g_pd3dDevice->SetRenderState(D3DRS_ZWRITEENABLE,
+            !bFullScreen && (lDrawMode & 0x20000) ? TRUE : FALSE);
+        g_pd3dDevice->SetRenderState(D3DRS_ZENABLE,
+            bFullScreen || (lDrawMode & 0x80000) ? D3DZB_FALSE : D3DZB_TRUE);
+        g_pd3dDevice->SetRenderState(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
         g_pd3dDevice->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
         g_pd3dDevice->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
         g_pd3dDevice->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);

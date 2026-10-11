@@ -730,13 +730,7 @@ namespace Glacier
             auto* pTree = GetDynamicTreePtr();
             ZASSERT(pTree);
 
-            auto* pObj = pDynBaseGeom->m_pDynId;
-
-            // In PC build we have some additional code, but it looks like unrolled/inlined CQuadtree::Delete parts
-            // Anyway, in bug case - fix me
-
-            pTree->Delete(pObj);
-            ZUniMemory::Delete(pObj);
+            pTree->Delete(pDynBaseGeom->m_pDynId);
 
             return true;
         }

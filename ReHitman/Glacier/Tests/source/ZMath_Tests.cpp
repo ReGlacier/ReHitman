@@ -122,3 +122,30 @@ TEST(ZMath, mmmul_AllowsInPlaceLeftOperand)
     for (int i = 0; i < 9; ++i)
         EXPECT_FLOAT_EQ(inPlace[i], expected[i]);
 }
+
+TEST(ZMath, quattomat_MatchesAxisAngleRotation)
+{
+    constexpr float kHalfSqrtTwo = 0.70710678118f;
+    const float quat[4] = {0.0f, 0.0f, kHalfSqrtTwo, kHalfSqrtTwo};
+    float matrix[9];
+
+    quattomat(matrix, quat);
+
+    for (int i = 0; i < 9; ++i)
+        EXPECT_NEAR(matrix[i], kRotZ90[i], 1.0e-6f);
+}
+
+TEST(ZMath, quattomat_ProducesOrthonormalMatrix)
+{
+    float quat[4] = {0.2f, 0.3f, 0.4f, std::sqrt(0.71f)};
+    float matrix[9];
+    quattomat(matrix, quat);
+
+    const float* axes[3] = {matrix + 6, matrix + 3, matrix};
+    for (int i = 0; i < 3; ++i)
+    {
+        EXPECT_NEAR(vdot(axes[i], axes[i]), 1.0f, 1.0e-6f);
+        for (int j = i + 1; j < 3; ++j)
+            EXPECT_NEAR(vdot(axes[i], axes[j]), 0.0f, 1.0e-6f);
+    }
+}

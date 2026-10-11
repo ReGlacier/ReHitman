@@ -286,12 +286,21 @@ namespace Glacier
             return;
         }
 
-        if (!m_bAcquired)
+        if (!m_bAcquired && !Acquire(10))
+            return;
+
+        HRESULT hResult = m_pDevice->GetDeviceData(sizeof(DIDEVICEOBJECTDATA), m_keyEvents, &eventCount, 0);
+        if (hResult == DIERR_INPUTLOST || hResult == DIERR_NOTACQUIRED)
         {
-            Acquire();
+            m_bAcquired = false;
+            if (!Acquire(10))
+                return;
+
+            eventCount = 256;
+            hResult = m_pDevice->GetDeviceData(sizeof(DIDEVICEOBJECTDATA), m_keyEvents, &eventCount, 0);
         }
 
-        if (FAILED(m_pDevice->GetDeviceData(sizeof(DIDEVICEOBJECTDATA), m_keyEvents, &eventCount, 0)))
+        if (FAILED(hResult))
         {
             m_bAcquired = false;
             return;
@@ -503,6 +512,7 @@ namespace Glacier
 
         switch (pData->dwOfs)
         {
+        case DIK_ESCAPE: *pKeyCode = 0x1B; return true;
         case DIK_GRAVE: *pKeyCode = 0x0A; return true;
         case DIK_F1: *pKeyCode = 0x0F; return true;
         case DIK_F2: *pKeyCode = 0x10; return true;
@@ -563,7 +573,12 @@ namespace Glacier
         {
             if (m_vHandlers[i])
             {
-                m_vHandlers[i](keyCode, mode, m_vHandlerArgs[i]);
+                const auto handler = m_vHandlers[i];
+                if (!handler(keyCode, mode, m_vHandlerArgs[i]) && m_vHandlers[i] == handler)
+                {
+                    m_vHandlers[i] = nullptr;
+                    m_vHandlerArgs[i] = nullptr;
+                }
             }
         }
     }

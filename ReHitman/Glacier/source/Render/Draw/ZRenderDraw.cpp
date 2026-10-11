@@ -1147,10 +1147,45 @@ namespace Glacier
                 continue;
 
             auto* pLinkObject = static_cast<ZLNKOBJ*>(pGeom);
-            if (pLinkObject->m_pBoneModify && pLinkObject->m_Model && pLinkObject->m_Model->m_Bones)
+            if (!pLinkObject->m_pBoneModify || !pLinkObject->m_Model || !pLinkObject->m_Model->m_Bones
+                || !pBones->m_pBoneData)
             {
-                pLinkObject->m_pBoneModify->UpdateGlobalIK(
-                    pLinkObject->m_Model->m_Bones, pBones->m_lPrimId, pLinkObject);
+                continue;
+            }
+
+            auto* pModelBones = pLinkObject->m_Model->m_Bones;
+            pLinkObject->m_pBoneModify->UpdateGlobalIK(
+                pModelBones, pBones->m_lPrimId, pLinkObject);
+
+            const auto* pBindBones = reinterpret_cast<const ZBone*>(
+                ZPrimControlBase::Instance()->GetGlobalPrimBones(pBones->m_lPrimId));
+            auto* pDeformBones = reinterpret_cast<float*>(pBones->m_pBoneData + 144);
+            const uint32_t lActiveBones = pLinkObject->NumActiveBones();
+            ZASSERT(lActiveBones <= pBones->m_lNumAllocatedBones);
+
+            for (uint32_t lBone = 0; lBone < lActiveBones; ++lBone)
+            {
+                ZMat3x3 mDeform;
+                tmat(mDeform.Get(), pModelBones[lBone]._Mat.Get());
+                mmmul(mDeform.Get(), pBindBones[lBone]._Mat.Get());
+
+                ZVector3 vBindPosition;
+                vmtmul(vBindPosition.Get(), pBindBones[lBone]._Pos.Get(), mDeform.Get());
+                const ZVector3 vTranslation = pModelBones[lBone]._Pos - vBindPosition;
+
+                float* pOutput = pDeformBones + 12 * lBone;
+                pOutput[0] = mDeform.data[6];
+                pOutput[1] = mDeform.data[7];
+                pOutput[2] = mDeform.data[8];
+                pOutput[3] = vTranslation.x;
+                pOutput[4] = mDeform.data[3];
+                pOutput[5] = mDeform.data[4];
+                pOutput[6] = mDeform.data[5];
+                pOutput[7] = vTranslation.y;
+                pOutput[8] = mDeform.data[0];
+                pOutput[9] = mDeform.data[1];
+                pOutput[10] = mDeform.data[2];
+                pOutput[11] = vTranslation.z;
             }
         }
     }

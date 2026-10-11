@@ -225,7 +225,7 @@ namespace Hitman
         case EHM3_OPTION_ANTIALIAS:
             return Glacier::g_pSysInterface->m_bFullScreen;
         default:
-            return iDefault != 0;
+            return true;
         }
     }
 

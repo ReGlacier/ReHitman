@@ -123,13 +123,21 @@ namespace Glacier
             return;
         }
 
-        if (!m_bAcquired)
-        {
-            Acquire(10);
-        }
+        if (!m_bAcquired && !Acquire(10))
+            return;
 
         std::memset(&m_mouseData, 0, sizeof(m_mouseData));
-        if (FAILED(m_pDevice->GetDeviceState(sizeof(m_mouseData), &m_mouseData)))
+        HRESULT hResult = m_pDevice->GetDeviceState(sizeof(m_mouseData), &m_mouseData);
+        if (hResult == DIERR_INPUTLOST || hResult == DIERR_NOTACQUIRED)
+        {
+            m_bAcquired = false;
+            if (!Acquire(10))
+                return;
+
+            hResult = m_pDevice->GetDeviceState(sizeof(m_mouseData), &m_mouseData);
+        }
+
+        if (FAILED(hResult))
         {
             m_bAcquired = false;
             return;

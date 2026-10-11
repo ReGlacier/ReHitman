@@ -1,19 +1,22 @@
 #include <Glacier/Debug/console.h>
 
 #include <Glacier/Debug/ZDebugCommand.h>
+#include <Glacier/Action/ActionInterface.h>
+#include <Glacier/Action/ZActionManager.h>
+#include <Glacier/Input/EDeviceType.h>
+#include <Glacier/Input/SysInput.h>
+#include <Glacier/Input/ZInterface.h>
 
 #include <Glacier/ZUniMemory.h>
 
 #include <cstdio>
 #include <cstring>
 #include <cstdarg>
-#include <cstdlib>
 
 
 namespace Glacier
 {
-    CConsole g_Console;
-    CConsole* g_pConsole = &g_Console;
+    CConsole* g_pConsole = nullptr;
 
     CConsole::CConsole()
     {
@@ -26,10 +29,13 @@ namespace Glacier
         m_lCommandLinePos = 1;
         m_lLine = 0;
         m_lScrollLine = -1;
+        m_bLastCommmandTab = false;
+        m_iCurrentCommand = 0;
+        m_iHistPos = 0;
 
         m_pkCompletions = ZUniMemory::New<ZCompletionList>(0x2000);
-        m_pkCommands = ZUniMemory::New<ZCyclicBuffer>(10240);
-        m_pkHistory = ZUniMemory::New<ZCyclicBuffer>(1024);
+        m_pkCommands = ZUniMemory::New<ZCyclicBuffer>(1024);
+        m_pkHistory = ZUniMemory::New<ZCyclicBuffer>(10240);
     }
 
     CConsole::~CConsole()
@@ -111,8 +117,8 @@ namespace Glacier
             char* pRecord = static_cast<char*>(m_pkCommands->Get(m_iHistPos));
             if (pRecord)
             {
-                std::strcat(m_szCommandLine, pRecord);
-                m_lCommandLinePos = static_cast<int>(std::strlen(m_szCommandLine)) - 1;
+                std::snprintf(&m_szCommandLine[1], sizeof(m_szCommandLine) - 1, "%s", pRecord);
+                m_lCommandLinePos = static_cast<int>(std::strlen(m_szCommandLine));
             }
         }
         else
@@ -125,7 +131,7 @@ namespace Glacier
 
     void CConsole::AddHistory(const char* szLine)
     {
-        int lLen = static_cast<int>(std::strlen(szLine));
+        int lLen = static_cast<int>(std::strlen(szLine)) + 1;
         void* pRecord = m_pkCommands->Alloc(lLen);
         if (pRecord)
             std::memcpy(pRecord, szLine, lLen);
@@ -134,21 +140,35 @@ namespace Glacier
 
     const char* CConsole::GetLine(int lLine)
     {
-        // lLine >= 0 : the active command line (0).
-        // lLine  < 0 : history, -1 == most recent, -2 == next older, etc.
-        if (lLine >= 0)
-            return m_szCommandLine;
+        static const char szEmpty[] = "";
 
-        return static_cast<const char*>(m_pkHistory->Get(lLine));
+        if (lLine > 0)
+            return szEmpty;
+
+        if (m_lScrollLine == -1)
+        {
+            if (lLine == 0)
+                return m_szCommandLine;
+        }
+        else
+        {
+            lLine += m_lScrollLine;
+            if (lLine < 0)
+                return szEmpty;
+        }
+
+        const char* pLine = static_cast<const char*>(m_pkHistory->Get(lLine));
+        return pLine ? pLine : szEmpty;
     }
 
     void CConsole::SplitToArgs(const char* pszString, uint32_t* argc, const char*** argv)
     {
-        char buffer[256];
+        static char buffer[256];
+        static const char* tokens[8];
+
         std::strncpy(buffer, pszString, sizeof(buffer) - 1);
         buffer[sizeof(buffer) - 1] = '\0';
 
-        const char* tokens[8];
         uint32_t count = 0;
 
         for (char* p = buffer; count < 8; )
@@ -215,11 +235,29 @@ namespace Glacier
         if (m_bDown)
         {
             m_bDown = false;
+
+            if (Action::instance)
+                Action::instance->Enable();
+
+            if (SysInput::instance)
+            {
+                const int iKeyboard = SysInput::instance->GetPrimaryDevice(SysInput::EDeviceType::eKEYBOARD_TYPE);
+                SysInput::instance->UninstallHandler(iKeyboard, OnInput);
+            }
         }
         else
         {
             m_bDown = true;
             m_lScrollLine = -1;
+
+            if (Action::instance)
+                Action::instance->Disable();
+
+            if (SysInput::instance)
+            {
+                const int iKeyboard = SysInput::instance->GetPrimaryDevice(SysInput::EDeviceType::eKEYBOARD_TYPE);
+                SysInput::instance->InstallHandler(iKeyboard, OnInput, this);
+            }
         }
     }
 
@@ -271,10 +309,13 @@ namespace Glacier
                 pThis->m_bLastCommmandTab = false;
                 pThis->Command();
                 return 1;
-            case 10:  // Esc: close console
+            case 10:  // Grave is toggled from the raw input path in the main loop.
                 pThis->m_bLastCommmandTab = false;
-                pThis->m_bDown = false;
-                return 0;
+                return 1;
+            case 27:  // Escape
+                pThis->m_bLastCommmandTab = false;
+                pThis->FlipDown();
+                return 1;
             case 11:  // Left
             case 12:  // Backspace
             {
@@ -294,13 +335,59 @@ namespace Glacier
                 return 1;
             case 14:  // Tab: command completion
             {
-                pThis->m_bLastCommmandTab = false;
-                pThis->m_bDown = false;
+                if ((iMask & 0x40) != 0)
+                    return 1;
+
+                pThis->m_pkCompletions->Clear();
+                pThis->m_pkCompletions->Prefix(&pThis->m_szCommandLine[1]);
+                for (ZDebugCommand* pCommand = ZDebugCommand::First(); pCommand; pCommand = pCommand->Next())
+                    pThis->m_pkCompletions->Add(pCommand->Name());
+                pThis->m_pkCompletions->Unique();
+
+                const int iCompletionCount = pThis->m_pkCompletions->Count();
+                if (!iCompletionCount)
+                    return 1;
+
+                if (pThis->m_bLastCommmandTab)
+                {
+                    pThis->m_iCurrentCommand = (pThis->m_iCurrentCommand + 1) % iCompletionCount;
+                    const char* pszCompletion = pThis->m_pkCompletions->Get(pThis->m_iCurrentCommand);
+                    std::snprintf(&pThis->m_szCommandLine[1], sizeof(pThis->m_szCommandLine) - 1, "%s", pszCompletion);
+                    pThis->m_lCommandLinePos = static_cast<int>(std::strlen(pThis->m_szCommandLine));
+                    return 1;
+                }
+
+                char* pszPrefix = nullptr;
+                int iPrefixLength = 0;
+                pThis->m_pkCompletions->LongestCommonPrefix(pszPrefix, iPrefixLength);
+                if (pszPrefix && iPrefixLength > 0)
+                {
+                    const int iMaxLength = static_cast<int>(sizeof(pThis->m_szCommandLine)) - 2;
+                    if (iPrefixLength > iMaxLength)
+                        iPrefixLength = iMaxLength;
+                    std::memcpy(&pThis->m_szCommandLine[1], pszPrefix, iPrefixLength);
+                    pThis->m_lCommandLinePos = iPrefixLength + 1;
+                    pThis->m_szCommandLine[pThis->m_lCommandLinePos] = '\0';
+                }
+
+                if (iCompletionCount == 1 && pThis->m_lCommandLinePos < static_cast<int>(sizeof(pThis->m_szCommandLine)) - 1)
+                {
+                    pThis->m_szCommandLine[pThis->m_lCommandLinePos++] = ' ';
+                    pThis->m_szCommandLine[pThis->m_lCommandLinePos] = '\0';
+                }
+                else
+                {
+                    for (int i = 0; i < iCompletionCount; ++i)
+                        pThis->AddLine("%s", pThis->m_pkCompletions->Get(i));
+                }
+
+                pThis->m_bLastCommmandTab = iCompletionCount > 1;
+                pThis->m_iCurrentCommand = -1;
                 return 1;
             }
             default:
             {
-                if (iKey > 31 && iKey < 100)
+                if (iKey > 31)
                 {
                     uint32_t lPos = pThis->m_lCommandLinePos;
                     if (lPos < 99)

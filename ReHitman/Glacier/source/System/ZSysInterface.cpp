@@ -161,7 +161,14 @@ namespace Glacier
         Initialize(hInstance);
     }
 
-    ZSysInterface::~ZSysInterface() = default;
+    ZSysInterface::~ZSysInterface()
+    {
+        if (g_pConsole)
+        {
+            ZUniMemory::Delete(g_pConsole);
+            g_pConsole = nullptr;
+        }
+    }
 
     void ZSysInterface::SaveGameProgress(ZSysInterface::ESaveGameProgress)
     {

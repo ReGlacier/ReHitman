@@ -272,10 +272,7 @@ namespace Glacier
         auto data = Lookup(psName, reinterpret_cast<const char*>(m_pBuffer));
 
         if (data == nullptr)
-        {
-            std::printf("failing to get locale resource %s\n", psName);
             return nullptr;
-        }
 
         resource->SetKey(psName);
         resource->SetData(data);

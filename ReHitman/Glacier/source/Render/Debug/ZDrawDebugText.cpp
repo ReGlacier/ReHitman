@@ -60,9 +60,11 @@ namespace Glacier
         if (!m_pRender)
             return;
 
+        m_pRender->Begin(nullptr, nullptr);
         m_pRender->xReset();
         Update();
-        m_pRender->xFlush();
+        m_pRender->End();
+        m_pRender = nullptr;
     }
 
     void ZDrawDebugText::TextPlot(uint32_t x, uint32_t y, const char* pText, uint32_t dwTextColor)

@@ -149,6 +149,7 @@ namespace Glacier
         }
 
         const bool bStateModel = pBones->stateModel != 0;
+        const bool bUse2Skeletons = pLinkObject->Use2Skeletons();
         const int lDynamicSize = pLinkObject->m_Model->DynamicSize(
             pLinkObject,
             pBones->lBonePoseHeader,
@@ -160,7 +161,7 @@ namespace Glacier
             static_cast<int>(m_lNumAllocatedBones));
         const uint32_t lSize = static_cast<uint32_t>(
             lDynamicSize + 96 * m_lNumAllocatedBones + 144
-            + (bStateModel ? 48 * m_lNumAllocatedBones : 0));
+            + (bUse2Skeletons ? 48 * m_lNumAllocatedBones : 0));
         m_pBoneData = static_cast<char*>(ZUniMemory::Allocate(lSize, RENDERCPU_MEM));
         if (!m_pBoneData)
         {
@@ -173,17 +174,20 @@ namespace Glacier
             pLinkObject->m_pBoneModify->m_lNumActiveBones =
                 static_cast<uint16_t>(m_lNumAllocatedBones);
             CreateDefaultBones(0);
+            auto* pModelBones = reinterpret_cast<ZBone*>(
+                m_pBoneData + 144 + 48 * m_lNumAllocatedBones);
+            char* pModelBuffer = m_pBoneData + 144
+                + (bUse2Skeletons ? 144 : 96) * m_lNumAllocatedBones;
             pLinkObject->m_Model->Init(
                 pLinkObject,
-                reinterpret_cast<ZBone*>(m_pBoneData + 144
-                    + 48 * 3 * m_lNumAllocatedBones),
+                pModelBones,
                 pBones->lBonePoseHeader,
                 pBones->lBoneIdToIndexLookup,
                 pBones->lBoneIndexToIdLookup2,
                 pBones->lBoneIdToPosLookup,
                 pBones->lParentLookup,
                 bStateModel,
-                m_pBoneData,
+                pModelBuffer,
                 static_cast<int>(m_lNumAllocatedBones));
         }
 
@@ -514,8 +518,7 @@ namespace Glacier
             const auto* pBoneDefinitions = pLinkObject->GetBoneDefinitions();
             ZVector3 vPoint = pEntry->vObserver - m_ObjectToWorldMatrix.p0;
             vmtmul(vPoint, m_ObjectToWorldMatrix.m0);
-            const auto* pBones = reinterpret_cast<const ZBone*>(
-                m_pBoneData + 144 + 144 * m_lNumAllocatedBones);
+            const auto* pBones = GetBones();
             if (pLinkObject->m_pBoneModify->CheckPointInside(
                     vPoint, *reinterpret_cast<const ZVector3*>(pBones), pBoneDefinitions))
                 pEntry->lLODMask = 0;
