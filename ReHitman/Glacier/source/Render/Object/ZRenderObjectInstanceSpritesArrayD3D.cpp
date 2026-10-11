@@ -218,7 +218,8 @@ namespace Glacier
         uint32_t WriteArrayUVVertices(SSpriteVertexD3D* pVertices, const SSpriteArrayElementUV* pSprites,
             uint32_t lCount, const ZMatrix& objectToView)
         {
-            const float fScaleX = vlen(objectToView.m0.ZAxis());
+            // PC 0x499CF0 case 5: fScaleX = |data[6..8]| (X axis), fScaleY = |data[3..5]| (Y axis).
+            const float fScaleX = vlen(objectToView.m0.XAxis());
             const float fScaleY = vlen(objectToView.m0.YAxis());
 
             for (uint32_t i = 0; i < lCount; ++i)

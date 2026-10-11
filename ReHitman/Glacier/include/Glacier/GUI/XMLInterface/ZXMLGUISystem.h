@@ -70,6 +70,8 @@ namespace Glacier
         int Command(Glacier::ZMSGID command, Glacier::ZDATA data) override;
 
         // CWinEvent<ZWINDOW>
+        bool OnCommand(uint32_t lMsg) override;
+        bool OnKeyPress(uint32_t key) override;
         bool OnSliderChange(ZREF rSlider, uint32_t iValue) override;
 
         // ZXMLGUISystem
@@ -101,12 +103,13 @@ namespace Glacier
         void OpenWindow(const char* pszWindowName, bool bPushOnStack, bool bResetStack);
         void OpenWindow(IWindowInterface* pWindowInterface, bool bPushWindow, ZWINGROUP* pParent);
         void CloseWindow(bool bCloseAll);
+        void PopWindow();
         void Set2DBackgroundCamClear(bool bCamClear);
         bool Get2DBackgroundCamClear() const;
         void HandleCachedFunctions();
         void InvalidateTopWindow();
         void ActivateMenu(const char* pszMenuName, bool bShowMouse);
-        void RollBack(const char* pszWindowName, const char* pszPushWindowName, bool bPushWindow, bool bKeepRollbackWindow);
+        void RollBack(const char* pszWindowName, const char* pszPushWindowName, bool bKeepRollbackWindow);
 
         void GetResources(ZGEOMREF& rResources);
         void SetResources(const ZGEOMREF& rResources);

@@ -17,6 +17,21 @@
 
 namespace Glacier
 {
+    namespace
+    {
+        UTC4CHAR GetNextChar(const char*& text)
+        {
+            const uint8_t first = static_cast<uint8_t>(*text++);
+            if (first < 0x80)
+                return first;
+            if ((first & 0xE0) == 0xC0)
+                return ((first & 0x1F) << 6) | (*text++ & 0x3F);
+            if ((first & 0xF0) == 0xE0)
+                return ((first & 0x0F) << 12) | ((*text++ & 0x3F) << 6) | (*text++ & 0x3F);
+            return ((first & 7) << 18) | ((*text++ & 0x3F) << 12) | ((*text++ & 0x3F) << 6) | (*text++ & 0x3F);
+        }
+    }
+
     ZSIMPLEHTML::ZSIMPLEHTML(const char* psName, ZBaseGeom* pBaseGeom)
         : ZCHAROBJ(psName, pBaseGeom),
           m_aFonts{},
@@ -99,6 +114,8 @@ namespace Glacier
         if (!m_pFont || !m_szTextPtr)
             return false;
 
+        m_dwDrawMode = m_pFont->GetDrawMode();
+
         const char* text = m_szTextPtr;
         const size_t textLength = std::strlen(text);
         auto* faces = static_cast<STempGlyph*>(ZUniMemory::Allocate(sizeof(STempGlyph) * (textLength + 1)));
@@ -126,7 +143,7 @@ namespace Glacier
                     continue;
                 }
             }
-            const UTC4CHAR ch = static_cast<unsigned char>(*cursor++);
+            const UTC4CHAR ch = GetNextChar(cursor);
             if (ch == '\r')
                 continue;
             if (ch == '\n')
@@ -145,7 +162,7 @@ namespace Glacier
             }
             if (ch == ' ')
             {
-                penX += m_pFont->GetCharInfo(' ')->vAdvance[0];
+                penX += state.Font()->GetCharInfo(' ')->vAdvance[0];
                 previous = 0;
                 continue;
             }
@@ -176,7 +193,7 @@ namespace Glacier
                 0.0f};
             m_pSprites[i].fScale = {static_cast<float>(glyph.vSize[0]), static_cast<float>(glyph.vSize[1])};
             m_pSprites[i].u = {static_cast<float>(glyph.vUV1[0]) / 128.0f, static_cast<float>(glyph.vUV2[0]) / 128.0f};
-            m_pSprites[i].v = {static_cast<float>(glyph.vUV1[1]) / 128.0f, static_cast<float>(glyph.vUV2[1]) / 128.0f};
+            m_pSprites[i].v = {static_cast<float>(glyph.vUV2[1]) / 128.0f, static_cast<float>(glyph.vUV1[1]) / 128.0f};
             m_pSprites[i].lColor = faces[i].lColor;
             textures[i] = {glyph.rTexture, i};
         }

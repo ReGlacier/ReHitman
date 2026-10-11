@@ -28,7 +28,7 @@ namespace Hitman
         else
         {
             OnlineAccounts::SaveCurrentAccount(accountIndex);
-            pGUI->RollBack("OnlineWindow400", nullptr, false, false);
+            pGUI->RollBack("OnlineWindow400", nullptr, false);
         }
     }
 

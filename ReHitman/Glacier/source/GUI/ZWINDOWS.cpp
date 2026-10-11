@@ -129,7 +129,11 @@ namespace Glacier
         pEvent->Target = pGroup->GetRef();
         while (!pEvent->Return && pGroup)
         {
-            pGroup->ClassCommand(0x8000, pEvent);
+            // PC 0x552F00 calls the virtual SendCommand (vtable slot 74), not
+            // ClassCommand directly: SendCommand also runs CallEvents, which
+            // forwards the ZWMEVENT to events attached to the group (e.g. the
+            // ZXMLGUISystem attached to the base ZWINDOW -> OnCommand/OnKeyPress).
+            SendCommand(pGroup, 0x8000, pEvent);
             ZGROUP* pParent = pGroup->Parent();
             pGroup = pParent && pParent->IsDerivedFrom<ZWINGROUP>()
                 ? static_cast<ZWINGROUP*>(pParent) : nullptr;

@@ -6,6 +6,8 @@
 
 namespace Hitman
 {
+    void LoadNextScene(const char* pszType);
+
     struct SLoadSaveState
     {
         Glacier::zstring m_sMessage;

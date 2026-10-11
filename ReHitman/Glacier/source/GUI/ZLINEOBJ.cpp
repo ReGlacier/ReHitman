@@ -16,21 +16,21 @@ namespace Glacier
         unsigned int GetLineChar(const char*& text)
         {
             const uint8_t first = static_cast<uint8_t>(*text++);
-            if (first < 0x80) return first;
-            if ((first & 0xE0) == 0xC0) return ((first & 0x1F) << 6) | (*text++ & 0x3F);
-            if ((first & 0xF0) == 0xE0) return ((first & 0x0F) << 12) | ((*text++ & 0x3F) << 6) | (*text++ & 0x3F);
-            return ((first & 7) << 18) | ((*text++ & 0x3F) << 12) | ((*text++ & 0x3F) << 6) | (*text++ & 0x3F);
+            if (first < 0x80)
+                return first;
+
+            const uint8_t second = static_cast<uint8_t>(*text++);
+            if ((first & 0xE0) == 0xC0)
+                return ((first & 0x1F) << 6) | (second & 0x3F);
+
+            const uint8_t third = static_cast<uint8_t>(*text++);
+            if ((first & 0xF0) == 0xE0)
+                return ((first & 0x0F) << 12) | ((second & 0x3F) << 6) | (third & 0x3F);
+
+            const uint8_t fourth = static_cast<uint8_t>(*text++);
+            return ((first & 7) << 18) | ((second & 0x3F) << 12) | ((third & 0x3F) << 6) | (fourth & 0x3F);
         }
 
-        const char* FindPreviousChar(const char* text, int maxBytes)
-        {
-            for (int i = 0; i < maxBytes; ++i, --text)
-            {
-                if ((*text & 0xC0) != 0x80)
-                    return text;
-            }
-            return text;
-        }
     }
 
     ZLINEOBJ::ZLINEOBJ(const char* psName, ZBaseGeom* pBaseGeom)
@@ -56,7 +56,7 @@ namespace Glacier
         ZUniMemory::Free(m_szText);
         m_szText = static_cast<char*>(ZUniMemory::Allocate(static_cast<int>(std::strlen(text) + 1)));
         std::strcpy(m_szText, text);
-        return ZCHAROBJ::SetText(m_szText);
+        return Wrap();
     }
 
     void ZLINEOBJ::Clear()
@@ -68,6 +68,7 @@ namespace Glacier
 
     bool ZLINEOBJ::Wrap()
     {
+        m_iNumberOfLines = 0;
         if (!m_iWidth || !m_szText)
             return ZCHAROBJ::SetText("");
 
@@ -80,79 +81,81 @@ namespace Glacier
         const char* line = m_szText;
         m_iNumberOfLines = 1;
 
-        while (line && *line)
+        while (*line)
         {
             const char* cursor = line;
-            const char* lineEnd = line;
+            const char* lastSeparator = nullptr;
+            int charsSinceSeparator = 0;
             int remaining = width;
-            int charCount = -1;
+            bool lineFinished = false;
 
-            while (remaining >= 0 && *cursor)
+            while (*cursor)
             {
-                lineEnd = cursor;
-                ++charCount;
+                const char* charStart = cursor;
                 const unsigned int character = GetLineChar(cursor);
                 if (character == '\n' || character == '\r')
                 {
+                    const int lineLength = static_cast<int>(charStart - line);
+                    char* chunk = static_cast<char*>(ZUniMemory::Allocate(lineLength + 1));
+                    std::memcpy(chunk, line, lineLength);
+                    chunk[lineLength] = '\0';
+                    formatted += MYSTR(chunk);
+                    ZUniMemory::Free(chunk);
+                    formatted += MYSTR("\n");
                     ++m_iNumberOfLines;
+
+                    line = cursor;
+                    if (character == '\r' && *line == '\n')
+                        ++line;
+                    lineFinished = true;
                     break;
                 }
-                remaining -= m_pFont->GetCharInfo(character)->vAdvance[0];
-            }
 
-            const char* next = lineEnd;
-            const bool nextIsNewline = *next == '\n' || *next == '\r';
-            if (charCount < 0 && !nextIsNewline)
-                return false;
-
-            bool forceBreak = false;
-            int lineLength = static_cast<int>(lineEnd - line);
-            if (width < GetStringWidth(line, charCount + 1))
-            {
-                ++m_iNumberOfLines;
-                const char* previous = FindPreviousChar(lineEnd - 1, 5);
-                int skipped = 0;
-                while (skipped < charCount && skipped < 26)
+                SGlyph* glyph = m_pFont->GetCharInfo(character);
+                const int charWidth = glyph ? glyph->vAdvance[0] : 0;
+                if (remaining - charWidth < 0)
                 {
-                    const char* candidate = FindPreviousChar(previous - 1, 5);
-                    const char* character = candidate;
-                    const unsigned int value = GetLineChar(character);
-                    if (!value || value == '\n' || value == '\t' || value == ' ')
-                        break;
-                    previous = candidate;
-                    ++skipped;
+                    const bool breakAtSeparator = lastSeparator && charsSinceSeparator <= 25;
+                    const char* lineEnd = breakAtSeparator ? lastSeparator : charStart;
+                    const char* nextLine = breakAtSeparator ? lastSeparator + 1 : charStart;
+
+                    if (lineEnd == line)
+                    {
+                        lineEnd = cursor;
+                        nextLine = cursor;
+                    }
+
+                    const int lineLength = static_cast<int>(lineEnd - line);
+                    char* chunk = static_cast<char*>(ZUniMemory::Allocate(lineLength + 1));
+                    std::memcpy(chunk, line, lineLength);
+                    chunk[lineLength] = '\0';
+                    formatted += MYSTR(chunk);
+                    ZUniMemory::Free(chunk);
+                    formatted += MYSTR("\n");
+                    ++m_iNumberOfLines;
+
+                    line = nextLine;
+                    lineFinished = true;
+                    break;
                 }
 
-                if (skipped < 26 && skipped < charCount)
+                remaining -= charWidth;
+                if (character == ' ' || character == '\t')
                 {
-                    charCount -= skipped;
-                    lineLength = static_cast<int>(previous - line);
+                    lastSeparator = charStart;
+                    charsSinceSeparator = 0;
                 }
                 else
                 {
-                    forceBreak = true;
+                    ++charsSinceSeparator;
                 }
             }
 
-            char* chunk = static_cast<char*>(ZUniMemory::Allocate(lineLength + 1));
-            std::memcpy(chunk, line, lineLength);
-            chunk[lineLength] = '\0';
-            formatted += MYSTR(chunk);
-            ZUniMemory::Free(chunk);
-            const char delimiter = line[lineLength];
-            if (delimiter == '\n' || delimiter == '\r' || delimiter == '\t' || delimiter == ' ')
-            {
-                formatted += MYSTR("\n");
-                line += lineLength + 1;
-                if (delimiter == '\r' && *line == '\n')
-                    ++line;
-            }
-            else
-            {
-                if (forceBreak)
-                    formatted += MYSTR("\n");
-                line += lineLength;
-            }
+            if (lineFinished)
+                continue;
+
+            formatted += MYSTR(line);
+            break;
         }
 
         return ZCHAROBJ::SetText(static_cast<const char*>(formatted));

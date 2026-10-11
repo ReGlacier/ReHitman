@@ -455,7 +455,7 @@ namespace Glacier
         }
 
         ZWINDOWS* pWindows = GetSystem();
-        pWindows->m_pControlInFocus = m_aMenuLayer[m_eCurrentLayer].pParent;
+        pWindows->m_pExternalMouseColiGroup = m_aMenuLayer[m_eCurrentLayer].pParent;
     }
 
     void ZXMLGUISystem::Cancel()
@@ -675,9 +675,8 @@ namespace Glacier
         if (m_RollBackParams.bRollBack)
         {
             m_RollBackParams.bRollBack = false;
-            const char* pszPush = m_RollBackParams.sPushWindow.c_str();
-            bool bPush = (m_RollBackParams.sPushWindow != m_RollBackParams.sWindow);
-            RollBack(m_RollBackParams.sWindow.c_str(), pszPush, bPush, m_RollBackParams.bKeepRollbackWindow);
+            const char* pszPush = m_RollBackParams.sPushWindow.empty() ? nullptr : m_RollBackParams.sPushWindow.c_str();
+            RollBack(m_RollBackParams.sWindow.c_str(), pszPush, m_RollBackParams.bKeepRollbackWindow);
         }
     }
 
@@ -798,15 +797,18 @@ namespace Glacier
 
                 ZWINDOWS* pWindows = GetSystem();
                 ZASSERT(pWindows->m_pSystem != nullptr);
-                pWindows->m_pSystem = pWindows;
+                SetFocus();
                 pTopWindow->CloseWindow(GetResourceManager(), false);
 
                 if (pTopWindow->IsDialog())
                 {
                     ChangeLayer(EMENU);
                     --m_iNumOfWindows;
-                    if (m_iNumOfWindows > 0)
+                    while (m_iNumOfWindows > 0 && m_apWindowStack[m_iNumOfWindows - 1]->m_bOpen)
+                    {
                         m_apWindowStack[m_iNumOfWindows - 1]->CloseWindow(GetResourceManager(), false);
+                        --m_iNumOfWindows;
+                    }
                 }
             }
             else
@@ -870,27 +872,29 @@ namespace Glacier
             for (int32_t i = 0; i < 3; ++i)
                 m_aMenuLayer[i].vReceiveAllInput.clear();
         }
-        else if (!bPushOnStack)
-        {
-            m_apWindowStack[m_iNumOfWindows] = pWindow;
-        }
-        else
+
+        if (bResetStack || bPushOnStack)
         {
             if (m_iNumOfWindows >= 32)
                 ZASSERT(false);
 
             if (m_iNumOfWindows > 0)
-                m_aLastIndex[m_iNumOfWindows] = m_iLastFocusedElement;
+                m_aLastIndex[m_iNumOfWindows - 1] = m_iLastFocusedElement;
 
             m_apWindowStack[m_iNumOfWindows] = pWindow;
             ++m_iNumOfWindows;
+        }
+        else
+        {
+            ZASSERT(m_iNumOfWindows > 0);
+            m_apWindowStack[m_iNumOfWindows - 1] = pWindow;
         }
 
         ChangeLayer(eLayer);
         OpenWindow(pWindow, true, m_aMenuLayer[m_eCurrentLayer].pParent);
 
         ZWINDOWS* pWindows = GetSystem();
-        pWindows->InvalidateView();
+        pWindows->ForceUpdateMouse();
         pWindows->InvalidateView();
 
         m_iLastFocusedElement = -1;
@@ -965,12 +969,12 @@ namespace Glacier
             {
                 ZWINDOWS* pTopUI = GetSystem();
                 ZASSERT(pTopUI->m_pSystem != nullptr);
-                pTopUI->m_pSystem = pTopUI;
+                SetFocus();
 
                 IWindowInterface* pNewTop = m_apWindowStack[m_iNumOfWindows - 1];
                 ChangeLayer(GetWindowLayer(pNewTop));
 
-                if (pNewTop->m_bPopOnBack || pNewTop->m_bRollBackMark)
+                if (pTopWindow->IsDialog() || pTopWindow->IsTRC())
                 {
                     m_OpenWindowParams.bOpenWindow = false;
                     m_CloseWindowParams.bCloseWindow = false;
@@ -1004,15 +1008,15 @@ namespace Glacier
                 {
                     IGUIElement* pElement = m_pMenuElements->GetGUIElement(m_iLastFocusedElement);
                     if (pElement)
-                        pElement->Use();
+                        pElement->SetFocus(true);
                 }
             }
-            else if (pTopWindow->m_bRollBackMark)
+            else if (pTopWindow->IsTRC())
             {
                 ChangeLayer(EMENU);
             }
 
-            (void)GetSystem()->GetObjectId();
+            GetSystem()->ForceUpdateMouse();
         }
 
         if (m_bCloseSystem && m_iNumOfWindows == 0 && m_iNumOfTRCWindows <= 0)
@@ -1074,6 +1078,88 @@ namespace Glacier
             HandleCachedFunctions();
     }
 
+    // PC 0x568DB0.
+    bool ZXMLGUISystem::OnCommand(uint32_t lMsg)
+    {
+        IGUIElement* pElement = m_pMenuElements->GetGUIElement(static_cast<int>(static_cast<uint16_t>(lMsg)));
+
+        IWindowInterface* pTopBefore = m_iNumOfWindows > 0 ? m_apWindowStack[m_iNumOfWindows - 1] : nullptr;
+        if (pElement)
+            pElement->Click(eZW_SELECT, static_cast<int>(lMsg >> 16), this);
+
+        IWindowInterface* pTopAfter = m_iNumOfWindows > 0 ? m_apWindowStack[m_iNumOfWindows - 1] : nullptr;
+        if (pTopBefore == pTopAfter)
+            SendEventToRecieveAll(eZW_SELECT, pElement);
+
+        return true;
+    }
+
+    // PC 0x568C20.
+    void ZXMLGUISystem::PopWindow()
+    {
+        if (m_iNumOfWindows <= 0)
+            return;
+
+        IWindowInterface* pTop = m_apWindowStack[m_iNumOfWindows - 1];
+        if (!pTop)
+            return;
+
+        if (pTop->IsTRC() || (!pTop->PopSubWindow() && pTop->m_bPopOnBack))
+            CloseWindow(false);
+    }
+
+    // PC 0x568E30.
+    bool ZXMLGUISystem::OnKeyPress(uint32_t key)
+    {
+        if (key == eZW_CANCEL)
+        {
+            if (m_iNumOfWindows == 0)
+                return false;
+
+            IWindowInterface* pTop = m_apWindowStack[m_iNumOfWindows - 1];
+            if (pTop->m_sRollBackWindow.empty())
+            {
+                if (!pTop->m_bPopOnBack)
+                    return false;
+                PopWindow();
+            }
+            else
+            {
+                RollBack(pTop->m_sRollBackWindow.c_str(), nullptr, false);
+            }
+
+            return false;
+        }
+
+        ZWINDOWS* pSystem = GetSystem();
+        ZWINGROUP* pFocused = pSystem->GetFocusedControl();
+        if (!pFocused || !pFocused->IsDerivedFrom<ZCONTROL>())
+        {
+            SendEventToRecieveAll(key, nullptr);
+            return false;
+        }
+
+        auto* pControl = static_cast<ZCONTROL*>(pFocused);
+        const int iControlId = pControl->GetControlId();
+        if (iControlId == 5000)
+            return false;
+
+        IGUIElement* pElement = m_pMenuElements->GetGUIElement(iControlId);
+        if (pElement)
+        {
+            if (m_iLastFocusedElement != iControlId)
+                m_iLastFocusedElement = iControlId;
+
+            const int iSubId = pControl->GetControlId() >> 16;
+            pElement->Click(static_cast<eZWUserEvents>(key), iSubId, this);
+            if (m_iNumOfWindows > 0)
+                m_apWindowStack[m_iNumOfWindows - 1]->Click(pElement, static_cast<eZWUserEvents>(key), iSubId);
+            SendEventToRecieveAll(key, pElement);
+        }
+
+        return true;
+    }
+
     void ZXMLGUISystem::Set2DBackgroundCamClear(bool bCamClear)
     {
         if (bCamClear)
@@ -1133,13 +1219,13 @@ namespace Glacier
         return pWnd->IsDialog() ? EDIALOG : EMENU;
     }
 
-    void ZXMLGUISystem::RollBack(const char* pszWindowName, const char* pszPushWindowName, bool bPushWindow, bool bKeepRollbackWindow)
+    void ZXMLGUISystem::RollBack(const char* pszWindowName, const char* pszPushWindowName, bool bKeepRollbackWindow)
     {
         if (m_bInsideUpdate)
         {
             m_RollBackParams.bRollBack = true;
             m_RollBackParams.sWindow = pszWindowName;
-            m_RollBackParams.sPushWindow = bPushWindow ? pszPushWindowName : "";
+            m_RollBackParams.sPushWindow = pszPushWindowName ? pszPushWindowName : "";
             m_RollBackParams.bKeepRollbackWindow = bKeepRollbackWindow;
             return;
         }
@@ -1187,7 +1273,7 @@ namespace Glacier
                 m_aMenuLayer[eLayer].pOverlayFrame = nullptr;
             }
 
-            if (m_iNumOfWindows > 0 && m_apWindowStack[m_iNumOfWindows - 1]->m_bPopOnBack)
+            if (m_iNumOfWindows > 0 && m_apWindowStack[m_iNumOfWindows - 1]->m_bOpen)
                 continue;
             break;
         }
@@ -1195,7 +1281,7 @@ namespace Glacier
         ChangeLayer(EMENU);
         m_iNumOfWindows = iTarget;
 
-        if (bPushWindow)
+        if (pszPushWindowName)
         {
             if (bKeepRollbackWindow)
             {
@@ -1548,8 +1634,7 @@ namespace Glacier
         if (pGroup->IsDerivedFrom<ZBUTTON>())
         {
             ZBUTTON* pButton = static_cast<ZBUTTON*>(pGroup);
-            pButton->SetState(8);
-            pButton->SetState(1);
+            pButton->SetState(pButton->GetState());
         }
     }
 

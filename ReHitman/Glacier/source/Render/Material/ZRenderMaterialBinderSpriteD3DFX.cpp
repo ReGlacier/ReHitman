@@ -97,8 +97,8 @@ namespace Glacier
         
         if (m_pBinderMapDiffuseMask)
         {
-            ZUniMemory::Delete(m_pBinderMapDiffuse);
-            m_pBinderMapDiffuse = nullptr;
+            ZUniMemory::Delete(m_pBinderMapDiffuseMask);
+            m_pBinderMapDiffuseMask = nullptr;
         }
     }
 
@@ -107,22 +107,23 @@ namespace Glacier
         ID3DXEffect* pD3DXEffect = m_pEffect->m_pD3DXEffect;
         const uint32_t dwFlags = m_dwFlags;
 
-        // Alpha Blending
+        // Alpha Blending (PC 0x4952E0 pushes the raw D3DBLEND values below;
+        // they are D3DBLEND enum ids, not the names the old comments claimed)
         if (dwFlags & 0x01000000)
         {
             pD3DXEffect->SetBool(m_hGiAlphaBlendEnabled, TRUE);
-            pD3DXEffect->SetInt(m_hGiBlendSrc, D3DBLEND_ONE);       // 1
-            pD3DXEffect->SetInt(m_hGiBlendDst, D3DBLEND_INVSRCALPHA); // 3
+            pD3DXEffect->SetInt(m_hGiBlendSrc, D3DBLEND_ZERO);     // 1
+            pD3DXEffect->SetInt(m_hGiBlendDst, D3DBLEND_SRCCOLOR);  // 3
         }
-        else if (dwFlags & 0x00026003)
+        else if (dwFlags & 0x00402603)
         {
             pD3DXEffect->SetBool(m_hGiAlphaBlendEnabled, TRUE);
             pD3DXEffect->SetInt(m_hGiBlendSrc, D3DBLEND_SRCALPHA); // 5
 
             if ((dwFlags & 3) == 3)
             {
-                pD3DXEffect->SetInt(m_hGiBlendSrc, D3DBLEND_INVSRCALPHA); // 3
-                pD3DXEffect->SetInt(m_hGiBlendDst, D3DBLEND_DESTCOLOR);    // 6
+                pD3DXEffect->SetInt(m_hGiBlendSrc, D3DBLEND_SRCCOLOR);    // 3
+                pD3DXEffect->SetInt(m_hGiBlendDst, D3DBLEND_INVSRCALPHA); // 6
             }
             else if (dwFlags & 2)
             {
@@ -130,7 +131,7 @@ namespace Glacier
             }
             else
             {
-                pD3DXEffect->SetInt(m_hGiBlendDst, D3DBLEND_DESTCOLOR);    // 6
+                pD3DXEffect->SetInt(m_hGiBlendDst, D3DBLEND_INVSRCALPHA); // 6
             }
         }
         else
@@ -254,7 +255,7 @@ namespace Glacier
         {
             const float fHeight = static_cast<float>(pContext->m_pRender->GetSizeY());
             const float fWidth = static_cast<float>(pContext->m_pRender->GetSizeX());
-            const float fAspect = fWidth / fHeight;
+            const float fAspect = fHeight / fWidth;
 
             const D3DXVECTOR4 vAspect(fAspect, 1.0f, 0.0f, 0.0f);
             pD3DXEffect->SetVector(m_hGiVSpriteBoxAspect, &vAspect);

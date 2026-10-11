@@ -45,9 +45,9 @@ namespace Glacier
         if (m_bRollBack)
         {
             if (m_sRollBackPushWindow.empty())
-                pXMLGUISystem->RollBack(m_sWindow.c_str(), nullptr, false, false);
+                pXMLGUISystem->RollBack(m_sWindow.c_str(), nullptr, false);
             else
-                pXMLGUISystem->RollBack(m_sWindow.c_str(), m_sRollBackPushWindow.c_str(), true, m_bKeepRollBackWindow);
+                pXMLGUISystem->RollBack(m_sWindow.c_str(), m_sRollBackPushWindow.c_str(), m_bKeepRollBackWindow);
         }
         else
         {

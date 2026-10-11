@@ -63,6 +63,10 @@ namespace Hitman
     class ZLevelLinking
     {
     public:
+        void Initialize();
+        void Init(int iDifficulty, const char* pszProfileName, bool bResetProfile);
+        void SetDifficulty(int iDifficulty);
+        void WriteGlobals();
         uint32_t GetHitmanMoney() const;
         uint32_t GetHitmanTotalMoney() const;
         int GetAvailableItem(int itemType, struct sSuitcaseItem& item) const;

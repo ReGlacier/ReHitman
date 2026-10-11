@@ -1,4 +1,6 @@
 #include <Glacier/ResourceCollection.h>
+#include <Glacier/Filesystem/ZSysFile.h>
+#include <Glacier/ZUniMemory.h>
 
 #include <cstdio>
 #include <cstdint>
@@ -199,29 +201,19 @@ namespace Glacier
 
     void ResourceCollection::LoadFile(const char* psFile)
     {
-        auto file = std::fopen(psFile, "rb");
-
-        if (file == nullptr)
+        const int32_t iFileSize = g_pSysFile->GetSize(psFile, false);
+        if (iFileSize <= 0)
             return;
 
-        std::fseek(file, 0, SEEK_END);
-        const auto fileSize = std::ftell(file);
-        std::fseek(file, 0, SEEK_SET);
+        if (m_pBuffer)
+            ZUniMemory::Free(m_pBuffer);
 
-        if (fileSize <= 0)
-        {
-            std::fclose(file);
+        m_pBuffer = static_cast<uint8_t*>(ZUniMemory::Allocate(iFileSize));
+        ZASSERT(m_pBuffer);
+        if (!m_pBuffer)
             return;
-        }
 
-        delete[] m_pBuffer;
-        m_pBuffer = new uint8_t[fileSize];
-
-        const auto bytesRead = std::fread(m_pBuffer, 1, fileSize, file);
-        std::fclose(file);
-
-        if (bytesRead != static_cast<size_t>(fileSize))
-            std::printf("failed to load locale resource file %s\n", psFile);
+        g_pSysFile->Load(psFile, m_pBuffer, iFileSize, 0, false);
     }
 
     bool ResourceCollection::HasResource(const char* psName)

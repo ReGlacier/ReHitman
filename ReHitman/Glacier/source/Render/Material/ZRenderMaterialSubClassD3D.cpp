@@ -38,7 +38,7 @@ namespace Glacier
             else if (m_lObjectSubType == 2)
                 lDeclaration = 1;
             else if (m_lObjectSubType == 3)
-                lDeclaration = 2;
+                lDeclaration = 4;
             g_pd3dDevice->SetVertexDeclaration(
                 static_cast<IDirect3DVertexDeclaration9*>(pStandardClass->m_pVertexDeclarations[lDeclaration]));
             g_pd3dDevice->SetIndices(ZSharedResourcesD3D::g_pInstance->m_pSIB->Interface());

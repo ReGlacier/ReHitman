@@ -115,7 +115,7 @@ namespace Glacier
         m_pSubwindowParent = nullptr;
     }
 
-    void ZComponentWindow::PushSubWindow(const char* psName, IGUIElement* pGuiElement, bool bReset, bool bFocus)
+    void ZComponentWindow::PushSubWindow(const char* psName, IGUIElement* pGuiElement, bool bFocus, bool bReset)
     {
         if (!psName)
             return;

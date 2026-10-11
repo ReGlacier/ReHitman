@@ -89,6 +89,7 @@ namespace Glacier
         // PC 0x004AC3D0 is an eight-pass orchestrator. The view argument is not read;
         // case 0x12 has already copied its view matrix into the base object.
         if (g_bDisablePostEffects || !g_pd3dDevice || !m_pRender || !m_lUnknownE0
+            || !m_lUnknownE4 || !m_lUnknown178 || !m_lUnknown16C || !m_pVertexDeclaration
             || g_pRenderDll->m_fPostFilterLOD == 0.0f)
             return;
 

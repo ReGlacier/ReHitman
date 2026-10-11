@@ -60,7 +60,7 @@ namespace Glacier
         m_lAlphaTestRef = lAlphaTestRef;
         m_eCullMode = D3DCULL_CW;
         m_bFogEnabled = bFogEnabled;
-        m_hTechnique = hTechnique;
+        m_fZOffset = fZOffset;
 
         int32_t lZOffset = static_cast<int32_t>(lZBias);
         if (lZOffset >= 7)
@@ -220,9 +220,7 @@ namespace Glacier
         }
 
         // Z-Bias
-        // PC forwards the stored m_pEffect value as the 2nd ZBias component
-        // (XBOX stores m_fZOffset there instead); preserved for parity.
-        const float aZBias[2] = { m_fZBias, *reinterpret_cast<const float*>(&m_pEffect) };
+        const float aZBias[2] = { m_fZBias, m_fZOffset };
         if (m_hZBiasOffset)
         {
             pD3DXEffect->SetFloatArray(m_hZBiasOffset, aZBias, 2);

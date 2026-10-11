@@ -22,11 +22,9 @@
 
 namespace Hitman
 {
-    namespace
+    void LoadNextScene(const char* pszType)
     {
-        void LoadNextScene(const char* pszType)
-        {
-            auto* pGameData = static_cast<ZHM3GameData*>(Glacier::g_pGameData);
+        auto* pGameData = static_cast<ZHM3GameData*>(Glacier::g_pGameData);
             // TODO: Finish me after ZAudio_Definitions reversed.
             if (pGameData->m_pSoundDef_Effects)
                 pGameData->m_pSoundDef_Effects->PlaySound(2);
@@ -56,8 +54,7 @@ namespace Hitman
                 scene = pszType;
             }
 
-            Glacier::g_pEngineData->LoadScene(scene.c_str());
-        }
+        Glacier::g_pEngineData->LoadScene(scene.c_str());
     }
 
     ZLoadSaveStateMachine::ZLoadSaveStateMachine()
@@ -91,6 +88,7 @@ namespace Hitman
         m_bWaitingForDialog = false;
         m_iActionDelay = 0;
         m_fStateTime = 0.0f;
+        m_iResult = 0;
         for (auto& state : m_aStates)
         {
             state.m_bShowMessage = true;
@@ -102,6 +100,8 @@ namespace Hitman
         m_iState = 0;
         while (m_iState < 3 && m_aStates[m_iState].m_sMessage.empty())
             ++m_iState;
+        if (m_iState == 3)
+            m_iState = 0;
         m_pSaveInterface = static_cast<ZHM3MenuElements*>(Glacier::g_pGameData->m_pMenuElements)->m_pSaveInterface;
         return Glacier::ZTextBlock::Setup(pfPos, pResourceManager, pGroup);
     }
@@ -164,32 +164,36 @@ namespace Hitman
             m_iState = m_aStates[m_iState].m_iNextState;
         while (m_iState != 3 && m_aStates[m_iState].m_sMessage.empty());
 
-        if (m_iState == 2)
-            Glacier::SysInput::instance->SetIsDialogAllowed(true);
         ZASSERT(m_iState < 4);
         if (m_iState == 3)
+        {
+            Glacier::SysInput::instance->SetIsDialogAllowed(true);
             Complete();
+        }
     }
 
     void ZLoadSaveStateMachine::Complete()
     {
-        if (m_sWindow.empty())
+        if (!m_sWindow.empty())
         {
-            CloseWindow(false);
+            RollBackIfOnStack(m_sWindow.c_str(), m_bPushOnStack, false);
             return;
         }
+
         if (!m_sScene.empty())
         {
             auto* pGameData = static_cast<ZHM3GameData*>(Glacier::g_pGameData);
+            const char* pszScene = m_sScene.c_str();
             if (!m_sReplayScene.empty() && pGameData->m_LevelLinking.IsProfileValid())
             {
                 pGameData->m_LevelLinking.ClearSuitcase();
-                m_sScene = m_sReplayScene;
+                pszScene = m_sReplayScene.c_str();
             }
-            LoadNextScene(m_sScene.c_str());
+            LoadNextScene(pszScene);
             return;
         }
-        RollBackIfOnStack(m_sWindow.c_str(), m_bPushOnStack, false);
+
+        CloseWindow(false);
     }
 
     void ZLoadSaveStateMachine::OnStart() {}

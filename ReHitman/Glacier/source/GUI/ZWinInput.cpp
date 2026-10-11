@@ -62,6 +62,8 @@ namespace Glacier
 
     void ZWinInput::Initialize()
     {
+        // PC 0x551F50 maps the handles to key slots in eZWUserEvents order:
+        // slot 13 = eZW_LBUTTON, 14 = eZW_RBUTTON, 15 = eZW_MBUTTON.
         Action::ZHandle* pHandles[eZW_CUSTOM_COUNT] =
         {
             &m_Down,

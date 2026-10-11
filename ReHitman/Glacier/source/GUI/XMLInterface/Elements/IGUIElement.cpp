@@ -166,7 +166,7 @@ namespace Glacier
         ZXMLGUISystem* pGUISystem = g_pGameData->m_pMenuElements->m_pXMLGUISystem;
 
         if (pGUISystem->IsOnStack(pszWindowName))
-            pGUISystem->RollBack(pszWindowName, nullptr, false, false);
+            pGUISystem->RollBack(pszWindowName, nullptr, false);
         else
             pGUISystem->OpenWindow(pszWindowName, bPushWindow, bResetStack);
     }
@@ -238,9 +238,10 @@ namespace Glacier
 
             if (pText)
             {
-                const int32_t iWidth = pLineObj->GetStringWidth(pText, static_cast<int>(strlen(pText)));
-                if (iWidth + static_cast<int32_t>(vLinePos.x) > iMaxRight)
-                    iMaxRight = iWidth + static_cast<int32_t>(vLinePos.x);
+                const int32_t iRight = static_cast<int32_t>(
+                    static_cast<float>(pLineObj->GetCharPosition(static_cast<int>(strlen(pText)))) + vLinePos.x);
+                if (iRight > iMaxRight)
+                    iMaxRight = iRight;
             }
         }
 

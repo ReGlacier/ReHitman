@@ -16,7 +16,7 @@ namespace Glacier
         virtual void addElement(const char* pName, ZGUIBase* pEntry) override;
         virtual void OpenWindow(ZResourceManager* pResourceManager, bool, ZWINGROUP* pWinGroup, bool) override;
         virtual void CloseWindow(ZResourceManager* pResourceManager, bool) override;
-        virtual void PushSubWindow(const char* psName, IGUIElement* pGuiElement, bool, bool) override;
+        virtual void PushSubWindow(const char* psName, IGUIElement* pGuiElement, bool bFocus, bool bReset) override;
         virtual bool PopSubWindow() override;
         virtual bool Update(int) override;
         virtual ZWINDOW* GetTopSubWindow() override;

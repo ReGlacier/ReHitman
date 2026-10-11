@@ -126,7 +126,7 @@ namespace Hitman
         }
 
         const Glacier::zstring path = GetCurrentProfilePath();
-        Glacier::g_pSysFile->MakeDir(const_cast<char*>(path.c_str()));
+        Glacier::g_pSysFile->MakeDirNested(path.c_str());
         return SaveProfile(false);
     }
 
@@ -141,6 +141,8 @@ namespace Hitman
     {
         if (bAsync)
             return 0;
+
+        SaveSettings();
 
         const Glacier::zstring path = GetProfileFilePath();
         void* pFile = Glacier::g_pSysFile->Create(path.c_str());
@@ -333,11 +335,11 @@ namespace Hitman
 
     Glacier::zstring ZSavePC::GetProfilesPath() const
     {
-        const Glacier::MYSTR savePath = Glacier::g_pSysInterface->SaveGamePath();
+        const Glacier::MYSTR userPath = Glacier::g_pSysInterface->GetSuggestedUserPath();
         const char* psProfiles = Glacier::g_pSysInterface->m_pEngineData->m_pLocaleResources->GetResourceText(
             "AllLevels/Interface", "Profiles");
         Glacier::zstring result;
-        result.format("%sHitman Blood Money\\%s", static_cast<const char*>(savePath), psProfiles);
+        result.format("%sHitman Blood Money\\%s", static_cast<const char*>(userPath), psProfiles);
         return result;
     }
 

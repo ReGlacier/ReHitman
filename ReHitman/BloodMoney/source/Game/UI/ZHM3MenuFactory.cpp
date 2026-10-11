@@ -1,6 +1,14 @@
 #include <BloodMoney/Game/UI/ZHM3MenuFactory.h>
+#include <BloodMoney/Game/UI/Elements/ZBackgroundCameraClear.h>
+#include <BloodMoney/Game/UI/Elements/ZCreateProfile.h>
+#include <BloodMoney/Game/UI/Elements/ZEnterProfileName.h>
+#include <BloodMoney/Game/UI/Elements/ZEnumerateProfiles.h>
 #include <BloodMoney/Game/UI/Elements/ZHM3OpenHint.h>
 #include <BloodMoney/Game/UI/Elements/ZLimitSaves.h>
+#include <BloodMoney/Game/UI/Elements/ZLoadProfile.h>
+#include <BloodMoney/Game/UI/Elements/ZNewProfileCheck.h>
+#include <BloodMoney/Game/UI/Elements/ZProfileList.h>
+#include <BloodMoney/Game/UI/Elements/ZProfileTextBlock.h>
 #include <BloodMoney/Game/UI/Elements/ZSaveCheck.h>
 #include <BloodMoney/Game/UI/Elements/ZSaveGameCountTextBlock.h>
 #include <BloodMoney/Game/UI/Elements/ZSaveGameList.h>
@@ -8,6 +16,8 @@
 #include <BloodMoney/Game/UI/Elements/ZSaveGameTextBlock.h>
 #include <BloodMoney/Game/UI/Elements/ZSaveLoadDisable.h>
 #include <BloodMoney/Game/UI/Elements/ZSaveProfile.h>
+#include <BloodMoney/Game/UI/Elements/ZSignOutProfile.h>
+#include <BloodMoney/Game/UI/Elements/ZSetDifficultyLevel.h>
 
 #include <Glacier/ZUniMemory.h>
 #include <cstring>
@@ -15,7 +25,7 @@
 namespace Hitman
 {
     ZHM3MenuFactory::ZHM3MenuFactory()
-        : m_pProfileList(nullptr)
+        : m_pProfileList(ZUniMemory::New<ZProfileList>())
         , m_pLoadGameList(nullptr)
         , m_pSaveGameList(ZUniMemory::New<ZSaveGameList>())
         , m_pButtonConfigurationList(nullptr)
@@ -26,6 +36,7 @@ namespace Hitman
 
     ZHM3MenuFactory::~ZHM3MenuFactory()
     {
+        ZUniMemory::Delete(m_pProfileList);
         ZUniMemory::Delete(m_pSaveGameList);
     }
 
@@ -60,12 +71,30 @@ namespace Hitman
 
     Glacier::IGUIElement* ZHM3MenuFactory::GUIElementFactory(const char* pszName)
     {
+        if (std::strcmp(pszName, "BackgroundCameraClear") == 0)
+            return ZUniMemory::New<ZBackgroundCameraClear>();
+        if (std::strcmp(pszName, "CreateProfile") == 0)
+            return ZUniMemory::New<ZCreateProfile>();
+        if (std::strcmp(pszName, "EnterProfileName") == 0)
+            return ZUniMemory::New<ZEnterProfileName>();
+        if (std::strcmp(pszName, "EnumerateProfiles") == 0)
+            return ZUniMemory::New<ZEnumerateProfiles>();
+        if (std::strcmp(pszName, "LoadProfile") == 0)
+            return ZUniMemory::New<ZLoadProfile>();
+        if (std::strcmp(pszName, "NewProfileCheck") == 0)
+            return ZUniMemory::New<ZNewProfileCheck>();
+        if (std::strcmp(pszName, "ProfileTextBlock") == 0)
+            return ZUniMemory::New<ZProfileTextBlock>();
+        if (std::strcmp(pszName, "MaxProfileTextBlock") == 0)
+            return ZUniMemory::New<ZMaxProfileTextBlock>();
         if (std::strcmp(pszName, "OpenHint") == 0)
             return ZUniMemory::New<ZHM3OpenHint>();
         if (std::strcmp(pszName, "SaveGameSizeTextBlock") == 0)
             return ZUniMemory::New<ZSaveGameSizeTextBlock>();
         if (std::strcmp(pszName, "SaveProfile") == 0)
             return ZUniMemory::New<ZSaveProfile>();
+        if (std::strcmp(pszName, "SignOutProfile") == 0)
+            return ZUniMemory::New<ZSignOutProfile>();
         if (std::strcmp(pszName, "SaveGameTextBlock") == 0)
             return ZUniMemory::New<ZSaveGameTextBlock>();
         if (std::strcmp(pszName, "SaveLoadDisable") == 0)
@@ -76,6 +105,8 @@ namespace Hitman
             return ZUniMemory::New<ZLimitSaves>();
         if (std::strcmp(pszName, "SaveGameCountTextBlock") == 0)
             return ZUniMemory::New<ZSaveGameCountTextBlock>();
+        if (std::strcmp(pszName, "SetDifficultyLevel") == 0)
+            return ZUniMemory::New<ZSetDifficultyLevel>();
 
         return nullptr;
     }

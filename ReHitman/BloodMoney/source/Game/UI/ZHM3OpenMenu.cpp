@@ -167,6 +167,12 @@ namespace Hitman
 
                     if (m_bOpenMessageReceived || m_msgOpen.m_Value == 0)
                     {
+                        if (!m_bOpenMessageReceived)
+                        {
+                            m_bOpenMessageReceived = true;
+                            if (pGlobalCom)
+                                pGlobalCom->SetVal("bHM3OpenMenuOpenMessageReceived", true);
+                        }
                         CreateViews();
                         ActivateMenu(m_szMenuName, false);
                     }

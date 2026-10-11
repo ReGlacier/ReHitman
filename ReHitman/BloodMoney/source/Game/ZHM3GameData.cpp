@@ -4,6 +4,7 @@
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/Com/CGlobalCom.h>
 #include <Glacier/Geom/ZGEOM.h>
+#include <Glacier/GUI/XMLInterface/System/IOptionsInterface.h>
 #include <Glacier/ZSTL/ZMath.h>
 #include <cstring>
 #include <Glacier/ZUniMemory.h>
@@ -200,6 +201,58 @@ namespace Hitman
         }
     }
 
+    void ZLevelLinking::Initialize()
+    {
+        std::memset(m_Profile, 0, sizeof(m_Profile));
+
+        for (int difficulty = 0; difficulty < 4; ++difficulty)
+        {
+            uint8_t* pDifficulty = m_Profile + difficulty * kProfileStride;
+            int value = -1;
+            std::memcpy(pDifficulty + 0x64, &value, sizeof(value));
+            value = 9;
+            std::memcpy(pDifficulty + 0x7C, &value, sizeof(value));
+            value = 75000;
+            std::memcpy(pDifficulty + 0x74, &value, sizeof(value));
+        }
+
+        auto* pAvailableItems = reinterpret_cast<int32_t*>(m_Profile + 0x5C8C);
+        for (int i = 0; i < 64; ++i)
+            pAvailableItems[i] = -1;
+    }
+
+    void ZLevelLinking::Init(int iDifficulty, const char* pszProfileName, bool bResetProfile)
+    {
+        if (bResetProfile)
+            Initialize();
+
+        std::memcpy(m_Profile + kDifficultyOffset, &iDifficulty, sizeof(iDifficulty));
+        std::strncpy(reinterpret_cast<char*>(m_Profile), pszProfileName ? pszProfileName : "", 63);
+        m_Profile[63] = '\0';
+
+        Glacier::IOptionsInterface* pOptions = Glacier::g_pGameData->m_pMenuElements->GetOptionsInterface();
+        if (pOptions)
+        {
+            ZASSERT(pOptions->GetSize() < 64);
+            pOptions->SaveOptions(reinterpret_cast<int32_t*>(m_Profile + 0x5D8C), 64, 0);
+        }
+
+        WriteGlobals();
+    }
+
+    void ZLevelLinking::SetDifficulty(int iDifficulty)
+    {
+        std::memcpy(m_Profile + kDifficultyOffset, &iDifficulty, sizeof(iDifficulty));
+        WriteGlobals();
+    }
+
+    void ZLevelLinking::WriteGlobals()
+    {
+        auto* pGlobalCom = Glacier::ZEngineDataBase::GetGlobalCom();
+        m_pCom = pGlobalCom;
+        pGlobalCom->SetVal("dataProfile", reinterpret_cast<const int*>(m_Profile), 24208 / sizeof(int));
+    }
+
     uint32_t ZLevelLinking::GetHitmanMoney() const
     {
         return static_cast<uint32_t>(ProfileInt(*this, 0x74));
@@ -259,9 +312,7 @@ namespace Hitman
             // PC preserves the old in-suitcase byte when replacing an entry.
             std::memcpy(entries + index * 0x20, &previous, sizeof(previous));
         }
-        auto* com = Glacier::ZEngineDataBase::GetGlobalCom();
-        m_pCom = com;
-        com->SetVal("dataProfile", reinterpret_cast<const char*>(m_Profile), 24208);
+        WriteGlobals();
         return true;
     }
 
@@ -325,9 +376,7 @@ namespace Hitman
         SetProfileInt(*this, 0x64, level);
         SetProfileInt(*this, 0x7C, 9);
         SetProfileInt(*this, 0x60, -1);
-        auto* pGlobalCom = Glacier::ZEngineDataBase::GetGlobalCom();
-        m_pCom = pGlobalCom;
-        pGlobalCom->SetVal("dataProfile", reinterpret_cast<const char*>(m_Profile), 24208);
+        WriteGlobals();
         return 0;
     }
 
@@ -336,9 +385,7 @@ namespace Hitman
         const int previousLevel = ProfileInt(*this, 0x60);
         SetProfileInt(*this, 0x64, previousLevel);
         SetProfileInt(*this, 0x7C, 0);
-        auto* pGlobalCom = Glacier::ZEngineDataBase::GetGlobalCom();
-        m_pCom = pGlobalCom;
-        pGlobalCom->SetVal("dataProfile", reinterpret_cast<const char*>(m_Profile), 24208);
+        WriteGlobals();
         return LevelNumToName(previousLevel);
     }
 
@@ -410,9 +457,7 @@ namespace Hitman
             break;
         }
 
-        auto* pGlobalCom = Glacier::ZEngineDataBase::GetGlobalCom();
-        m_pCom = pGlobalCom;
-        pGlobalCom->SetVal("dataProfile", reinterpret_cast<const char*>(m_Profile), 24208);
+        WriteGlobals();
         return scene;
     }
 
@@ -434,9 +479,7 @@ namespace Hitman
         if (changed)
         {
             SetProfileInt(*this, 0x6C, 0);
-            auto* pGlobalCom = Glacier::ZEngineDataBase::GetGlobalCom();
-            m_pCom = pGlobalCom;
-            pGlobalCom->SetVal("dataProfile", reinterpret_cast<const char*>(m_Profile), 24208);
+            WriteGlobals();
         }
     }
 
@@ -447,9 +490,7 @@ namespace Hitman
         if (bResetProfileState)
             m_Profile[kNextSceneHideoutOffset] = 0;
 
-        auto* pGlobalCom = Glacier::ZEngineDataBase::GetGlobalCom();
-        m_pCom = pGlobalCom;
-        pGlobalCom->SetVal("dataProfile", reinterpret_cast<const char*>(m_Profile), 24208);
+        WriteGlobals();
         return result;
     }
 

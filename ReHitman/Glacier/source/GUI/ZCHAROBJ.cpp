@@ -70,6 +70,8 @@ namespace Glacier
         if (!m_pFont || !m_szTextPtr.c_str())
             return false;
 
+        m_dwDrawMode = m_pFont->GetDrawMode();
+
         const char* text = m_szTextPtr;
         uint32_t count = 0;
         for (const char* p = text; *p;)
@@ -88,6 +90,7 @@ namespace Glacier
         m_iIconPrim = uint32_t(-1);
         STextureRef* textures = static_cast<STextureRef*>(ZUniMemory::Allocate(sizeof(STextureRef) * count));
         uint32_t index = 0;
+        uint32_t lineStart = 0;
         int32_t x = 0;
         int32_t y = 0;
         UTC4CHAR previous = 0;
@@ -100,6 +103,8 @@ namespace Glacier
                 continue;
             if (ch == '\n')
             {
+                AlignFaces(x, index - lineStart, m_pSprites + index);
+                lineStart = index;
                 x = 0;
                 y += int32_t(m_pFont->GetMaxHeight() * 1.5f) + m_iLineSpacing;
                 previous = 0;
@@ -113,7 +118,9 @@ namespace Glacier
             }
             if (ch == ' ')
             {
-                x += m_pFont->GetCharInfo(' ')->vAdvance[0];
+                // PC 0x5509D0: monospaced fonts advance spaces by the monospace
+                // width instead of the space glyph advance.
+                x += m_iMonoSpaceSize != -1 ? m_iMonoSpaceSize : m_pFont->GetCharInfo(' ')->vAdvance[0];
                 previous = 0;
                 continue;
             }
@@ -121,24 +128,30 @@ namespace Glacier
             SGlyph* glyph = m_pFont->GetCharInfo(ch);
             if (!glyph)
                 continue;
-            if (previous && m_iMonoSpaceSize < 0)
+            if (previous && m_iMonoSpaceSize == -1)
                 x -= m_pFont->GetKerning(previous, ch);
 
             SSpriteArrayElementUV& sprite = m_pSprites[index];
             sprite.p = {float(x + glyph->vStart[0]) + glyph->vSize[0] * 0.5f,
                 -float(y + glyph->vStart[1]) - glyph->vSize[1] * 0.5f,
                 0.0f};
+            // PC 0x5509D0: center monospaced glyphs on their cell.
+            if (m_iMonoSpaceSize != -1)
+                sprite.p.x += float(m_iMonoSpaceSize - glyph->vAdvance[0]) * 0.5f;
             sprite.fScale = {float(glyph->vSize[0]), float(glyph->vSize[1])};
             sprite.u = {float(glyph->vUV1[0]) / 128.0f, float(glyph->vUV2[0]) / 128.0f};
-            sprite.v = {float(glyph->vUV1[1]) / 128.0f, float(glyph->vUV2[1]) / 128.0f};
-            g_pRenderDll->m_pPrimControl->ColorUTOIU(&sprite.lColor, &m_dwFaceColor);
+            sprite.v = {float(glyph->vUV2[1]) / 128.0f, float(glyph->vUV1[1]) / 128.0f};
+            const uint32_t lSpriteColor = glyph->bIcon ? 0xFFFFFFFFu : m_dwFaceColor;
+            g_pRenderDll->m_pPrimControl->ColorUTOIU(&sprite.lColor, &lSpriteColor);
             textures[index] = {glyph->rTexture, index};
             if (glyph->bIcon)
                 m_iIconPrim = glyph->rTexture;
             ++index;
-            x += m_iMonoSpaceSize >= 0 ? m_iMonoSpaceSize : glyph->vAdvance[0] + m_iSpacingAdd;
+            x += m_iMonoSpaceSize != -1 ? m_iMonoSpaceSize : glyph->vAdvance[0] + m_iSpacingAdd;
             previous = ch == ' ' ? 0 : ch;
         }
+
+        AlignFaces(x, index - lineStart, m_pSprites + index);
 
         m_iNumSprites = static_cast<uint16_t>(index);
         m_iNumSpriteArrays = static_cast<uint16_t>(CreateWinFaces(textures, m_pSprites, m_pPrims, m_pSpriteArrays, index, m_dwDrawMode, this, &m_iIconPrim));
@@ -146,6 +159,19 @@ namespace Glacier
         CalcCenSize();
         m_bModified = true;
         return true;
+    }
+
+    void ZCHAROBJ::AlignFaces(int32_t iWidth, uint32_t iCount, SSpriteArrayElementUV* pEnd)
+    {
+        if ((m_dwAlignment & 0xF) == 0 || (m_dwAlignment & 1) != 0)
+            return;
+
+        if (m_dwAlignment & 4)
+            iWidth >>= 1;
+
+        SSpriteArrayElementUV* pSprite = pEnd - iCount;
+        for (uint32_t i = 0; i < iCount; ++i)
+            pSprite[i].p.x -= static_cast<float>(iWidth);
     }
 
     void ZCHAROBJ::SetFont(ZFONT* pFont)

@@ -62,6 +62,7 @@ namespace Glacier
         void SetFontRef(const ZGEOMREF& font);
         void GetColor(float (&color)[3]);
         void SetColor(const float (&color)[3]);
+        void AlignFaces(int32_t iWidth, uint32_t iCount, SSpriteArrayElementUV* pEnd);
 
         // members
         int8_t m_iLineSpacing;

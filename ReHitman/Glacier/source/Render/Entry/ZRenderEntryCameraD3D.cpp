@@ -349,7 +349,8 @@ namespace Glacier
         CmdDrawEntries(pCmdList, pView, const_cast<const ZRenderEntry**>(apRenderEntries), lTotalRenderEntries,
             vObserver, fLODScale, 8, lDrawDestination, 4);
 
-        if (!pRender->m_bMovieRunning && !g_bDisablePostEffects && pView->GetPostFilter())
+        if (!pRender->m_bMovieRunning && !g_bDisablePostEffects
+            && (pCamera->CameraCon & 0x400000u) != 0 && pView->GetPostFilter())
             BeginCommand(pCmdList, pView, ZCmdList::CMD_APPLY_POSTFILTER);
 
 

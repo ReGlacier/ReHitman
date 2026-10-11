@@ -40,8 +40,8 @@ namespace Glacier
         D3DCULL                      m_eCullMode;           // +0x2C (2 = D3DCULL_CW; 1 = D3DCULL_NONE for "TwoSided")
         uint32_t                     m_bFogEnabled;         // +0x30
         uint32_t                     m_bFogColorBlack;      // +0x34 (1 forces black fog color in Execute)
-        float                        m_fZBias;              // +0x38 (1.0 - fZOffset * (1.0f/1275.0f))
-        ZRenderMaterialEffectD3DFX*  m_pEffect;             // +0x3C
+        float                        m_fZBias;              // +0x38 (1.0 - lZBias * (1.0f/1275.0f))
+        float                        m_fZOffset;            // +0x3C
         D3DXHANDLE                   m_hOpacity;            // +0x40 "v4Opacity"
         D3DXHANDLE                   m_hBlendSrc;           // +0x44 "BlendSrc"
         D3DXHANDLE                   m_hBlendDst;           // +0x48 "BlendDst"
@@ -53,7 +53,7 @@ namespace Glacier
         D3DXHANDLE                   m_hFogEnabled;         // +0x60 "FogEnabled"
         D3DXHANDLE                   m_hFogSettings;        // +0x64 "vFogSettings"
         D3DXHANDLE                   m_hFogColor;           // +0x68 "vFogColor"
-        D3DXHANDLE                   m_hTechnique;          // +0x6C
+        ZRenderMaterialEffectD3DFX*  m_pEffect;             // +0x6C
     };
     RE_VERIFY_SIZE(ZRenderMaterialBinderRenderStateD3DFX, 0x70); // Verified PC alloc
 
@@ -63,7 +63,7 @@ namespace Glacier
     RE_VERIFY_OFFSET(ZRenderMaterialBinderRenderStateD3DFX, m_bWriteZBuffer, 0x1C); // Verified PC ctor
     RE_VERIFY_OFFSET(ZRenderMaterialBinderRenderStateD3DFX, m_bFogColorBlack, 0x34); // Verified PC ctor
     RE_VERIFY_OFFSET(ZRenderMaterialBinderRenderStateD3DFX, m_fZBias, 0x38); // Verified PC ctor
-    RE_VERIFY_OFFSET(ZRenderMaterialBinderRenderStateD3DFX, m_pEffect, 0x3C); // Verified PC ctor
+    RE_VERIFY_OFFSET(ZRenderMaterialBinderRenderStateD3DFX, m_fZOffset, 0x3C); // Verified PC ctor
     RE_VERIFY_OFFSET(ZRenderMaterialBinderRenderStateD3DFX, m_hOpacity, 0x40); // Verified PC ctor
     RE_VERIFY_OFFSET(ZRenderMaterialBinderRenderStateD3DFX, m_hBlendSrc, 0x44); // Verified PC ctor
     RE_VERIFY_OFFSET(ZRenderMaterialBinderRenderStateD3DFX, m_hBlendDst, 0x48); // Verified PC ctor
@@ -75,5 +75,5 @@ namespace Glacier
     RE_VERIFY_OFFSET(ZRenderMaterialBinderRenderStateD3DFX, m_hFogEnabled, 0x60); // Verified PC ctor
     RE_VERIFY_OFFSET(ZRenderMaterialBinderRenderStateD3DFX, m_hFogSettings, 0x64); // Verified PC ctor
     RE_VERIFY_OFFSET(ZRenderMaterialBinderRenderStateD3DFX, m_hFogColor, 0x68); // Verified PC ctor
-    RE_VERIFY_OFFSET(ZRenderMaterialBinderRenderStateD3DFX, m_hTechnique, 0x6C); // Verified PC ctor
+    RE_VERIFY_OFFSET(ZRenderMaterialBinderRenderStateD3DFX, m_pEffect, 0x6C); // Verified PC ctor
 }
