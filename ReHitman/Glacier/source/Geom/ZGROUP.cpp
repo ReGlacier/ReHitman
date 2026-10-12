@@ -77,7 +77,7 @@ namespace Glacier
     {
         while (m_pGroupFirst)
         {
-            ZUniMemory::Delete(m_pGroupFirst);
+            m_pGroupFirst->~ZBaseGeom();
         }
 
         if (m_pZBounds)

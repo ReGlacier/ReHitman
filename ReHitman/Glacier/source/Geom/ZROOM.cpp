@@ -133,10 +133,10 @@ namespace Glacier
 
     ZROOM::~ZROOM()
     {
-        // Weird, it's duplicate of ZTreeGroup dtor
+        // PC repeats the child cleanup in each group destructor level.
         while (m_pGroupFirst)
         {
-            ZUniMemory::Delete(m_pGroupFirst);
+            m_pGroupFirst->~ZBaseGeom();
         }
 
         FreeGeomsLists();
@@ -518,10 +518,16 @@ namespace Glacier
     {
         if (m_pDynamicGeoms)
         {
-            for (auto* pBaseGeom : m_pDynamicGeoms->As<ZBaseGeom*>())
+            while (m_pDynamicGeoms->Count())
             {
-                RemoveDynamicGeomFromRoom(pBaseGeom);
-                pBaseGeom->RemoveFromRoomList(this);
+                RefRun run;
+                m_pDynamicGeoms->RunInitNxtRef(&run);
+                auto* pBaseGeom = reinterpret_cast<ZBaseGeom*>(m_pDynamicGeoms->RunNxtRef(&run));
+                if (run)
+                {
+                    RemoveDynamicGeomFromRoom(pBaseGeom);
+                    pBaseGeom->RemoveFromRoomList(this);
+                }
             }
 
             ZROOM::s_DynamicGeomsAllocator.Free(m_pDynamicGeoms);

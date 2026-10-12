@@ -68,10 +68,10 @@ namespace Glacier
 
     ZTreeGroup::~ZTreeGroup()
     {
-        // Weird, it's duplicate of ZGROUP dtor
+        // PC repeats the child cleanup in each group destructor level.
         while (m_pGroupFirst)
         {
-            ZUniMemory::Delete(m_pGroupFirst);
+            m_pGroupFirst->~ZBaseGeom();
         }
 
         if (auto* pParentGroup = BaseGeom()->ParentGroup(); pParentGroup && !IsPrivate())

@@ -631,9 +631,7 @@ namespace Glacier
     {
         while (m_pGroupFirst != nullptr)
         {
-            ZBaseGeom* first = m_pGroupFirst;
-            first->~ZBaseGeom();
-            ZUniMemory::Free(first);
+            m_pGroupFirst->~ZBaseGeom();
         }
 
         if (typeId != 0)

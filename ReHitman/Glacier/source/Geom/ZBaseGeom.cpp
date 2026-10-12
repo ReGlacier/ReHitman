@@ -1268,29 +1268,22 @@ namespace Glacier
 
     ZTreeGroup* ZBaseGeom::GetDynamicTreeGroup() const
     {
-        ZGEOM* geom = nullptr;
+        ZGROUP* pGroup = IsDerivedFrom<ZGROUP>()
+            ? static_cast<ZGROUP*>(GetGeom())
+            : ParentGroup();
 
-        if (IsDerivedFrom<ZGROUP>())
+        while (pGroup)
         {
-            geom = m_pExtraGeom;
-        }
-        else if (m_pParent)
-        {
-            geom = m_pParent->m_pExtraGeom;
-        }
-
-        for (; geom; geom = geom->BaseGeom()->Parent()->GetGeom())
-        {
-            if (!geom->IsDerivedFrom<ZTreeGroup>())
+            if (pGroup->IsDerivedFrom<ZTreeGroup>())
             {
-                continue;
+                auto* pTreeGroup = static_cast<ZTreeGroup*>(pGroup);
+                if (pTreeGroup->IsDynamicContainer())
+                    return pTreeGroup;
+                if (pTreeGroup->IsPrivate())
+                    return nullptr;
             }
 
-            auto* treeGroup = static_cast<ZTreeGroup*>(geom);
-            if (treeGroup->IsDynamicContainer() || treeGroup->IsPrivate())
-            {
-                return treeGroup;
-            }
+            pGroup = pGroup->Parent();
         }
 
         return nullptr;
