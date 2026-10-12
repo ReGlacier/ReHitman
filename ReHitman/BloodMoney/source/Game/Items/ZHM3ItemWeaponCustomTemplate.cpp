@@ -58,6 +58,18 @@ namespace Hitman
     }
 
     // PC 0x64A720.
+    bool ZHM3ItemWeaponCustomTemplate::HasUpgrade(int upgrade) const
+    {
+        if (m_pUpgrades == nullptr)
+            return false;
+        for (int i = 0; i < m_pUpgrades->Count(); ++i)
+        {
+            if (static_cast<int>(m_pUpgrades->GetRefNr(i)) == upgrade)
+                return true;
+        }
+        return false;
+    }
+
     float ZHM3ItemWeaponCustomTemplate::GetImpact() const
     {
         return m_fImpact;

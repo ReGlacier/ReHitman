@@ -12,6 +12,7 @@
 #include <Glacier/Physics/ZRagdollContainer.h>
 #include <Glacier/Physics/ZDynamicsExtend.h>
 #include <Glacier/Physics/CRagdoll2.h>
+#include <Glacier/Physics/Fysix/ConstrainedParticleSystem.h>
 #include <Glacier/Animation/Model.h>
 #include <Glacier/Animation/ZBone.h>
 #include <Glacier/Animation/EBoneID.h>
@@ -154,6 +155,20 @@ namespace Glacier
         m_vCenter = { 0.0f };
         m_pRagdoll = nullptr;
         m_pDynamicsExt = nullptr;
+    }
+
+    bool ZBoneModifyBase::InitRagdoll(ZLNKOBJ* pLnkObj)
+    {
+        if (m_pRagdoll != nullptr)
+            return false;
+        ZRagdollContainer* container = g_pRenderDll->GetRagdollContainer();
+        m_pRagdoll = container != nullptr ? container->GetRagdoll(false) : nullptr;
+        if (m_pRagdoll == nullptr)
+            return false;
+        const ZBone* bones = GetBones(pLnkObj);
+        m_pRagdoll->Init(pLnkObj, bones, m_lNumActiveBones);
+        m_bPassive = false;
+        return true;
     }
 
     bool ZBoneModifyBase::IsRagdollActive() const
@@ -395,6 +410,92 @@ namespace Glacier
                 return pAttached->m_lBoneId;
         }
         return 0;
+    }
+
+    uint32_t ZBoneModifyBase::GetAttachedBaseGeomsNoGroupTraverse(ZBaseGeom** pBaseGeoms, const ZLNKOBJ* pLnkObj)
+    {
+        ZPrimControlBase::Instance()->GetConvBones(pLnkObj->Prim());
+        ZPrimControlBase::Instance()->GetBoneIdToIndexLookup(pLnkObj->Prim());
+
+        uint32_t lCount = 0;
+        for (uint32_t i = 0; i < m_AttachedGeoms.Count();)
+        {
+            ZBaseGeom* pBaseGeom = ZGeomBuffer::Instance().GeomRefToBasePtr(m_AttachedGeoms.Get(i)->m_rBaseGeom);
+            if (pBaseGeom)
+            {
+                pBaseGeoms[lCount++] = pBaseGeom;
+                ++i;
+            }
+            else
+            {
+                m_AttachedGeoms.Remove(i);
+            }
+        }
+        return lCount;
+    }
+
+    bool ZBoneModifyBase::GetParticlePos(ZVector3& vPos, int lParticle) const
+    {
+        if (!m_pRagdoll)
+        {
+            vPos.Reset();
+            return false;
+        }
+        m_pRagdoll->m_pParticles->GetParticlePos(lParticle, vPos);
+        return true;
+    }
+
+    bool ZBoneModifyBase::GetParticleVel(ZVector3& vVel, int lParticle) const
+    {
+        if (!m_pRagdoll)
+        {
+            vVel.Reset();
+            return false;
+        }
+        m_pRagdoll->m_pParticles->GetVelocity(lParticle, vVel);
+        return true;
+    }
+
+    void ZBoneModifyBase::UnfixParticle(int lParticle)
+    {
+        if (m_pRagdoll == nullptr)
+            return;
+        CRagdoll2::ParticleProperty& property = m_pRagdoll->m_aParticleProperty[lParticle];
+        if (property.fixed)
+        {
+            --m_pRagdoll->m_nFixedPars;
+            property.fixed = false;
+        }
+    }
+
+    bool ZBoneModifyBase::FixParticle(int lParticle, const ZVector3& vPos)
+    {
+        if (!m_pRagdoll)
+            return false;
+        CRagdoll2::ParticleProperty& property = m_pRagdoll->m_aParticleProperty[lParticle];
+        if (property.fixed)
+        {
+            ZVector3 current;
+            m_pRagdoll->m_pParticles->GetParticlePos(lParticle, current);
+            if (vdist(vPos, current) <= 50.0f)
+                property.timeout = 0;
+            else if (++property.timeout >= 20)
+            {
+                property.fixed = false;
+                --m_pRagdoll->m_nFixedPars;
+                return false;
+            }
+        }
+        else
+        {
+            property.timeout = 0;
+            property.fixed = true;
+            ++m_pRagdoll->m_nFixedPars;
+        }
+        property.fixed_pos[0] = vPos.x;
+        property.fixed_pos[1] = vPos.y;
+        property.fixed_pos[2] = vPos.z;
+        return true;
     }
 
     bool ZBoneModifyBase::FindAttachedGeomMatPos(ZMat3x3& mMat, ZVector3& vPos, const ZBaseGeom* pBaseGeom, const ZLNKOBJ* pLnkObj) const

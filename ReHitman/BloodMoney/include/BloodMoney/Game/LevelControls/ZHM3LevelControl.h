@@ -28,9 +28,17 @@ namespace Hitman
     class ZPostFilterEvent;
     class ZPostFilterSetEvent;
 
+
     class ZHM3LevelControl : public Glacier::CBaseEvent<Glacier::ZBoxPrimitive>
     {
     public:
+        // static
+        STATIC_CLASS_VAR(ZHM3LevelControl, int32_t, g_lNotifyWitnessAdded);
+        STATIC_CLASS_VAR(ZHM3LevelControl, int32_t, g_iShotHitsNr);
+        STATIC_CLASS_VAR(ZHM3LevelControl, int32_t, g_iHeadShotsNr);
+        STATIC_CLASS_VAR(ZHM3LevelControl, int32_t, g_iCleanKillsNr);
+        STATIC_CLASS_VAR(ZHM3LevelControl, int32_t, g_iCleanTargetKillsNr);
+
         // vftable
         virtual void MusicInit();
         virtual void CharacterKilled(Glacier::ZREF actorRef);
@@ -97,6 +105,11 @@ namespace Hitman
         virtual void OnHitmanUseSyringeOnItem(ZHM3Item *);
         virtual void OnHitmanUseSyringe(EHM3ItemType);
         virtual void OnHitmanHideInCloset(Glacier::ZGEOM *);
+
+        Glacier::ZParticleEmitter* AllocBreathEmitter(Glacier::ZGROUP* pDestination);
+        bool AddWitness(Glacier::ZREF rActor);
+        void IncCleanKills(Glacier::ZREF rActor);
+        Glacier::ZREF GetWaterSplashParticlesystem() const;
 
         /**
          *  In-game level controls size stats

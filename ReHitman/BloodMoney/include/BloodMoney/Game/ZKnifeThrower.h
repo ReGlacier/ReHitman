@@ -9,6 +9,9 @@ namespace Hitman
 	struct ZKnifeThrower : public Glacier::CBaseEvent<Glacier::ZGEOM>
 	{
 	public:
+		// PC 0x5BEC60
+		void InitializeThrow(const Glacier::ZVector3& vTarget);
+
 		Glacier::ZVector3 m_vDirection;
 		Glacier::ZREF m_rOwner;
 		float m_fMoveAngle;

@@ -14,10 +14,18 @@ namespace Hitman
     {
     public:
         // RTTI
+        // vtbl (RTTI)
         DECLARE_GEOM_CLASS(ZHM3ItemWeapon, 0x10042Bu);
 
         // methods
         ZHM3ItemWeapon(const char* psName, Glacier::ZBaseGeom* pBaseGeom);
+
+        // PC 0x64E130. Maps the weapon's HM3 item type to its "used/bloody" template
+        // (baseball bat, fire extinguisher, pick axe, hedge cutter, hammer, shovel,
+        // screwdriver), looks the template up by script name inside the scene's
+        // "WeaponsGroup" and instantiates it. Returns null for types without a bloody
+        // version or when the template is missing.
+        Glacier::ZItem* GetBloodyVersionOfWeapon();
 
         // vtbl (RTTI)
         const Glacier::RTP::ZPropertyInfo& GetProperties() const override;

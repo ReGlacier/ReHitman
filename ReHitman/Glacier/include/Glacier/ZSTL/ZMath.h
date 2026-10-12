@@ -6,6 +6,7 @@
 #include <numbers>
 #include <cmath>
 #include <cstring>
+#include <type_traits>
 
 
 namespace Glacier
@@ -50,7 +51,12 @@ namespace Glacier
             return &x;
         }
 
-        Vector3& operator=(const float* p)
+        // A template cannot deduce T from an empty braced-init-list, so `vec = {}`
+        // resolves to operator=(const Vector3&) with a zeroed Vector3{} instead of
+        // calling this operator with a null pointer ({} converts to a null float*).
+        template <typename T>
+            requires std::is_same_v<T, float> || std::is_same_v<T, const float>
+        Vector3& operator=(T* p)
         {
             x = p[0];
             y = p[1];
@@ -188,7 +194,9 @@ namespace Glacier
             memcpy(&data[0], m, sizeof(data));
         }
 
-        Matrix3x3& operator=(const float* m)
+        template <typename T>
+            requires std::is_same_v<T, float> || std::is_same_v<T, const float>
+        Matrix3x3& operator=(T* m)
         {
             memcpy(&data[0], m, sizeof(data));
             return *this;

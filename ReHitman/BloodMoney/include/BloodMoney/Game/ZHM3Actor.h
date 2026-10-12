@@ -11,11 +11,18 @@
 #include <BloodMoney/Game/ZHM3HmAs.h>
 #include <Glacier/GameBase/ZActor.h>
 
+namespace Glacier
+{
+    struct SHitInfo;
+}
+
 namespace Hitman
 {
     // fwds
     class ZHM3HmAs;
     class ZHM3ItemWeapon;
+    class ZHM3ItemTemplateWeapon;
+    struct ZHM3Damage;
 
     enum EActorMapRole : int
     {
@@ -124,15 +131,69 @@ namespace Hitman
     class ZHM3Actor : public Glacier::ZActor
     {
     public:
-        // vftable
-        virtual void ActivateAnimSegmentWithCameraBone(Glacier::Animation::Header*, int, float, float, float);
-        virtual void PlaySpeechResource(uint32_t, int);
-        virtual void PlaySpeechResourceWithFilter(uint32_t, int, float, float, float);
+        // RTTI
+        DECLARE_GEOM_CLASS(ZHM3Actor, 0x2003E9u);
+
+        ZHM3Actor(const char* psName, Glacier::ZBaseGeom* pBaseGeom);
+        ~ZHM3Actor() override;
+
+        // Changed inherited slots in PC vtable 0x796334.
+        bool PostLoad(Glacier::ISerializerStream& stream) override;
+        const Glacier::RTP::ZPropertyInfo& GetProperties() const override;
+        uint32_t GetObjectId() const override;
+        void GetObjectIdAndMask(uint32_t& id, uint32_t& mask) const override;
+        Glacier::ZGEOMCLASSINFO* GetOldClassInfo() const override;
+        bool WantViewPrimHide(uint8_t lLODControl, bool bFirstPersonCamera) const override;
+        void ClassInit() override;
+        void ClassInit2() override;
+        void PostClassInit() override;
+        void ClassFrameUpdate() override;
+        int32_t ClassCommand(Glacier::ZMSGID msg, void* pData) override;
+        void LocalStateIK() override;
+        void AnimEnd(Glacier::Animation::ActiveAnimation* pAnim, int lControl) override;
+        bool IsInElevator() const override;
+        float GetElevatorDeltaY() const override;
+        bool WantBloodOnHit() const override;
+        bool ActivateRagdoll(bool bFirst, bool bSecond, bool bThird) override;
+        void CalcAnimRemapNames() override;
+        Glacier::ZLnkAction* CreateLnkAction(uint32_t lActionId) override;
+        void GetVisionPos(Glacier::ZVector3& vPos) override;
+        Glacier::Animation::Header* GetAimAnim(Glacier::Animation::Header** pRecoil, uint32_t& lExtraFlags) const override;
+        void GetPoseEffects(float* poseWeights, int16_t* poseIdToIndex) override;
+        float GetDrawWeaponSpeed() override;
+        void PickupItem(Glacier::ZItem* pItem) override;
+        int32_t GetAmmoFor(Glacier::ZItemWeapon* pWeapon) override;
+        Glacier::SREF PlaySpeech(uint32_t lDefinitionIndex, int lSoundEvent, bool bUseFilter) override;
+        Glacier::SREF PlayFootStep(Glacier::ZLNKWHANDS::EFootSide side) override;
+        float GetCombatStrength() override;
+        void SetActorState(Glacier::ZActor::ACTORSTATE state) override;
+        void ShootIntoGround(float* pPosition, bool bOne, bool bTwo) override;
+        void OnPathRequest(uint32_t pathId) override;
+        void OnPathFinished(uint32_t pathId) override;
+        void OnPathCanceled(Glacier::ZActor::PATH_CANCEL_REASONS reason) override;
+        void OnPathCanceledLockedDoor(uint32_t doorRef) override;
+        void OnPathNotify() override;
+        void OnSound(Glacier::REFTAB* pRooms) override;
+        void Die() override;
+        void DieByForce(const float* pPos, const float* pDir, float force, uint32_t flags) override;
+        void LookAt(uint32_t ref) override;
+        bool WantToLookAt(Glacier::ZGEOM* pGeom, uint8_t priority) override;
+        bool VerifyPlayerVisible() override;
+        void DeterminePathLookAt(Glacier::LocomotionInfo* pInfo, float* pMat, float* pPos, float* pLookMat, float* pLookPos) override;
+        bool CanLookAt(Glacier::ZGEOM* pGeom) const override;
+        void UpdatePosition() override;
+        Glacier::Animation::Header* GetCurrentUBAnim(Glacier::ZItem* pLeft, Glacier::ZItem* pRight, bool& bMirror) override;
+        void ShootIntoGroundCallback(Glacier::SExtendedImpactInfo* pImpact) override;
+
+        // ZHM3Actor-owned slots 407..448.
+        virtual Glacier::Animation::ActiveAnimation* ActivateAnimSegmentWithCameraBone(Glacier::Animation::Header*, int, float, float, float);
+        virtual Glacier::SREF PlaySpeechResource(uint32_t, int);
+        virtual Glacier::SREF PlaySpeechResourceWithFilter(uint32_t, int, float, float, float);
         virtual void SetWeapon(Glacier::ZREF);
-        virtual Glacier::ZREF GetWeapon();
+        virtual Glacier::ZREF GetWeapon() const;
         virtual void SetWeaponTemplate(Glacier::ZREF);
-        virtual Glacier::ZREF GetWeaponTemplate();
-        virtual void FireWeapon(Glacier::ZREF, bool, float, bool);
+        virtual Glacier::ZREF GetWeaponTemplate() const;
+        virtual void FireWeapon(Glacier::ZREF rWeapon, bool bUseAimTarget, int iAccuracy, bool bAltFire);
         virtual void Bite(int, float*, float*, float, float);
         virtual void Punch(bool);
         virtual void StunGunAttack();
@@ -141,37 +202,153 @@ namespace Hitman
         virtual void ActivateRagdollNextFrame();
         virtual void InitializeHitpoints(float);
         virtual void SetHitpoints(float);
-        virtual float GetHitpoints();
-        virtual void TakeDamage(float);
-        virtual int GetHealth();
+        virtual float GetHitpoints() const;
+        virtual float TakeDamage(float);
+        virtual float GetHealth() const;
         virtual float GetWeaponStrength();
-        virtual bool IsDragEnabled();
+        virtual bool IsDragEnabled() const;
         virtual Glacier::ZItemTemplate* GetItemTemplate(Glacier::ZREF);
         virtual Glacier::ZItem* CreateItemFromItemTemplate(Glacier::ZREF);
-        virtual void ActivateItem(Glacier::ZREF, int);
-        virtual void ConcealItem(Glacier::ZREF, bool);
+        virtual bool ActivateItem(Glacier::ZREF, int);
+        virtual bool ConcealItem(Glacier::ZREF, bool);
         virtual void EnablePickupClothes();
         virtual void DisablePickupClothes();
-        virtual bool IsWearingClothes();
+        virtual bool IsWearingClothes() const;
         virtual void OnHitmanChangedClothes();
-        virtual ZHM3HmAs* GetHitmanAs();
-        virtual void* GetActorProperties();
+        virtual Glacier::ZREF GetHitmanAs() const;
+        virtual Glacier::ZREF GetActorProperties() const;
         virtual void SetScriptUBAnim(Glacier::Animation::Header*, bool);
-        virtual uint32_t GetDeadBodyFlags(Glacier::ZLNKOBJ*);
-        virtual void StartDrag(uint32_t);
+        virtual uint32_t GetDeadBodyFlags(ZHM3Actor*);
+        virtual void StartDrag(Glacier::ZREF);
         virtual void EndDrag();
-        virtual bool GetAutoAimTarget();
+        virtual bool GetAutoAimTarget() const;
         virtual void SetAutoAimTarget(bool);
         virtual void StoreUBHoldAnims();
         virtual void MapUBHoldAnimsToIdx();
-        virtual void GetItemAssignedUBAnim(Glacier::ZItem*);
-        virtual void LoadSave_2(Glacier::ZPackedInput*); // TODO: Make properly
+        virtual Glacier::Animation::Header* GetItemAssignedUBAnim(Glacier::ZItem*);
+        virtual void LoadSaveActor(Glacier::ZPackedInput*);
         virtual void ActivateRigidBody(Glacier::SRigidBodyVelocity const*);
 
-        // api
+        // Identified non-virtual hm3actor cluster methods.
+        STATIC_CLASS_VAR(ZHM3Actor, float, m_TimeOfLastAnyActorSpeech);
+        STATIC_CLASS_VAR(ZHM3Actor, bool, bInitializedStaticAnimsZHM3Actor);
+        STATIC_CLASS_VAR_ARRAY(ZHM3Actor, int32_t, m_MoodPoseIds, 23);
+        STATIC_CLASS_VAR(ZHM3Actor, Glacier::ZAnimVariationHandle, m_pPunchTwoHanded);
+        STATIC_CLASS_VAR(ZHM3Actor, Glacier::ZAnimVariationHandle, m_pPunchOneHanded);
+        STATIC_CLASS_VAR(ZHM3Actor, Glacier::ZAnimVariationHandle, m_pPunchUnarmed);
+        STATIC_CLASS_VAR(ZHM3Actor, Glacier::ZAnimVariationHandle, m_pStunGunAttack);
+        STATIC_CLASS_VAR(ZHM3Actor, Glacier::ZAnimVariationHandle, m_pSyringeStandingFallback);
+        STATIC_CLASS_VAR(ZHM3Actor, Glacier::ZAnimVariationHandle, m_pSyringeSitting);
+        STATIC_CLASS_VAR(ZHM3Actor, Glacier::ZAnimVariationHandle, m_pSyringeLying);
+        STATIC_CLASS_VAR(ZHM3Actor, Glacier::ZAnimVariationHandle, m_pBodyPlacement);
+        STATIC_CLASS_VAR(ZHM3Actor, Glacier::ZAnimVariationHandle, m_pBodyPlacementAlt);
+        STATIC_CLASS_VAR(ZHM3Actor, Glacier::ZAnimVariationHandle, m_pSleepSitDown);
+        STATIC_CLASS_VAR(ZHM3Actor, bool, m_bAnyActorSawHitman);
+
+        static void StaticReset();
+        void Initialize(const char* psName, Glacier::ZBaseGeom* pBaseGeom);
+        void GetOverrideHitpoints(uint32_t& hitpoints);
+        void SetOverrideHitpoints(const uint32_t& hitpoints);
+        void UpdateNeeds();
+        void SetVisionRangeAndFOV(float range, float fov);
+        void EnableDrag(bool bForce);
+        void DisableDrag(bool bForce);
+        bool IsBeingPushed() const;
+        void AttachToElevator(Glacier::ZREF rElevator);
+        void DetachFromElevator();
+        uint32_t GetNormalIcon();
+        uint32_t GetDeadIcon();
+        void InitMapIcon(bool bForceShow);
+        bool ShouldActorBleed() const;
+        void SetBodyBag();
+        void SetOverrideVision(float relaxedRange, float relaxedFov, float alertRange, float alertFov);
+        bool IsInOrUsingElevator() const;
+        void AddMouthEmitter(Glacier::ZREF rEmitter);
+        void RemoveMouthEmitter(Glacier::ZREF rEmitter);
+        void RemoveAllMouthEmitters();
+        void UpdateMouthEmitters();
         void PreparePath();
-        void ActivateBloodSpurt(const Glacier::Vector3* pInvDir, const Glacier::Vector3* pCollisionPos, EBloodSpurtType type);
-        void InitMapIcon(bool);
+        void ActivateBloodSpurt(const Glacier::Vector3& invDir, const Glacier::Vector3& collisionPos, EBloodSpurtType type);
+
+        // PC non-virtual hm3actor cluster.
+        void SetNeedValue(int need, float value);                         // 0x632470
+        float GetNeedValue(int need) const;                              // 0x6324D0
+        int GetHighestNeed(float minimum) const;                         // 0x632520
+        void SetNeedDuration(int need, float duration);                  // 0x632590
+        void ForceObjectVisibleUpdate(Glacier::ZREF ref, uint32_t flags, uint32_t extra); // 0x6326B0
+        void UpdateHitmanDistanceState(float distance);                  // 0x6326F0
+        void CheckHitmanVicinity(float distance);                        // 0x632760
+        void CheckRunningHitman(float distance);                         // 0x6327D0
+        bool CheckArmedHitman(float distance);                           // 0x632830
+        void CheckLockpickingHitman(float distance);                     // 0x632AB0
+        void ResetHitmanVisibilityState();                               // 0x632C20
+        void ClearCreatedWeapon();                                       // 0x632D80
+        bool CanPlayAnimSegmentPF(Glacier::Animation::Header* anim, float startFrame, float endFrame, bool mirrored); // 0x632E80
+        void StoreWeaponAnimHandle(ZHM3ItemTemplateWeapon* weaponTemplate); // 0x633070
+        bool IsRHandWeaponOneHanded() const;                             // 0x633350
+        bool WantBloodStain(bool enabled);                               // 0x6336A0
+        void OnChangeNormalCloth();                                      // 0x633830
+        void ResolveStaticResourceRefs();                                // 0x633880
+        int GetUBHoldAnimIndex(const char* name);                         // 0x6341F0
+        bool CCWeaponTriggersBloodSpray(Glacier::ZItem* item) const;      // 0x634290
+        void ProcessProjectileAgainstHeldItems(Glacier::ZVector3& position, Glacier::ZVector3& direction, int arg3, int arg4); // 0x6343A0
+        float CalcDamage(Glacier::ZIKLNKOBJ::SIKBoneCollision* collision, int damageType, float defaultDamage); // 0x6346F0
+        static int CalcBoneNumber(uint8_t bodyPart);                     // 0x634760
+        const char* GetHM3AnimNameFromCollision(Glacier::ZIKLNKOBJ::SIKBoneCollision* collision, bool bigForce, int& flags); // 0x6347E0
+        void OnPushed(float* direction, bool forceRigidBody, bool special); // 0x634C40
+        bool HasSittingSyringeAnim() const;                              // 0x634DA0
+        Glacier::Animation::Header* GetSyringeAnim();                    // 0x634DC0
+        bool UpdateWeaponMaintenance(bool force);                        // 0x634E10
+        bool FindFurnitureUse(Glacier::ZVector3& position, Glacier::ZVector3& direction, bool& barSeat, int useType, Glacier::ZREF furniture); // 0x634EC0
+        int StartFurnitureAnim(Glacier::Animation::Header* anim, bool mirrored); // 0x635370
+        void FinishFurnitureAnim(Glacier::Animation::Header* anim, bool mirrored); // 0x635470
+        bool FindBedUse(Glacier::ZVector3& position, Glacier::ZVector3& direction, bool mirrored); // 0x6354F0
+        int StartSleepAnim(bool mirrored);                               // 0x635B50
+        Glacier::ZREF FindNearestLightSwitch() const;                    // 0x635D70
+        bool IsActorInShotPath(Glacier::ZVector3& direction, float range) const; // 0x635EA0
+        void StartElevatorAction(uint32_t targetRef);                    // 0x6364F0
+        void OnRoomChange(Glacier::ZROOM* room);                         // 0x6365C0
+        void SetMood(uint8_t mood, float scale);                         // 0x636870
+        int PlayCameraBoneAnim(Glacier::Animation::Header* anim, int control, float startFrame, float endFrame, float speed); // 0x637080
+        void SetTensionLevel(int level);                                 // 0x6371B0
+        void StartRemoveCIAAction(Glacier::ZLNKOBJ* target, int arg2, int arg3, int arg4, int arg5, int arg6, int arg7); // 0x6374B0
+        void StartRepairUtilityBoxAction(Glacier::ZREF target);          // 0x637590
+        void StartActionMoveChair(Glacier::Animation::Header* anim, bool pulledOut); // 0x637600
+        void MoveHipOutOfGeometry();                                     // 0x6378B0
+        void DragBody(ZHM3Actor* actor);                                 // 0x637E70
+        void RandomizedLookAt(Glacier::ZREF target);                     // 0x637F40
+        void HandleClothDragActions();                                   // 0x638340
+        void UpdateDragCarry();                                          // 0x638B60
+        void OnObjectVisible(Glacier::ZMSGID msg, void* data);           // 0x638E50
+        void OnObjectInvisible(Glacier::ZMSGID msg, void* data);         // 0x639160
+        Glacier::ZREF CreateWeapon();                                    // 0x639260
+        void OnChangeNude();                                             // 0x639B90
+        void CreateAndHideWeapon();                                      // 0x639D00
+        static bool CreateBloodSplatter(Glacier::ZGEOM* splatters, const Glacier::ZVector3& position, const Glacier::ZVector3& direction, int bone, Glacier::ZIKLNKOBJ* hitObject, uint32_t prim, bool alternate); // 0x639D50
+        static Glacier::ZGEOM* GetBloodSpurtAllocator(EBloodSpurtType type); // 0x639EA0
+        bool HandleSpecialPush(Glacier::ZItem* item);                    // 0x639FE0
+        void BeginBodyPlacement(int arg1, const Glacier::ZVector3& position, bool removeSeeable); // 0x63A120
+        void PlayBodyPlacementAnim(int arg1, int placementType, int arg3, const Glacier::ZVector3& position); // 0x63A1F0
+        bool IsStoredBody(Glacier::ZREF actorRef) const;                 // 0x63A330
+        void StoreBody(Glacier::ZREF actorRef);                          // 0x63A3F0
+        bool ConcealWeaponInHand();                                      // 0x63A640
+        bool CheckFireLine(Glacier::ZREF target, float range, Glacier::ZREF& hitRef, Glacier::ZVector3& hitPos); // 0x63A730
+        bool GetDoorAvoidancePosition(float distance, Glacier::ZVector3& position); // 0x63AC50
+        void UpdateDoorUse();                                            // 0x63AE00
+        static bool MoveActorAroundWall(const Glacier::ZVector3& target, Glacier::ZGEOM* actor); // 0x63AFA0
+        void UpdateElevatorState(bool force);                            // 0x63B120
+        void GetBodyCheckPosDir(Glacier::ZVector3& position, Glacier::ZVector3& direction); // 0x63B830
+        bool CanMoveChair(Glacier::Animation::Header* anim, bool pulledOut); // 0x63BC00
+        bool CreateBloodPoolAndCheckRetry();                             // 0x63C3A0
+        void UpdateCollisionSoundAndEffects();                           // 0x63C4B0
+        void DropItemsInHand();                                          // 0x63C8B0
+        void ActivateBloodSplatter(const Glacier::ZVector3& position, const Glacier::ZVector3& direction, int bone); // 0x63CE20
+        void ActivateBloodSpurt(uint32_t bone, const Glacier::Vector3& direction, EBloodSpurtType type); // 0x63D070
+        void ManageDamage(ZHM3Damage* damage);                           // 0x63D3A0
+        void OnProjectileDamage(Glacier::SHitInfo* hitInfo);             // 0x63D5B0
+        void AllocBreathEmitter();                                       // 0x63DA50
+        void FreeBreathEmitter();                                        // 0x63DAB0
+        void HandleDamageMessage(ZHM3Damage* damage);                    // 0x63ED80
 
         // types
         struct UseDoorInfo

@@ -50,6 +50,11 @@ namespace Glacier
         bool AttachBaseGeomToBone(const ZBaseGeom* pBaseGeom, uint32_t lBoneId, const float* pMat, const float* pPos);
         void DetachBaseGeomFromBone(const ZBaseGeom* pBaseGeom, uint32_t lBoneId);
         uint32_t GetAttachedBaseGeomBoneId(const ZBaseGeom* pBaseGeom) const;
+        uint32_t GetAttachedBaseGeomsNoGroupTraverse(ZBaseGeom** pBaseGeoms, const ZLNKOBJ* pLnkObj);
+        bool GetParticlePos(ZVector3& vPos, int lParticle) const;
+        bool GetParticleVel(ZVector3& vVel, int lParticle) const;
+        bool FixParticle(int lParticle, const ZVector3& vPos);
+        void UnfixParticle(int lParticle);
         bool FindAttachedGeomMatPos(ZMat3x3& mMat, ZVector3& vPos, const ZBaseGeom* pBaseGeom, const ZLNKOBJ* pLnkObj) const;
         bool CalcShadowProjectPlane(const ZLNKOBJ* pLnkObj, float* vTans, const float* mObjectToLight, const float* pObjectToLight) const;
         void PrimChanged(uint32_t lPrim);
@@ -61,6 +66,7 @@ namespace Glacier
         void UpdateConnectedPhysics(const ZBone* pBones);
         bool DoAnimations() const;
         void LoadSave(ISerializerStream& stream, bool bSaving);
+        bool InitRagdoll(ZLNKOBJ* pLnkObj);
         bool ActivateRagdoll(ZLNKOBJ* pLnkObj, bool bActive, bool bEnableTimeout, bool bUseDamping);
         bool CheckPointInside(const ZVector3& vPoint, const ZVector3& vBone, const SBoneDefinition *pBoneDefinition) const;
         static void UpdateFirstPersonBones(ZRender* pRender, bool bEnable);

@@ -14,6 +14,17 @@
 #include <Glacier/ZSTL/ZBitfield.h>
 
 
+namespace Hitman
+{
+    class ZHM3HmAs;
+    class ZHM3ItemWeapon;
+}
+
+namespace Glacier
+{
+    class ZIKLNKOBJ;
+}
+
 namespace Glacier::RTP
 {
     template <typename T>
@@ -90,6 +101,12 @@ namespace Glacier::RTP
         extern tVirtualTable<ZDataProperty<ZGEOMREF[64]>> Data_ZGEOMREF_64;
         extern tVirtualTable<ZDataProperty<ZBaseGeom*[2]>> Data_ZBaseGeom_ptr_2;
         extern tVirtualTable<ZDataProperty<ZROOM*>> Data_ZROOM_ptr;
+        extern tVirtualTable<ZDataProperty<ZGEOM*>> Data_ZGEOM_ptr;
+        extern tVirtualTable<ZDataProperty<ZIKLNKOBJ*>> Data_ZIKLNKOBJ_ptr;
+        extern tVirtualTable<ZDataProperty<ZParticleEmitter*>> Data_ZParticleEmitter_ptr;
+        extern tVirtualTable<ZDataProperty<Animation::Header*>> Data_Animation_Header_ptr;
+        extern tVirtualTable<ZDataProperty<Hitman::ZHM3HmAs*>> Data_ZHM3HmAs_ptr;
+        extern tVirtualTable<ZDataProperty<Hitman::ZHM3ItemWeapon*>> Data_ZHM3ItemWeapon_ptr;
 
         extern tVirtualTable<ZVirtualProperty<bool>> Virtual_bool;
         extern tVirtualTable<ZVirtualProperty<int>> Virtual_int;

@@ -390,6 +390,23 @@ namespace Hitman
         // PC 0x5F1810. True while the player is aiming through a scope (or in faked scope mode).
         bool IsInScopeMode() const;
 
+        Glacier::ZREF GetDraggedActorRef() const
+        {
+            return Glacier::ZPlayer::m_rDragTarget;
+        }
+
+        // PC 0x6321E0.
+        Glacier::ZVector3 GetMovementVector() const;
+        void DeathSequenceActorHeadShot();
+        static bool IsHideableWeapon(Glacier::ZItem* item);
+
+        // PC 0x5EEC00. Swaps the current right-hand weapon for its bloody "used" version.
+        void ChangeCurrentWeaponToBloody();
+
+        // PC 0x5EC390. Registers rInspector (a seer actor ref) as inspecting the hitman's
+        // current disguise in the level cloth tracker.
+        bool OnStartInspection(uint32_t rInspector);
+
         // Test only
         ZTimeMultEffectControl* m_pTimeMultEffectControl;
         ZHM3Camera* m_pCameraControl;

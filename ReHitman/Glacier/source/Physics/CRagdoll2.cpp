@@ -917,6 +917,48 @@ namespace Glacier
         m_pParticles->m_fDamping = std::clamp(fDamping, 0.0f, 1.0f);
     }
 
+    void CRagdoll2::GetParticlePos(ZVector3& vPos, int lParticle) const
+    {
+        m_pParticles->GetParticlePos(lParticle, vPos);
+    }
+
+    void CRagdoll2::GetParticleVel(ZVector3& vVel, int lParticle) const
+    {
+        m_pParticles->GetVelocity(lParticle, vVel);
+    }
+
+    bool CRagdoll2::FixParticle(int lParticle, const ZVector3& vPos)
+    {
+        ParticleProperty& property = m_aParticleProperty[lParticle];
+        if (property.fixed)
+        {
+            ZVector3 current;
+            m_pParticles->GetParticlePos(lParticle, current);
+            const float fNailGun = g_pRenderDll->GetRagdollContainer()->GetNailGunValue();
+            if (fNailGun >= 0.1f || vdist(vPos, current) <= 50.0f)
+            {
+                property.timeout = 0;
+            }
+            else if (++property.timeout >= 20)
+            {
+                property.fixed = false;
+                --m_nFixedPars;
+                return false;
+            }
+        }
+        else
+        {
+            property.timeout = 0;
+            property.fixed = true;
+            ++m_nFixedPars;
+        }
+
+        property.fixed_pos[0] = vPos.x;
+        property.fixed_pos[1] = vPos.y;
+        property.fixed_pos[2] = vPos.z;
+        return true;
+    }
+
     void CRagdoll2::GetLocalPelvis(ZVector3& vDir, ZVector3& vPos)
     {
         ZVector3 pt8, pt9, pt14, pt15;

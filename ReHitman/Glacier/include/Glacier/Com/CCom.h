@@ -195,6 +195,7 @@ namespace Glacier
 		 *          `s` → string, otherwise raw byte size).
 		 */
 		void PrintStatus();
+		ZREF GetSceneRef(const char* pName) const;
 
 		/**
 		 * @brief Allocates @p lSize bytes (with 4-byte alignment) from the

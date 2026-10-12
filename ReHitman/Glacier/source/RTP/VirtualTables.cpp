@@ -5,6 +5,9 @@
 #include <Glacier/Geom/ZCAMERA.h>
 #include <Glacier/Geom/ZROOM.h>
 #include <Glacier/Geom/ZAllocMany.h>
+#include <Glacier/Geom/ZParticleEmitter.h>
+#include <Glacier/Animation/Header.h>
+#include <Glacier/IK/ZIKLNKOBJ.h>
 #include <Glacier/Serializer/ISerializerStream.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/Data/ZEngineDataBase.h>
@@ -13,6 +16,8 @@
 #include <BloodMoney/Game/CMapObject.h>
 #include <BloodMoney/Game/CMapText.h>
 #include <BloodMoney/Game/Doors/CDoorBase.h>
+#include <BloodMoney/Game/ZHM3HmAs.h>
+#include <BloodMoney/Game/Items/ZHM3ItemWeapon.h>
 #include <type_traits>
 
 
@@ -612,6 +617,12 @@ namespace Glacier::RTP
         tVirtualTable<ZDataProperty<ZGEOMREF[64]>> Data_ZGEOMREF_64 = MakeDataTable<ZGEOMREF[64]>();
         tVirtualTable<ZDataProperty<ZBaseGeom*[2]>> Data_ZBaseGeom_ptr_2 = MakeDataTable<ZBaseGeom*[2]>();
         tVirtualTable<ZDataProperty<ZROOM*>> Data_ZROOM_ptr = MakeDataTable<ZROOM*>();
+        tVirtualTable<ZDataProperty<ZGEOM*>> Data_ZGEOM_ptr = MakeDataTable<ZGEOM*>();
+        tVirtualTable<ZDataProperty<ZIKLNKOBJ*>> Data_ZIKLNKOBJ_ptr = MakeDataTable<ZIKLNKOBJ*>();
+        tVirtualTable<ZDataProperty<ZParticleEmitter*>> Data_ZParticleEmitter_ptr = MakeDataTable<ZParticleEmitter*>();
+        tVirtualTable<ZDataProperty<Animation::Header*>> Data_Animation_Header_ptr = MakeDataTable<Animation::Header*>();
+        tVirtualTable<ZDataProperty<Hitman::ZHM3HmAs*>> Data_ZHM3HmAs_ptr = MakeDataTable<Hitman::ZHM3HmAs*>();
+        tVirtualTable<ZDataProperty<Hitman::ZHM3ItemWeapon*>> Data_ZHM3ItemWeapon_ptr = MakeDataTable<Hitman::ZHM3ItemWeapon*>();
 
         tVirtualTable<ZVirtualProperty<bool>> Virtual_bool = MakeVirtualTable<bool>();
         tVirtualTable<ZVirtualProperty<int>> Virtual_int = MakeVirtualTable<int>();

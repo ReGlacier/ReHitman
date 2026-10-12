@@ -23,6 +23,12 @@ namespace Glacier::PF4
 		const ZLocation& GetLocation() const;
 		bool IsRegistered() const;
 
+            template <typename T>
+            T* GetOwner() const
+            {
+                return static_cast<T*>(m_Data);
+            }
+
 		// members
 		void* m_Data{nullptr};
 		int m_Type{0};

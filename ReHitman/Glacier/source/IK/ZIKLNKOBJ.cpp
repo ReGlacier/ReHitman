@@ -52,7 +52,7 @@ namespace Glacier
         , m_StdActionDisplatcher(this)
     {
         ZIKLNKOBJ::ContactDepris = BS_Runtime::ZMaterialDescriptionDB::Instance().GetScenePropertyId("ContactDust");
-        m_vHeadTarget = {};
+        m_vHeadTarget.Reset();
     }
 
     ZIKLNKOBJ::~ZIKLNKOBJ()

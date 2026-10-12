@@ -129,6 +129,14 @@ namespace Hitman
         return m_LevelControl;
     }
 
+    // PC 0x69D880
+    EDifficulty ZHM3GameData::GetDifficulty()
+    {
+        EDifficulty eDifficulty;
+        std::memcpy(&eDifficulty, m_LevelLinking.m_Profile + 0x5C04, sizeof(eDifficulty));
+        return eDifficulty;
+    }
+
     // PC 0x69D9E0. Walks m_Elevators and returns the one closest (in the XZ plane) to rID.
     Glacier::ZREF ZHM3GameData::FindClosestElevator(Glacier::ZREF rID, float fMaxDist)
     {

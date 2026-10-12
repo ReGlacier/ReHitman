@@ -144,6 +144,13 @@ namespace Glacier
         m_OffsetAlloc.Free(offset, totalAlignedSize);
     }
 
+    ZREF CCom::GetSceneRef(const char* pName) const
+    {
+        int lRef = 0;
+        const_cast<CCom*>(this)->GetVal(pName, &lRef);
+        return static_cast<ZREF>(lRef);
+    }
+
     void CCom::PrintStatus()
     {
         printf("CCom::PrintStatus\n");

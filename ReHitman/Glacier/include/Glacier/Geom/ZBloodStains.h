@@ -14,16 +14,35 @@ namespace Glacier
     /**
      * @brief Projected blood-stain decals (Hitman Blood Money, zprojectmarks.cpp).
      *
-     * Layout verified against the PC type database (size 0x30C) and the PS2
-     * ZBloodStains constructor (PS2 0x2307FC), which wires the inherited
-     * ZProjectMarks arrays to the derived buffers (m_ProjectMarksIds, m_ActivePrims,
-     * m_RemovePrims, m_StartFrame, m_PreCalcPrims).
+     * Layout taken from the PC binary. ZBloodStains::CreateBloodStain (PC 0x4F65D0)
+     * writes a 28-byte per-mark record at this+0x284 with a stride of 28 bytes for
+     * up to m_lMaxNrMarks (32) marks, so the PC class owns an SBloodStainData array
+     * at +0x284 and is 0x604 bytes long. The inherited ZProjectMarks offsets are the
+     * PC ones (base 0x64); the earlier PS2-derived model (base 0x68, trailing
+     * m_fRunMarkMultiplier/m_PreCalcPrims at 0x288/0x28C, total 0x30C) does not match
+     * the PC code, which indexes m_fRunFrameTime at +0x204.
      */
     class ZBloodStains : public ZProjectMarks
     {
     public:
         // constants
         static constexpr uint32_t MAX_NR_MARKS = 32;
+
+        // types
+        /**
+         * @brief Per-mark record written by CreateBloodStain (PC 0x4F65D0, the 0x1C-byte
+         *        qmemcpy source): stain position, prim, requested size, per-prim run
+         *        time and the suppress-seeable flag in bit 0.
+         */
+        struct SBloodStainData
+        {
+            ZVector3 lp;            // +0x00
+            uint32_t lPrim;         // +0x0C
+            float fSize;            // +0x10
+            float fRunTime;         // +0x14
+            uint32_t lFlags;        // +0x18 (bit 0: bSuppressSeeable)
+        };
+        static_assert(sizeof(SBloodStainData) == 0x1C);
 
         // static
         static const uint32_t Default_PreCalcPrims[MAX_NR_MARKS];
@@ -58,27 +77,25 @@ namespace Glacier
          */
         ZREF MakeBloodStainColiCheck(const float* pPos, COLI& rColi) const;
 
-        uint32_t CreateBloodStain(const COLI* pColi, uint32_t lPrim, float fMarkSize);
+        uint32_t CreateBloodStain(const COLI* pColi, uint32_t lPrim, float fMarkSize, bool bSuppressSeeable = false);
 
     protected:
         void RunMark(int lMark) override;
 
     public:
         // members
-        uint32_t m_ProjectMarksIds[MAX_NR_MARKS];   // +0x68
-        uint8_t m_ActivePrims[MAX_NR_MARKS];        // +0xE8
-        uint32_t m_RemovePrims[MAX_NR_MARKS];       // +0x108
-        int32_t m_StartFrame[MAX_NR_MARKS];         // +0x188
-        float m_fRunFrameTime[MAX_NR_MARKS];        // +0x208
-        float m_fRunMarkMultiplier;                 // +0x288
-        uint32_t m_PreCalcPrims[MAX_NR_MARKS];      // +0x28C
+        uint32_t m_ProjectMarksIds[MAX_NR_MARKS];   // +0x64
+        uint8_t m_ActivePrims[MAX_NR_MARKS];        // +0xE4
+        uint32_t m_RemovePrims[MAX_NR_MARKS];       // +0x104
+        int32_t m_StartFrame[MAX_NR_MARKS];         // +0x184
+        float m_fRunFrameTime[MAX_NR_MARKS];        // +0x204
+        SBloodStainData m_MarkData[MAX_NR_MARKS];   // +0x284
     };
-    RE_VERIFY_SIZE(ZBloodStains, 0x30C);
-    RE_VERIFY_OFFSET(ZBloodStains, m_ProjectMarksIds, 0x68);
-    RE_VERIFY_OFFSET(ZBloodStains, m_ActivePrims, 0xE8);
-    RE_VERIFY_OFFSET(ZBloodStains, m_RemovePrims, 0x108);
-    RE_VERIFY_OFFSET(ZBloodStains, m_StartFrame, 0x188);
-    RE_VERIFY_OFFSET(ZBloodStains, m_fRunFrameTime, 0x208);
-    RE_VERIFY_OFFSET(ZBloodStains, m_fRunMarkMultiplier, 0x288);
-    RE_VERIFY_OFFSET(ZBloodStains, m_PreCalcPrims, 0x28C);
+    RE_VERIFY_SIZE(ZBloodStains, 0x604);
+    RE_VERIFY_OFFSET(ZBloodStains, m_ProjectMarksIds, 0x64);
+    RE_VERIFY_OFFSET(ZBloodStains, m_ActivePrims, 0xE4);
+    RE_VERIFY_OFFSET(ZBloodStains, m_RemovePrims, 0x104);
+    RE_VERIFY_OFFSET(ZBloodStains, m_StartFrame, 0x184);
+    RE_VERIFY_OFFSET(ZBloodStains, m_fRunFrameTime, 0x204);
+    RE_VERIFY_OFFSET(ZBloodStains, m_MarkData, 0x284);
 }

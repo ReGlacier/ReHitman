@@ -88,6 +88,9 @@ namespace Glacier
         void Activate(const ZBone* pBones, bool bActivate);
         void Deactivate();
         void SetDamping(float fDamping);
+        void GetParticlePos(ZVector3& vPos, int lParticle) const;
+        void GetParticleVel(ZVector3& vVel, int lParticle) const;
+        bool FixParticle(int lParticle, const ZVector3& vPos);
         void GetLocalPelvis(ZVector3& vDir, ZVector3& vPos);
         void ComputeParticlePositions(int lBoneCount, const ZBone* pBones);
         void ComputeParticlePositionsSub(const ZBone* pBones, bool bCalcVelocity);

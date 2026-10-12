@@ -212,6 +212,9 @@ namespace Glacier
         // methods
         ZLNKWHANDS(const char* psName, ZBaseGeom* pBaseGeom);
         SREF PlaySpeechResource(uint32_t lSoundIndex, int lSoundEvent);
+        // PC 0x51EFC0
+        void StopSpeech(bool bDeleteRefChains);
+        float GetDamageMultForBone(uint8_t lBodyPart) const;
         void UpdateVisibilityPosition();
 
         // members

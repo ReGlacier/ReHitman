@@ -1973,10 +1973,13 @@ namespace Glacier
 
         MYSTR sSupFile = CalcCacheFileName(m_FileName, "sup");
         const int lSupFileSize = g_pSysFile->GetSize(sSupFile, false);
-        ZASSERT(lSupFileSize >= 0);
         if (lSupFileSize < 0)
+        {
+            ZERROR("ZEngineDataBase::DoLoadScene: Somebody trying to load scene '%s' but it does not exists or badly compiled\n", static_cast<const char*>(m_FileName));
+            ZASSERT(lSupFileSize >= 0);
             return;
-
+        }
+        
         if (ISysMem::Exists())
             ISysMem::Instance().SetAllocDirection(ISysMem::AD_BACKWARD);
         void* pSupFileBuffer = ZUniMemory::Allocate(lSupFileSize);

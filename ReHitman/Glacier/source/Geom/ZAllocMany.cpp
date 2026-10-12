@@ -202,6 +202,36 @@ namespace Glacier
         return pObject;
     }
 
+    bool ZAllocMany::Free(bool bClean)
+    {
+        ZASSERT(m_bClone);
+        ZASSERT(m_pOriginal);
+        return m_pOriginal->FreeObject(this, bClean);
+    }
+
+    bool ZAllocMany::FreeObject(ZAllocMany* pObject, bool bClean)
+    {
+        ZASSERT(m_iNumFree < m_iNumObjects);
+        ++m_iNumFree;
+
+        if (!bClean)
+            return true;
+
+        --m_iFreeIndex;
+        const int16_t lFreeIndex = m_iFreeIndex;
+        for (int16_t i = 0; i < m_iNumObjects; ++i)
+        {
+            if (m_pFreeObjects[i] != pObject || i == lFreeIndex)
+                continue;
+
+            std::memmove(&m_pFreeObjects[i], &m_pFreeObjects[i + 1],
+                sizeof(ZAllocMany*) * static_cast<uint32_t>(m_iNumObjects - i - 1));
+            m_pFreeObjects[m_iNumObjects - 1] = pObject;
+            break;
+        }
+        return true;
+    }
+
     void ZAllocMany::CopyData(const ZGEOM* Source)
     {
         ZGROUP::CopyData(Source);

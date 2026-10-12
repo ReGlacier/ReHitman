@@ -6,14 +6,48 @@
 #include <Glacier/Animation/ActiveAnimation.h>
 #include <Glacier/Animation/Header.h>
 #include <Glacier/Animation/Manager.h>
+#include <Glacier/Data/ZEngineDataBase.h>
+#include <Glacier/Geom/ZGEOM.h>
+#include <Glacier/Geom/ZGROUP.h>
+#include <Glacier/Geom/ZROOM.h>
 #include <Glacier/IK/ZBoneModifyBase.h>
 #include <Glacier/IK/ZLNKOBJ.h>
+#include <Glacier/Items/ZItem.h>
+#include <Glacier/Items/ZItemTemplate.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/RTP/VirtualTables.h>
 #include <Glacier/ZUniAssert.h>
 
+#include <cstring>
+
 namespace Hitman
 {
+    namespace
+    {
+        // PC 0x64E130 walks the "WeaponsGroup" tree with ZGEOM::RecurGetNext and matches
+        // the first ZItemTemplate whose base-geom name equals the script item name.
+        Glacier::ZGEOM* FindItemTemplateByName(Glacier::ZBaseGeom* pBase, const char* pszName)
+        {
+            for (Glacier::ZBaseGeom* p = pBase; p != nullptr; p = p->Next())
+            {
+                Glacier::ZGEOM* pGeom = p->GetGeom();
+                if (pGeom == nullptr)
+                    continue;
+                if (pGeom->IsDerivedFrom<Glacier::ZItemTemplate>())
+                {
+                    const char* pszGeomName = p->Name() != nullptr ? p->Name() : "<NONAME>";
+                    if (std::strcmp(pszGeomName, pszName) == 0)
+                        return pGeom;
+                }
+                if (auto* pGroup = Glacier::geom_cast<Glacier::ZGROUP>(pGeom))
+                {
+                    if (Glacier::ZGEOM* pFound = FindItemTemplateByName(pGroup->FirstChild(), pszName))
+                        return pFound;
+                }
+            }
+            return nullptr;
+        }
+    }
     // PC 0x650260. Sets the recoil defaults and clears the runtime animation/geometry pointers.
     ZHM3ItemWeapon::ZHM3ItemWeapon(const char* psName, Glacier::ZBaseGeom* pBaseGeom)
         : Glacier::ZItemWeapon(psName, pBaseGeom)
@@ -26,6 +60,54 @@ namespace Hitman
         , m_pGround(nullptr)
         , m_pBoneAnim(nullptr)
     {
+    }
+
+    // PC 0x64E130.
+    Glacier::ZItem* ZHM3ItemWeapon::GetBloodyVersionOfWeapon()
+    {
+        EHM3ItemType eBloodyType;
+        switch (ZHM3ItemTool::GetHM3Type(this))
+        {
+        case EHM3ItemType::eHM3CC_BaseballBat_01:
+            eBloodyType = EHM3ItemType::eHM3CC_BaseballBat_Used_01;
+            break;
+        case EHM3ItemType::eHM3CC_FireExtinguisher_01:
+            eBloodyType = EHM3ItemType::eHM3CC_FireExtinguisher_Used_01;
+            break;
+        case EHM3ItemType::eHM3CC_PickAxe_01:
+            eBloodyType = EHM3ItemType::eHM3CC_PickAxe_Used_01;
+            break;
+        case EHM3ItemType::eHM3CC_HedgeCutter_01:
+            eBloodyType = EHM3ItemType::eHM3CC_HedgeCutter_Used_01;
+            break;
+        case EHM3ItemType::eHM3CCHammer:
+            eBloodyType = EHM3ItemType::eHM3CC_Hammer_Used_01;
+            break;
+        case EHM3ItemType::eHM3CCShovel:
+            eBloodyType = EHM3ItemType::eHM3CC_Shovel_Used_01;
+            break;
+        case EHM3ItemType::eHM3CCScrewdriver01:
+            eBloodyType = EHM3ItemType::eHM3CC_Screwdriver_Used_01;
+            break;
+        default:
+            return nullptr;
+        }
+
+        const char* pszName = ZHM3ItemTool::GetHM3ItemName(eBloodyType);
+        if (pszName == nullptr)
+            return nullptr;
+        Glacier::ZGEOM* pWeaponsGroup = Glacier::ZGEOM::RefToPtr(
+            Glacier::g_pEngineData->GetSceneCom()->GetSceneRef("WeaponsGroup"));
+        if (pWeaponsGroup == nullptr)
+            return nullptr;
+
+        auto* pGroup = Glacier::geom_cast<Glacier::ZGROUP>(pWeaponsGroup);
+        Glacier::ZGEOM* pTemplate = pGroup != nullptr ? FindItemTemplateByName(pGroup->FirstChild(), pszName) : nullptr;
+        if (pTemplate == nullptr || pTemplate->FindEvent("Ground*") == nullptr)
+            return nullptr;
+        auto* pItemTemplate = static_cast<Glacier::ZItemTemplate*>(pTemplate);
+        return pItemTemplate->CreateItem(
+            Glacier::g_pEngineData->m_pRoot, Glacier::ZItemTemplate::kItemGroupId, false, false);
     }
 
     // vtbl slot 12 (RTTI)  PC 0x64A080

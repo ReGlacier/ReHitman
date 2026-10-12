@@ -88,6 +88,7 @@ namespace Hitman
         void ClearUpgrades();
         // PC 0x64A720. Returns the (base template) impact.
         float GetImpact() const;
+        bool HasUpgrade(int upgrade) const;
 
         /// data (total size is 0x1FC, base size is 0x1A0)
         Glacier::REFTAB* m_pUpgrades;

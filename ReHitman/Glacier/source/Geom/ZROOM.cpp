@@ -229,6 +229,21 @@ namespace Glacier
             | ((lCameraBackgroundColor >> 16) & 0xFF);
     }
 
+    void ZROOM::AddActorAwareOfBrokenLight(ZREF rActor)
+    {
+        ZASSERT(m_iLightState == 2);
+        if (!m_pActorsAwareOfBrokenLight)
+            m_pActorsAwareOfBrokenLight = REFTAB::MakeReftab(1, 0);
+
+        ZASSERT(m_pActorsAwareOfBrokenLight);
+        m_pActorsAwareOfBrokenLight->Add(rActor);
+    }
+
+    bool ZROOM::IsActorAwareOfBrokenLight(ZREF rActor) const
+    {
+        return m_pActorsAwareOfBrokenLight && m_pActorsAwareOfBrokenLight->Exists(rActor);
+    }
+
     void ZROOM::CopyData(const ZGEOM* Source)
     {
         if (const auto* pSource = geom_cast<ZROOM>(Source))

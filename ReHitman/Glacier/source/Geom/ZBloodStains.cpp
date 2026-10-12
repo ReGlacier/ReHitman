@@ -5,6 +5,8 @@
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/Geom/ZTreeGroup.h>
 #include <Glacier/Geom/ZROOM.h>
+#include <Glacier/GameBase/ZCheckVisible.h>
+#include <Glacier/Render/Draw/IDraw.h>
 #include <Glacier/ZSTL/ZMath.h>
 
 
@@ -38,5 +40,46 @@ namespace Glacier
             return 0;
 
         return rColi.ColiRef;
+    }
+
+    namespace
+    {
+        void BloodStainMarkCallBack(ZDecalCallBack* pDecal, void* pData, uint32_t lValue)
+        {
+            static_cast<ZBloodStains*>(pData)->CallBack(pDecal, lValue);
+        }
+    }
+
+    // PC 0x4F65D0. Creates a blood mark through ZProjectMarks::CreateMark (which owns
+    // the ring-buffer bookkeeping), registers the per-mark fade callback, feeds the
+    // seeable-decal system and fills the per-mark SBloodStainData record. When
+    // CreateMark advanced the write counter, the run time of the prim the previous
+    // slot pointed at is (re)armed to 15 seconds.
+    uint32_t ZBloodStains::CreateBloodStain(const COLI* pColi, uint32_t lPrim,
+        float fMarkSize, bool bSuppressSeeable)
+    {
+        if (!g_pSysInterface->m_bWantBlood)
+            return 0;
+
+        const uint32_t lWriteCount = m_lWriteCount;
+        const float s0[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+        const uint32_t lMark = CreateMark(pColi, lPrim, fMarkSize, fMarkSize, s0, 0.0f);
+        if (lMark != static_cast<uint32_t>(-1))
+            IDraw::Instance()->SetMarkCallBack(m_pProjectMarksIds[lMark], BloodStainMarkCallBack, this, lMark);
+
+        if (m_bMakeVisible && IsTimeForSeeableDecal() && !bSuppressSeeable)
+            ZCheckVisible::m_pCheckVisible->AddSeeableDecalIfNecessary(
+                pColi, m_fFade, 1, m_fMinDistBetweenSeeables);
+
+        if (m_lWriteCount != lWriteCount)
+            m_fRunFrameTime[m_pActivePrims[lWriteCount]] = 15.0f;
+
+        SBloodStainData& data = m_MarkData[lMark];
+        data.lp = pColi->lp;
+        data.lPrim = lPrim;
+        data.fSize = fMarkSize;
+        data.fRunTime = 15.0f;
+        data.lFlags = (data.lFlags & ~1u) | (bSuppressSeeable ? 1u : 0u);
+        return lMark;
     }
 }

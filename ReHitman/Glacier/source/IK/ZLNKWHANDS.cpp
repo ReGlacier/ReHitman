@@ -1145,6 +1145,26 @@ namespace Glacier
         return g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__) * 0.4f + 0.8f;
     }
 
+    float ZLNKWHANDS::GetDamageMultForBone(uint8_t lBodyPart) const
+    {
+        switch (lBodyPart)
+        {
+        case 0: return m_fDmgMultDefault;
+        case 1: return m_fDmgMultTorso;
+        case 2: return m_fDmgMultHead;
+        case 3: return m_fDmgMultFace;
+        case 4: return m_fDmgMultLeftHand;
+        case 5: return m_fDmgMultLeftArm;
+        case 6: return m_fDmgMultLeftLeg;
+        case 7: return m_fDmgMultRightHand;
+        case 8: return m_fDmgMultRightArm;
+        case 9: return m_fDmgMultRightLeg;
+        default:
+            ZASSERT(false);
+            return 0.0f;
+        }
+    }
+
     bool ZLNKWHANDS::IsAiming() const
     {
         return m_AimTarget.IsEnabled();
@@ -1583,6 +1603,34 @@ namespace Glacier
             pSound->AddNotifyTarget(GetRef());
         }
         return m_rSpeechSound;
+    }
+
+    // PC 0x51EFC0
+    void ZLNKWHANDS::StopSpeech(bool bDeleteRefChains)
+    {
+        if (!m_rSpeechSound)
+            return;
+
+        ZSoundObject* pSound = g_pEngineData->SRefToPtr(m_rSpeechSound);
+        if (pSound)
+        {
+            StopPoseAnim(0, true);
+
+            if (bDeleteRefChains)
+            {
+                ZSoundDllBase* pSoundDll = g_pSysInterface->GetSoundDll();
+                if (pSound->m_lChainIdxCanPlayIn)
+                    pSoundDll->DeleteRefChain(pSound->m_lChainIdxCanPlayIn);
+                if (pSound->m_lChainIdxDontPlayIn)
+                    pSoundDll->DeleteRefChain(pSound->m_lChainIdxDontPlayIn);
+                pSound->m_lChainIdxCanPlayIn = 0;
+                pSound->m_lChainIdxDontPlayIn = 0;
+            }
+
+            ZUniMemory::Delete(pSound);
+        }
+
+        m_rSpeechSound = 0;
     }
 
     SREF ZLNKWHANDS::PlayFootStep(EFootSide PlayFootStep)

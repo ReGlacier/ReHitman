@@ -35,6 +35,20 @@ namespace Hitman
 
     struct ZClothTracker : public Glacier::CBaseEvent<Glacier::ZGEOM>
     {
+        // methods
+        // PC 0x5BD270. Index of the cloth-info entry matching rHitmanAs, -1 when absent.
+        uint32_t GetClothInfoIndex(Glacier::ZREF rHitmanAs);
+
+        // PC 0x5BD2D0. Index of the inspector entry for (rHitmanAs, rInspector), -1 when absent.
+        int GetInspectorIndex(Glacier::ZREF rHitmanAs, uint32_t rInspector);
+
+        // PC 0x5BD6C0. Appends the inspector entry for seer actor rSeerActor.
+        bool AddInspector(uint32_t rSeerActor, Glacier::ZREF rHitmanAs);
+
+        // PC 0x5BD600 (unnamed in the binary). Appends a cloth-info entry whose disguise
+        // quality depends on the current difficulty level.
+        void AddClothInfo(Glacier::ZREF rHitmanAs);
+
         Glacier::ZArray<SClothInfo> m_Clothes;
         Glacier::ZArray<SInspector> m_Inspectors;
 

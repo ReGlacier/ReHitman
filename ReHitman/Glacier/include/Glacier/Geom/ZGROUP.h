@@ -92,6 +92,9 @@ namespace Glacier
         ZGEOM* CreateResourceGeom(const char* pName, uint32_t iGeomResourceId, uint32_t lGeomClassType, bool bCalcMinMax);
         ZGEOM* CreateGeom(const char* pName, uint32_t iGeomClassId, bool bCalcMinMax);
         bool IsRoot() const;
+        ZBaseGeom* FirstChild() const { return m_pGroupFirst; }
+        ZBaseGeom* LastChild() const { return m_pGroupLast; }
+        uint16_t ChildCount() const { return m_NrAttachGeom; }
         void GroupContainsLight();
         SREF AddSound3d(float* pDirection, float* pPosition, int lSoundIndex, int lSoundEvent, uint32_t lEventArgument, uint32_t lExtraArgument);
         SREF AddSound2d(int lSoundIndex);

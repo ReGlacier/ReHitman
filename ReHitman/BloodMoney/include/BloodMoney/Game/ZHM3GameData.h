@@ -223,6 +223,8 @@ namespace Hitman
         // PC 0x69DBC0.
         void InitWeaponHandles(uint32_t* pHandles) override;
         ZHM3LevelControl* GetLevelControl() const;
+        // PC 0x69D880.
+        EDifficulty GetDifficulty();
         // PC 0x69D9E0. Returns the REF of the elevator nearest to rID (Y ignored), or 0.
         Glacier::ZREF FindClosestElevator(Glacier::ZREF rID, float fMaxDist);
 

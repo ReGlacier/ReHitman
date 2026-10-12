@@ -40,6 +40,8 @@ namespace Glacier
         // PC 0x4FFB80. Pops the next free object off the pool. When bWrap is set the read cursor
         // wraps around once it runs past the last pooled object; otherwise an empty pool yields null.
         ZGEOM* AllocOne(ZGROUP* pGroup, bool bWrap);
+        bool Free(bool bClean);
+        bool FreeObject(ZAllocMany* pObject, bool bClean);
 
         // members
         int16_t m_iNumObjects;        // +0x4C
