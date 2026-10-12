@@ -18,6 +18,7 @@
 #include <BloodMoney/Game/UI/Elements/ZSaveProfile.h>
 #include <BloodMoney/Game/UI/Elements/ZSignOutProfile.h>
 #include <BloodMoney/Game/UI/Elements/ZSetDifficultyLevel.h>
+#include <BloodMoney/Game/UI/Elements/ZTextCredits.h>
 
 #include <Glacier/ZUniMemory.h>
 #include <cstring>
@@ -107,6 +108,8 @@ namespace Hitman
             return ZUniMemory::New<ZSaveGameCountTextBlock>();
         if (std::strcmp(pszName, "SetDifficultyLevel") == 0)
             return ZUniMemory::New<ZSetDifficultyLevel>();
+        if (std::strcmp(pszName, "TextCredits") == 0)
+            return ZUniMemory::New<ZTextCredits>();
 
         return nullptr;
     }

@@ -431,6 +431,11 @@ namespace Glacier
         return m_apWindowStack[m_iNumOfWindows - 1];
     }
 
+    ZWINGROUP* ZXMLGUISystem::GetCurrentWindowParent()
+    {
+        return m_aMenuLayer[m_eCurrentLayer].pParent;
+    }
+
     void ZXMLGUISystem::ChangeLayer(EMenuLayer eLayer)
     {
         int32_t iOldLayer = m_eCurrentLayer;

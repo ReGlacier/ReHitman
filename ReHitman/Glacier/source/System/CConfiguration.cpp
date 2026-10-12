@@ -656,6 +656,7 @@ namespace Glacier
     STATIC_CLASS_VAR_IMPL(CConfiguration, bool, m_bWideScreen, 0x008ACA88, false);
     STATIC_CLASS_VAR_ARRAY_IMPL(CConfiguration, uint32_t, m_iControlMode, NUMBER_OF_PLAYERS, 0x008ACA78);
     STATIC_CLASS_VAR_ARRAY_IMPL(CConfiguration, bool, m_bAutoSaveEnabled, NUMBER_OF_PLAYERS, 0x008ACA74);
-    STATIC_CLASS_VAR_IMPL(CConfiguration, bool, m_bInitConfig, 0x007F50A8, false);
+    // PC 0x7F50A8 = 0x01: the "init once" flag starts TRUE, so the first CConfiguration ctor runs Initialize() and applies defaults (m_fMouseSpeed = 1.0f, ...)
+    STATIC_CLASS_VAR_IMPL(CConfiguration, bool, m_bInitConfig, 0x007F50A8, true);
     STATIC_CLASS_VAR_IMPL(CConfiguration, bool, m_bSubtitles, 0x008ACA9C, false);
 }

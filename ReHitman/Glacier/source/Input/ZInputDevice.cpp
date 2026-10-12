@@ -354,8 +354,11 @@ namespace Glacier
             ZASSERT(false);
         }
 
-        m_analog[nr] = value;
-        m_anamotion[nr] += value;
-        return m_anamotion[nr];
+        // PC 0x4493B0: the raw sample is ASSIGNED to the motion field (returned by
+        // AnalogMotion, PC reads +0x3C), while the analog state field (read by
+        // AnalogState, PC reads +0x40) accumulates the samples.
+        m_anamotion[nr] = value;
+        m_analog[nr] += value;
+        return m_analog[nr];
     }
 }

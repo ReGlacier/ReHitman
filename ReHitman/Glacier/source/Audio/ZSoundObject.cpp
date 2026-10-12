@@ -106,7 +106,50 @@ namespace Glacier
 
     void ZSoundObject::SetFadeOut(float _fInterval, float _fWait, float _destination)
     {
-        // TODO: Finish me
+        if (_destination > m_fVolumeAttenuation[0])
+            return;
+
+        if (!IsPlaying() || (_fInterval == 0.0f && _fWait == 0.0f && _destination == 0.0f))
+        {
+            m_eState = STATE_DEPRICATED;
+            Stop();
+            return;
+        }
+
+        const float fStartTime = static_cast<float>(g_pSysInterface->m_fActualTime)
+            + _fWait + m_fDelay;
+        const float fInterval = _fInterval == 0.0f ? 0.001f : _fInterval;
+        const float fRate = (m_fVolumeAttenuation[0] - _destination) / fInterval;
+        if ((m_lSoundFlags & 0x100000u)
+            && (m_fFadeDestination == _destination
+                || fStartTime - m_fFadeStartTime < g_pSysInterface->m_fActualTimeDelta))
+            return;
+
+        m_fFadeInterval = fRate;
+        m_lSoundFlags = (m_lSoundFlags & ~0x180000u) | 0x100000u;
+        m_fFadeStartTime = fStartTime;
+        m_fFadeDestination = _destination;
+    }
+
+    void ZSoundObject::SetFadeIn(float _fInterval, float _fWait, float _destination)
+    {
+        if (m_fVolumeAttenuation[0] == _destination || !IsPlaying()
+            || _destination < m_fVolumeAttenuation[0])
+            return;
+
+        const float fInterval = _fInterval == 0.0f ? 0.001f : _fInterval;
+        const float fRate = (_destination - m_fVolumeAttenuation[0]) / fInterval;
+        const float fStartTime = static_cast<float>(g_pSysInterface->m_fActualTime)
+            + _fWait + m_fDelay;
+        if ((m_lSoundFlags & 0x80000u)
+            && (m_fFadeDestination == _destination
+                || fStartTime - m_fFadeStartTime < g_pSysInterface->m_fActualTimeDelta))
+            return;
+
+        m_fFadeInterval = fRate;
+        m_lSoundFlags = (m_lSoundFlags & ~0x180000u) | 0x80000u;
+        m_fFadeDestination = _destination;
+        m_fFadeStartTime = fStartTime;
     }
 
     const SSound* ZSoundObject::GetPackedSound() const

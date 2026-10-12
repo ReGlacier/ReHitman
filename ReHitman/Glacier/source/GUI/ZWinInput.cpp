@@ -128,7 +128,7 @@ namespace Glacier
             ZVector2 vMouseDelta;
             vMouseDelta.x = pMouse->AnalogMotion(0);
             vMouseDelta.y = pMouse->AnalogMotion(1);
-            m_pWindows->SetMousePosition(vMouseDelta);
+            m_pWindows->SetMouseDeltaPos(vMouseDelta); // PC 0x552340: vtbl+0x2B0, relative delta (applied in UpdateMouse)
             m_pWindows->m_bLeftMouseDown = pMouse->DigitalState(0) != 0;
         }
         else if (m_pWindows->m_bMouseActive)

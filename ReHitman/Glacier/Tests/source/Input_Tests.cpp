@@ -117,8 +117,9 @@ TEST(InputDevice, AnalogSamplingSupportsAbsoluteAndRelativeMotion)
 
     device.AnalogMotionSample(1, 2.0f);
     device.AnalogMotionSample(1, -0.5f);
-    EXPECT_FLOAT_EQ(device.AnalogState(1), -0.5f);
-    EXPECT_FLOAT_EQ(device.AnalogMotion(1), 1.5f);
+    // PC 0x4493B0: AnalogMotion keeps the last raw sample, AnalogState accumulates.
+    EXPECT_FLOAT_EQ(device.AnalogMotion(1), -0.5f);
+    EXPECT_FLOAT_EQ(device.AnalogState(1), 1.5f);
 }
 
 TEST(InputDevice, ResetTablesClearsDigitalHistoryAndAnalogState)

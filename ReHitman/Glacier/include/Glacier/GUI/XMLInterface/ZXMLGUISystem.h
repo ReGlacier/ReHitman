@@ -83,6 +83,7 @@ namespace Glacier
         void SetupCameras();
         void StopAndSetMusicFlags();
         IWindowInterface* GetTopWindow();
+        ZWINGROUP* GetCurrentWindowParent();
         void ChangeLayer(EMenuLayer eLayer);
         void Cancel();
         bool WindowPush();
