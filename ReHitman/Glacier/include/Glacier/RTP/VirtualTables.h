@@ -18,6 +18,8 @@ namespace Hitman
 {
     class ZHM3HmAs;
     class ZHM3ItemWeapon;
+    class ZHM3CameraSpring;
+    class ZHM3CameraColi;
 }
 
 namespace Glacier
@@ -61,6 +63,8 @@ namespace Glacier::RTP
         extern tVirtualTable<ZDataProperty<uint>> Data_uint;
         extern tVirtualTable<ZDataProperty<float>> Data_float;
         extern tVirtualTable<ZDataProperty<ZSDOwner>> Data_ZSDOwner;
+        extern tVirtualTable<ZDataProperty<Hitman::ZHM3CameraSpring>> Data_ZHM3CameraSpring;
+        extern tVirtualTable<ZDataProperty<Hitman::ZHM3CameraColi>> Data_ZHM3CameraColi;
         extern tVirtualTable<ZDataProperty<ZAnimVariationHandle>> Data_ZAnimVariationHandle;
         extern tVirtualTable<ZDataProperty<TIMETYPE>> Data_TIMETYPE;
         extern tVirtualTable<ZDataProperty<::Glacier::ZRTString>> Data_ZRTString;

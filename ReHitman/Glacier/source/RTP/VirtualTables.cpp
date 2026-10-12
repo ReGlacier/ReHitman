@@ -18,6 +18,8 @@
 #include <BloodMoney/Game/Doors/CDoorBase.h>
 #include <BloodMoney/Game/ZHM3HmAs.h>
 #include <BloodMoney/Game/Items/ZHM3ItemWeapon.h>
+#include <BloodMoney/Engine/ZHM3CameraSpring.h>
+#include <BloodMoney/Engine/ZHM3CameraColi.h>
 #include <type_traits>
 
 
@@ -434,6 +436,10 @@ namespace Glacier::RTP
     template void SaveDataProperty<uint>(ZDataProperty<uint>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
     template void LoadDataProperty<float>(ZDataProperty<float>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
     template void SaveDataProperty<float>(ZDataProperty<float>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
+    template void LoadDataProperty<Hitman::ZHM3CameraSpring>(ZDataProperty<Hitman::ZHM3CameraSpring>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
+    template void SaveDataProperty<Hitman::ZHM3CameraSpring>(ZDataProperty<Hitman::ZHM3CameraSpring>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
+    template void LoadDataProperty<Hitman::ZHM3CameraColi>(ZDataProperty<Hitman::ZHM3CameraColi>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
+    template void SaveDataProperty<Hitman::ZHM3CameraColi>(ZDataProperty<Hitman::ZHM3CameraColi>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
     template void LoadDataProperty<ZSDOwner>(ZDataProperty<ZSDOwner>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
     template void SaveDataProperty<ZSDOwner>(ZDataProperty<ZSDOwner>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
     template void LoadDataProperty<ZAnimVariationHandle>(ZDataProperty<ZAnimVariationHandle>* pProperty, ISerializerStream& stream, ZSerializableBase& object);
@@ -577,6 +583,8 @@ namespace Glacier::RTP
         tVirtualTable<ZDataProperty<uint>> Data_uint = MakeDataTable<uint>();
         tVirtualTable<ZDataProperty<float>> Data_float = MakeDataTable<float>();
         tVirtualTable<ZDataProperty<ZSDOwner>> Data_ZSDOwner = MakeDataTable<ZSDOwner>();
+        tVirtualTable<ZDataProperty<Hitman::ZHM3CameraSpring>> Data_ZHM3CameraSpring = MakeDataTable<Hitman::ZHM3CameraSpring>();
+        tVirtualTable<ZDataProperty<Hitman::ZHM3CameraColi>> Data_ZHM3CameraColi = MakeDataTable<Hitman::ZHM3CameraColi>();
         tVirtualTable<ZDataProperty<ZAnimVariationHandle>> Data_ZAnimVariationHandle = MakeDataTable<ZAnimVariationHandle>();
         tVirtualTable<ZDataProperty<TIMETYPE>> Data_TIMETYPE = MakeDataTable<TIMETYPE>();
         tVirtualTable<ZDataProperty<::Glacier::ZRTString>> Data_ZRTString = MakeDataTable<::Glacier::ZRTString>();

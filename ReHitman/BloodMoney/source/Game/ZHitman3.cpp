@@ -14,13 +14,182 @@
 #include <BloodMoney/Game/ZHM3Actor.h>
 #include <BloodMoney/Game/ZHM3GameData.h>
 #include <BloodMoney/Game/LevelControls/ZHM3LevelControl.h>
+#include <BloodMoney/Game/UI/ZOSD.h>
 #include <Glacier/Data/ZEngineDataBase.h>
+#include <Glacier/Geom/ZCAMERA.h>
+#include <Glacier/Input/SysInput.h>
+#include <Glacier/Render/Draw/IDraw.h>
 #include <Glacier/System/ZSysInterface.h>
 
+#include <algorithm>
 #include <cstring>
 
 namespace Hitman
 {
+
+    void ZTimeMultEffectControl::Activate(float fWantedTimeMult, float fEaseInSecs, float fEaseOutSecs)
+    {
+        m_fOriginalTimeMult = Glacier::g_pSysInterface->GetTimeMultiplier();
+        m_fCurrentTimeMult = m_fOriginalTimeMult;
+        m_fWantedTimeMult = fWantedTimeMult;
+        m_ttEaseInStartTime = Glacier::g_pSysInterface->m_fRealTime;
+        m_ttEaseInEndTime.secs = m_ttEaseInStartTime.secs + Glacier::TIMETYPE(fEaseInSecs).secs;
+        m_ttEaseOutEndTime.secs = m_ttEaseInEndTime.secs + Glacier::TIMETYPE(fEaseOutSecs).secs;
+        m_bActive = true;
+    }
+
+    void ZTimeMultEffectControl::Stop()
+    {
+        m_bActive = false;
+        Glacier::g_pSysInterface->Set_TimeMultiplier(m_fOriginalTimeMult);
+    }
+    void ZHM3MovementControl::SetMovementControlType(Hitman::EMovementType eMovementType)
+    {
+        // PC 0x62C360.
+        ZASSERT(eMovementType == eMovementType_Strafe || eMovementType == eMovementType_Normal);
+        const bool bGameController = Glacier::g_pSysInterface->m_bUseGameController;
+        if (eMovementType == eMovementType_Strafe)
+        {
+            m_pCurrentControl = bGameController ? m_pControlConsoleStrafe : m_pControlMouseStrafe;
+        }
+        else
+        {
+            m_pCurrentControl = bGameController ? m_pControlConsole : m_pControlMouse;
+        }
+        ZASSERT(m_pCurrentControl != nullptr);
+        m_pCurrentControl->Activate();
+    }
+
+    namespace
+    {
+        void InvalidateItemTree(Glacier::ZItem* pItem)
+        {
+            if (!pItem)
+            {
+                return;
+            }
+
+            Glacier::ZBaseGeom* pBaseGeom = pItem->BaseGeom();
+            while (pBaseGeom)
+            {
+                if (pBaseGeom->IsDerivedFromStdObj(Glacier::ZSTDOBJ::m_Id))
+                {
+                    Glacier::IDraw::Instance()->RemoveBaseGeom(pBaseGeom, true);
+                }
+                pItem->RecurGetNext(&pBaseGeom);
+            }
+        }
+    }
+
+    void ZHitman3::InvalidateAttachedItems()
+    {
+        // PC 0x5FDEA0.
+        InvalidateItemTree(GetRHandItem());
+        if (GetLHandItem() != GetRHandItem())
+        {
+            InvalidateItemTree(GetLHandItem());
+        }
+    }
+
+    void ZHitman3::OnFirstPersonModeEnter()
+    {
+        // PC 0x6007E0.
+        SetMovementControlType(eMovementType_Strafe);
+        Glacier::IDraw::Instance()->RemoveBaseGeom(BaseGeom(), false);
+        InvalidateAttachedItems();
+        m_bFirstPersonModeBones = true;
+        if (m_pCameraControl)
+        {
+            ZASSERT(m_pCameraControl->m_pBaseGeom != nullptr);
+            static_cast<Glacier::ZCAMERA*>(m_pCameraControl->m_pBaseGeom)->CameraCon |= 0x1000000u;
+        }
+    }
+
+    void ZHitman3::OnFirstPersonModeLeave()
+    {
+        // PC 0x600830.
+        SetMovementControlType(eMovementType_Normal);
+        Glacier::IDraw::Instance()->RemoveBaseGeom(BaseGeom(), false);
+        InvalidateAttachedItems();
+        m_bFirstPersonModeBones = false;
+        RemoveAimTarget(0.0f, Glacier::ZIKCALLBACK{});
+        if (m_pCameraControl)
+        {
+            ZASSERT(m_pCameraControl->m_pBaseGeom != nullptr);
+            static_cast<Glacier::ZCAMERA*>(m_pCameraControl->m_pBaseGeom)->CameraCon &= ~0x1000000u;
+        }
+    }
+
+    void ZHitman3::OnKeyholeLeave()
+    {
+        // PC 0x5F10B0.
+        EnableControls();
+        if (ZOSD* pOSD = static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_OSD)
+        {
+            pOSD->m_bForceHideCrosshair = false;
+        }
+        m_ForceFlags.m_bForceCrouch = false;
+    }
+
+    void ZHitman3::OnHideClosetLeave()
+    {
+        // PC 0x5F1280.
+        ZASSERT(m_pCloset != nullptr);
+
+        Glacier::ZVector3 vSize;
+        Glacier::ZVector3 vClosetPos;
+        Glacier::ZMat3x3 mCloset;
+        m_pCloset->GetSize(vSize);
+        m_pCloset->GetRootPoint(vClosetPos);
+        m_pCloset->GetRootTM(mCloset, vClosetPos);
+
+        Glacier::ZVector3 vForward(mCloset.data[0], mCloset.data[1], mCloset.data[2]);
+        Glacier::vnorm(vForward);
+        vForward.x = -vForward.x;
+        vForward.y = -vForward.y;
+        vForward.z = -vForward.z;
+
+        Glacier::ZMat3x3 mHitman;
+        Glacier::ZVector3 vHitmanPos;
+        GetRootTM(mHitman, vHitmanPos);
+        vClosetPos.y = vHitmanPos.y;
+        const float fExtent = std::min(vSize.x, std::min(vSize.y, vSize.z));
+        vForward = vForward * (fExtent * 1.5f + m_vCenterSize.z);
+        vClosetPos += vForward;
+        vClosetPos.y += GetCenterHeight();
+
+        Glacier::ZVector3 vFacing(mCloset.data[0], mCloset.data[1], mCloset.data[2]);
+        Glacier::vnorm(vFacing);
+        Glacier::createmat(mCloset, vFacing, nullptr);
+        m_bMatPosForced = true;
+        m_mForceMat = mCloset;
+        m_vForcePos = vClosetPos;
+        m_vForcePos.y -= GetCenterHeight();
+        SetRootTMParent(mCloset.data, m_vForcePos.Get());
+
+        const Glacier::ZMSGID msgActionShow = Glacier::g_pSysInterface->m_pEngineData->RegisterZMsg(
+            "actionshow", 0, __FILE__, __LINE__);
+        m_pCloset->SendCommand(msgActionShow, nullptr, nullptr);
+        if (Glacier::ZItem* pRight = GetRHandItem())
+        {
+            pRight->Hide(false);
+        }
+        if (Glacier::ZItem* pLeft = GetLHandItem())
+        {
+            pLeft->Hide(false);
+        }
+        EnableControls();
+        m_pCloset->Hide(false);
+        m_bVisibleToCameraUpdate = true;
+        m_CurrentStatusExtended &= ~0x40000u;
+        if (ZOSD* pOSD = static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_OSD)
+        {
+            pOSD->m_bForceHideCrosshair = false;
+        }
+        m_fLastExitClosetTime = static_cast<float>(Glacier::g_pSysInterface->FrameTime.secs) * 0.0009765625f;
+        PlayFootStep(Glacier::ZLNKWHANDS::CENTER);
+    }
+
     // PC 0x6186E0
     EHM3ItemType ZHM3Inventory::GetItemType(Glacier::ZGEOM* pItem)
     {
@@ -95,9 +264,8 @@ namespace Hitman
     // PC 0x6321E0
     Glacier::ZVector3 ZHitman3::GetMovementVector() const
     {
-        Glacier::ZVector3 vMovement;
-        std::memcpy(&vMovement, reinterpret_cast<const uint8_t*>(this) + 0x132C, sizeof(vMovement));
-        return vMovement;
+        // PC 0x6321E0 returns the stored movement/aim offset vector at +0x132C.
+        return m_ActorAimOffset;
     }
 
     // PC 0x5EECF0.
@@ -105,10 +273,25 @@ namespace Hitman
     {
         if (static_cast<uint32_t>(item->GetItemTemplate()->GetItemSize()) < 2)
             return true;
-        switch (static_cast<int>(ZHM3ItemTool::GetHM3Type(item)))
+        switch (ZHM3ItemTool::GetHM3Type(item))
         {
-        case 8: case 38: case 40: case 41: case 42: case 43: case 44: case 45: case 47:
-        case 51: case 52: case 53: case 54: case 188: case 199: case 200: case 312:
+        case EHM3ItemType::eHM3RemoteBomb:
+        case EHM3ItemType::eHM3CC_FiberWire_01:
+        case EHM3ItemType::eHM3CC_Knife_Bowie_01:
+        case EHM3ItemType::eHM3CC_Knife_Butterfly_01:
+        case EHM3ItemType::eHM3CC_Knife_Kitchen_01:
+        case EHM3ItemType::eHM3CC_Knife_Throwing_01:
+        case EHM3ItemType::eHM3CC_NailFile_01:
+        case EHM3ItemType::eHM3CC_Pens_01:
+        case EHM3ItemType::eHM3CC_StunGun_01:
+        case EHM3ItemType::eHM3CC_Syringe_Anastetic_01:
+        case EHM3ItemType::eHM3CC_Syringe_HeartAttack_01:
+        case EHM3ItemType::eHM3CC_Syringe_Laxative_01:
+        case EHM3ItemType::eHM3CC_Syringe_Poison_01:
+        case EHM3ItemType::eHM3CCKnifeStiletto01:
+        case EHM3ItemType::eHM3CCSyringeHeartAttack:
+        case EHM3ItemType::eHM3CCKnifeMeatCleaver01:
+        case EHM3ItemType::eHM3CC_Syringe_Antidote_01:
             return true;
         default:
             return false;
@@ -132,8 +315,42 @@ namespace Hitman
             return true;
 
         // Camera modes 3 and 9 are the scope / binocular views.
-        const int lCameraMode = m_pCameraControl->m_fieldD4;
+        const int lCameraMode = static_cast<int>(m_pCameraControl->m_eActiveMode);
         return lCameraMode == 3 || lCameraMode == 9;
+    }
+
+    // PC 0x5ECFF0.
+    bool ZHitman3::IsCrouching(bool bIncludeForced) const
+    {
+        return (m_CurrentStatusExtended & 0x20u) != 0
+            || (bIncludeForced && (m_CurrentStatusExtended & 0x80000u) != 0);
+    }
+
+    // PC 0x5ED6A0: left or right hand weapon present.
+    bool ZHitman3::HasWeaponInEitherHand() const
+    {
+        return GetLHandWeapon() != nullptr || GetRHandWeapon() != nullptr;
+    }
+
+    // PC 0x5EDBF0.
+    bool ZHitman3::IsCameraBoomRestricted() const
+    {
+        return CurrentLnkActionId() == 0x10000004u;
+    }
+
+    bool ZHitman3::HasCameraPoseOverride() const
+    {
+        return m_pHumanShieldTarget != nullptr;
+    }
+
+    Glacier::ZVector2 ZHitman3::GetCameraTurnInput() const
+    {
+        return static_cast<const ZHM3MovementControl*>(this)->m_vTurn;
+    }
+
+    bool ZHitman3::KeepScopeZoomLevel() const
+    {
+        return m_bFakeScopeMode;
     }
 
     // PC 0x5EEC00.

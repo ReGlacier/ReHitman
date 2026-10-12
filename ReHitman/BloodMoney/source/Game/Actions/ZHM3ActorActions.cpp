@@ -703,7 +703,7 @@ namespace Hitman
     void ZHM3WardenRemovesCIAAgent::Terminate()
     {
         if (m_nEvCamId != -1)
-            static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_pEventCamera->PopEvent(m_nEvCamId);
+            static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_pEventCamera->PopEventById(m_nEvCamId);
     }
 
     const char* ZHM3WardenRemovesCIAAgent::Name() const { return "ZHM3WardenRemovesCIAAgent"; }

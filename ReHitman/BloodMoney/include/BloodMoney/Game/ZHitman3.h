@@ -22,7 +22,22 @@ namespace Hitman
     class ZHM3ItemBomb;
     class ZHM3HmAs;
     class ZTie;
-    struct ZTimeMultEffectControl;
+    struct ZTimeMultEffectControl : public Glacier::RTP::cBase
+    {
+        float m_fOriginalTimeMult;
+        float m_fWantedTimeMult;
+        float m_fCurrentTimeMult;
+        Glacier::TIMETYPE m_ttEaseInStartTime;
+        Glacier::TIMETYPE m_ttEaseInEndTime;
+        Glacier::TIMETYPE m_ttEaseOutEndTime;
+        bool m_bActive;
+        RE_ADD_PADDING(3);
+
+        void Activate(float fWantedTimeMult, float fEaseInSecs, float fEaseOutSecs); // PC 0x5F3330
+        void Stop();
+        void Update(); // PC 0x5F33C0
+    };
+    RE_VERIFY_SIZE(ZTimeMultEffectControl, 0x20);
     struct ZHM3Camera;
     struct ZHitman3AutoAim;
     struct ZHM3MovementGuideToMatPos;
@@ -158,12 +173,31 @@ namespace Hitman
 	};
 	RE_VERIFY_SIZE(ZHM3InputControl, 0x1C);
 
+    class ZHitman3ControlBase
+    {
+    public:
+        virtual ~ZHitman3ControlBase() = default;
+        virtual void Activate() = 0;
+    };
+    struct ZHitman3ControlMouseStrafe : ZHitman3ControlBase {};
+    struct ZHitman3ControlMouse : ZHitman3ControlBase {};
+    struct ZHitman3ControlConsoleStrafe : ZHitman3ControlBase {};
+    struct ZHitman3ControlConsole : ZHitman3ControlBase {};
+
+	enum EMovementType : int
+	{
+		eMovementType_Strafe = 0,
+		eMovementType_Normal = 1,
+	};
+
 	class ZHM3MovementControl
     {
     public:
         // vtbl
         virtual void LoadObject(Glacier::IInputSerializerStream& stream);
         virtual void SaveObject(Glacier::IOutputSerializerStream& stream);
+
+        void SetMovementControlType(EMovementType eMovementType); // PC 0x62C360
 
         // members
         bool m_bDisableMovement;
@@ -172,11 +206,11 @@ namespace Hitman
         Glacier::ZVector2 m_vTurnMultiplier;
         Glacier::ZVector3 m_vMoveSpeed;
         float m_fMovementSpeedPrc;
-        struct ZHitman3ControlBase* m_pCurrentControl;
-        struct ZHitman3ControlMouseStrafe* m_pControlMouseStrafe;
-        struct ZHitman3ControlMouse* m_pControlMouse;
-        struct ZHitman3ControlConsoleStrafe* m_pControlConsoleStrafe;
-        struct ZHitman3ControlConsole* m_pControlConsole;
+        ZHitman3ControlBase* m_pCurrentControl;
+        ZHitman3ControlBase* m_pControlMouseStrafe;
+        ZHitman3ControlBase* m_pControlMouse;
+        ZHitman3ControlBase* m_pControlConsoleStrafe;
+        ZHitman3ControlBase* m_pControlConsole;
         bool m_bStrafeModeActive;
         bool m_bNoTurnStrafeMode;
         bool m_bForceFaceCamera;
@@ -389,6 +423,14 @@ namespace Hitman
 
         // PC 0x5F1810. True while the player is aiming through a scope (or in faked scope mode).
         bool IsInScopeMode() const;
+        // PC 0x5ECFF0. bIncludeForced also accepts the forced crouch status bit.
+        bool IsCrouching(bool bIncludeForced = false) const;
+        // PC camera predicates used by the console/scope modes.
+        bool HasWeaponInEitherHand() const;
+        bool IsCameraBoomRestricted() const;
+        bool HasCameraPoseOverride() const;
+        Glacier::ZVector2 GetCameraTurnInput() const;
+        bool KeepScopeZoomLevel() const;
 
         Glacier::ZREF GetDraggedActorRef() const
         {
@@ -402,6 +444,11 @@ namespace Hitman
 
         // PC 0x5EEC00. Swaps the current right-hand weapon for its bloody "used" version.
         void ChangeCurrentWeaponToBloody();
+        void OnFirstPersonModeEnter(); // PC 0x6007E0
+        void OnFirstPersonModeLeave(); // PC 0x600830
+        void OnKeyholeLeave();         // PC 0x5F10B0
+        void OnHideClosetLeave();      // PC 0x5F1280
+        void InvalidateAttachedItems();// PC 0x5FDEA0
 
         // PC 0x5EC390. Registers rInspector (a seer actor ref) as inspecting the hitman's
         // current disguise in the level cloth tracker.
@@ -804,9 +851,12 @@ namespace Hitman
         eHideStuffState m_eHideAnimState;
         float fLastTransTime;
 
-        // This part is unknown and not declared in PS2/iOS builds
-        // I guess it's PC specific part
-        uint8_t m_aUnknownBytes[44];
+        // PC-only state cleared as eleven dwords by ZHitman3::Initialize (PC 0x5F9CF0).
+        uint8_t m_lostBody[44];
 	};
     RE_VERIFY_SIZE(ZHitman3, 0x1478);
+    RE_VERIFY_OFFSET(ZHitman3, m_bFakeScopeMode, 0xB70);
+    RE_VERIFY_OFFSET(ZHitman3, m_ActorAimOffset, 0x132C);
+    RE_VERIFY_OFFSET(ZHitman3, m_pHumanShieldTarget, 0x1050);
+    RE_VERIFY_OFFSET(ZHitman3, m_lostBody, 0x144C);
 }

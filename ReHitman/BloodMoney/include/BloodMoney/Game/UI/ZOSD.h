@@ -5,6 +5,7 @@
 #include <Glacier/GlacierFWD.h>
 #include <Glacier/Geom/ZSTDOBJ.h>
 #include <Glacier/Audio/ZSDOwner.h>
+#include <Glacier/CBaseEvent.h>
 
 
 namespace Glacier
@@ -16,6 +17,17 @@ namespace Hitman
 {
 	class ZCheatMenu;
     class ZContainerMenu;
+
+    class ZActionMenuFade : public Glacier::ZEventBase
+    {
+    public:
+        void Disable(); // PC 0x6692F0
+        void Enable();  // PC 0x669300
+
+        RE_ADD_PADDING(0x1F);
+        bool m_bEnabled; //0x4B
+    };
+    RE_VERIFY_OFFSET(ZActionMenuFade, m_bEnabled, 0x4B);
 
     class ZOSD : public Glacier::ZSTDOBJ
     {
@@ -46,6 +58,7 @@ namespace Hitman
          * @param tutorialId - if not null will be used localization from m00/Tutorials/{tutorialId}
          */
         void AddHint(const char* message, bool a2, bool shouldPlayNotificationSound, int osdElement, bool a6, const char* tutorialId);
+        void ClearSubtitle(); // PC 0x660A90
 
         //data (total size is 0x8FC, base size is 0x10)
         char m_field10; //+0x10
@@ -85,7 +98,7 @@ namespace Hitman
         int m_field50_REF;
         Glacier::ZLINEOBJ* m_pSubtitles;
         int m_field58;
-        int m_field5C;
+        float m_fSubtitleFade; //0x5C
         int m_field60;
         int m_field64;
         char m_field68;
@@ -186,21 +199,21 @@ namespace Hitman
         // ********* Pickup Menu *********
         Glacier::ZVector3 m_pPickupMenuPos;
         uint32_t m_rPickupMenu;
-        class ZPickupMenu* m_pPickupMenu;
+        ZActionMenuFade* m_pPickupMenu;
 #pragma endregion
 
 #pragma region "Drop menu"
         // ********* Drop Menu *********
         Glacier::ZVector3 m_pDropDisplayPos;
         uint32_t m_rDropDisplay;
-        class ZDropDisplay* m_pDropDisplay;
+        ZActionMenuFade* m_pDropDisplay;
 #pragma endregion
 
 #pragma region "Action menu"
         // ********* Action Menu *********
         Glacier::ZVector3 m_pActionMenuPos;
         uint32_t m_rActionMenu;
-        class ZActionMenu* m_pActionMenu;
+        ZActionMenuFade* m_pActionMenu;
 #pragma endregion
 
 #pragma region "Container menu"
@@ -658,5 +671,8 @@ namespace Hitman
         char field_8FA;
         char field_8FB;
     };
+    RE_VERIFY_OFFSET(ZOSD, m_pPickupMenu, 0x1C0);
+    RE_VERIFY_OFFSET(ZOSD, m_pDropDisplay, 0x1D4);
+    RE_VERIFY_OFFSET(ZOSD, m_pActionMenu, 0x1E8);
     RE_VERIFY_SIZE(ZOSD, 0x8FC); // Verified
 }

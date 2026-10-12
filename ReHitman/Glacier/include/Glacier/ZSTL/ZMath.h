@@ -723,6 +723,27 @@ namespace Glacier
     }
 
     /**
+     * @brief vec += b (PC: v3add, 0x428740)
+     */
+    inline void v3add(float* vec, const float* b)
+    {
+        vec[0] += b[0];
+        vec[1] += b[1];
+        vec[2] += b[2];
+    }
+
+    /**
+     * @brief Pull pVec toward pTarget by fFactor (PC: vpul, 0x428330):
+     *        out = vec + (target - vec) * factor.
+     */
+    inline void vpul(float* out, const float* vec, const float* target, float fFactor)
+    {
+        out[0] = (target[0] - vec[0]) * fFactor + vec[0];
+        out[1] = (target[1] - vec[1]) * fFactor + vec[1];
+        out[2] = (target[2] - vec[2]) * fFactor + vec[2];
+    }
+
+    /**
      * @brief out = a + b * scalar (PC: 0x428690)
      */
     inline void vaddscalar(float* out, const float* a, const float* b, float scalar)
