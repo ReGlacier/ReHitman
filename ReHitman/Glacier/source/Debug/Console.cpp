@@ -1,6 +1,7 @@
 #include <Glacier/Debug/console.h>
 
 #include <Glacier/Debug/ZDebugCommand.h>
+#include <Glacier/ZSTL/StringUtils.h>
 #include <Glacier/Action/ActionInterface.h>
 #include <Glacier/Action/ZActionManager.h>
 #include <Glacier/Input/EDeviceType.h>
@@ -58,6 +59,50 @@ namespace Glacier
     void CConsole::SetOffset(float fOffset)
     {
         m_fOffset = fOffset;
+    }
+
+    // ------------------------------------------------------------------
+    // CConsoleHelpCommand (engine/zstdlib/console.cpp, PS2 0x6EBBF8/0x6EBE18)
+    // ------------------------------------------------------------------
+    CConsoleHelpCommand g_CmdHelp("help", "Displays information about a command");
+
+    CConsoleHelpCommand::CConsoleHelpCommand(const char* pszName, const char* pszDescription)
+        : ZDebugCommand(pszName, pszDescription)
+    {
+    }
+
+    CConsoleHelpCommand::~CConsoleHelpCommand() = default;
+
+    void CConsoleHelpCommand::Execute(uint32_t iArgC, const char** ppszArgV)
+    {
+        // Plain `help` prints this command's own entry; `help <command>` looks the
+        // named command up in the registry.
+        ZDebugCommand* pCommand = this;
+
+        if (iArgC != 1)
+        {
+            for (pCommand = ZDebugCommand::First(); pCommand; pCommand = pCommand->Next())
+            {
+                if (strcasecmp(pCommand->Name(), ppszArgV[1]) == 0)
+                    break;
+            }
+        }
+
+        if (!g_pConsole)
+            return;
+
+        g_pConsole->AddLine("-------------------------------------------------------------------------------");
+        if (pCommand && pCommand->Description())
+            g_pConsole->AddLine("[%s] : %s", pCommand->Name(), pCommand->Description());
+        else
+            g_pConsole->AddLine("[%s] : No help available", ppszArgV[1]);
+        g_pConsole->AddLine("-------------------------------------------------------------------------------");
+    }
+
+    void CConsoleHelpCommand::GetTabCompletionList(uint32_t, const char**, ZCompletionList* pList)
+    {
+        for (ZDebugCommand* pCommand = ZDebugCommand::First(); pCommand; pCommand = pCommand->Next())
+            pList->Add(pCommand->Name());
     }
 
     void CConsole::Update()

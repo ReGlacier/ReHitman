@@ -335,6 +335,14 @@ namespace Glacier
 
         g_pSysInterface->UnlockRefs();
         {
+            // Xbox_KL1 MainLoop 0x822670B8: drive the debug timer and open the
+            // per-frame "CPU" section at the top of the loop.
+            if (g_pDrawDebugTimer)
+            {
+                g_pDrawDebugTimer->FrameUpdate();
+                g_pDrawDebugTimer->StartFastTimer("CPU");
+            }
+
             static int s_iConsoleKeyboard = -1;
             static int s_iConsoleKey = -1;
             static bool s_bConsoleKeyDown = false;
@@ -362,13 +370,25 @@ namespace Glacier
 
             if (g_pSysInterface->m_pSoundDll)
             {
+                if (g_pDrawDebugTimer)
+                    g_pDrawDebugTimer->StartFastTimer("SoundInit");
+
                 g_pSysInterface->GetSoundDll()->InitFrame();
+
+                if (g_pDrawDebugTimer)
+                    g_pDrawDebugTimer->EndFastTimer();
             }
 
             if (!IsFrozen())
             {
+                if (g_pDrawDebugTimer)
+                    g_pDrawDebugTimer->StartFastTimer("HasMoved");
+
                 ZEngineGeomControl::GetInstance().UpdateMovedGeoms();
                 m_pSaveObject = nullptr;
+
+                if (g_pDrawDebugTimer)
+                    g_pDrawDebugTimer->EndFastTimer();
 
                 FrameUpdate();
             }
@@ -389,11 +409,21 @@ namespace Glacier
 
             if (bDoDraw)
             {
+                if (g_pDrawDebugTimer)
+                    g_pDrawDebugTimer->StartFastTimer("Update");
+
                 for (auto* pCurrentRender = g_pSysInterface->WindowFirst; pCurrentRender; pCurrentRender = pCurrentRender->Nxt)
                 {
                     pCurrentRender->Update();
                 }
+
+                if (g_pDrawDebugTimer)
+                    g_pDrawDebugTimer->EndFastTimer();
             }
+
+            if (g_pDrawDebugTimer)
+                g_pDrawDebugTimer->EndFastTimer();
+
             QueryPerformanceCounter(&renderEndTime);
 
             SoundUpdate();

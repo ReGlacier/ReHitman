@@ -3,11 +3,15 @@
 #include <Glacier/Render/Debug/ZDrawDebugTimer.h>
 #include <Glacier/Render/Debug/ZDrawDebugTextLayer.h>
 #include <Glacier/Render/Debug/Globals.h>
+#include <Glacier/Data/ZEngineDataBase.h>
+#include <Glacier/Audio/ZDllSound.h>
 #include <Glacier/Render/ZRender.h>
 #include <Glacier/Render/View/IView.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/ZSTL/StringUtils.h>
 #include <Glacier/ZUniAssert.h>
+
+#include <cstring>
 
 
 namespace Glacier
@@ -143,9 +147,19 @@ namespace Glacier
         // Do nothing
     }
 
+    // PS2 0x469158. Drives the menu selector (DDTEnableMenu) and the active
+    // menu lifecycle. The console-command menu leg (g_pDrawDebugConCmd) is not
+    // ported — the pointer stays null on PC and the calls are guarded.
     void ZDrawDebugText::Update()
     {
         DrawInfo();
+
+        // Sound Info menu item: draw the 3D sound sources into the world pass.
+        if (g_pEngineData && g_pEngineData->m_bSoundDisplay && m_pRender)
+        {
+            if (auto* pSoundDll = static_cast<ZDllSound*>(g_pSysInterface->GetSoundDll()))
+                pSoundDll->DrawSources(m_pRender);
+        }
 
         ZDrawDebugTextLayer::Instance().DrawFullScreen(m_pRender);
 
@@ -157,8 +171,105 @@ namespace Glacier
             }
         }
 
-        if (m_pActiveMenu && m_pActiveMenu->m_pMenu)
-            m_pActiveMenu->m_pMenu->Update();
+        if (g_pDrawDebugTimer)
+            g_pDrawDebugTimer->DrawAlways();
+
+        if (m_pActiveMenu)
+        {
+            if (m_pActiveMenu->m_CallBack)
+                m_pActiveMenu->m_CallBack(m_pActiveMenu->m_pData, false);
+
+            if (m_pActiveMenu->m_pMenu)
+                m_pActiveMenu->m_pMenu->Update();
+
+            if (!m_bLocked)
+                m_pActiveMenu = nullptr;
+        }
+        else if (!m_bLocked)
+        {
+            if (DebugMenu::a_DDTConsoleCommandMenu.Digital())
+                g_bConCmdDisplayEnabled = !g_bConCmdDisplayEnabled;
+
+            if (DebugMenu::a_DDTEnableMenu.Digital())
+            {
+                m_bSelectorMenu = !m_bSelectorMenu;
+
+                if (g_pEngineData)
+                    g_pEngineData->FreezeScene(m_bSelectorMenu);
+
+                if (m_bSelectorMenu)
+                    m_lSelectedIndex = 0;
+            }
+
+            if (m_bSelectorMenu)
+            {
+                if (DebugMenu::a_DDTExit.Digital())
+                {
+                    m_bSelectorMenu = false;
+
+                    if (g_pEngineData)
+                        g_pEngineData->FreezeScene(false);
+                }
+                else if (DebugMenu::a_DDTSelect.Digital())
+                {
+                    ZMenu* pMenu = m_Menus.Get(m_lSelectedIndex);
+
+                    m_bSelectorMenu = false;
+
+                    if (g_pEngineData)
+                        g_pEngineData->FreezeScene(false);
+
+                    if (pMenu)
+                    {
+                        if (pMenu->m_CallBack)
+                        {
+                            pMenu->m_CallBack(pMenu->m_pData, true);
+                            m_pActiveMenu = pMenu;
+                        }
+
+                        if (pMenu->m_pMenu)
+                        {
+                            pMenu->m_pMenu->BeginEdit();
+                            m_pActiveMenu = pMenu;
+                        }
+                    }
+                }
+                else
+                {
+                    ZDebugFrame* pFrame = AddFrame();
+                    ZDebugFrame frame { pFrame };
+
+                    frame.SetSizeText(16, m_Menus.Count());
+                    frame.Fill(0x80802020u);
+                    frame.DrawFocus();
+
+                    char szName[16];
+                    for (int j = 0; j < m_Menus.Count(); ++j)
+                    {
+                        std::memset(szName, ' ', sizeof(szName) - 1);
+                        szName[sizeof(szName) - 1] = '\0';
+
+                        if (const ZMenu* pMenu = m_Menus.Get(j); pMenu && pMenu->m_pName)
+                            std::strncpy(szName, pMenu->m_pName, sizeof(szName) - 1);
+
+                        if (m_lSelectedIndex == j)
+                            frame.PlotInvers(0, j, "%s", szName);
+                        else
+                            frame.Plot(0, j, "%s", szName);
+                    }
+
+                    const int lCount = m_Menus.Count();
+                    if (lCount)
+                    {
+                        if (DebugMenu::a_DDTDown.Digital())
+                            m_lSelectedIndex = (m_lSelectedIndex + 1) % lCount;
+
+                        if (DebugMenu::a_DDTUp.Digital())
+                            m_lSelectedIndex = (m_lSelectedIndex + lCount - 1) % lCount;
+                    }
+                }
+            }
+        }
     }
 
     void ZDrawDebugText::Lock()
@@ -176,20 +287,21 @@ namespace Glacier
         if (!g_bInfoDisplayEnabled)
             return;
 
-        auto* pFrame = AddFrame();
+        // Xbox_KL1 0x822D1760: the info panel is drawn into a CHILD frame —
+        // SetPosSizeText/Fill/DrawFocus on the root region would mutate it with
+        // an accumulating offset every frame (the menu flies off-screen).
+        ZDebugFrame* pFrame = AddFrame();
+        ZDebugFrame sFrame { pFrame };
 
-        SetPosSizeText(1, 1, 42, 8);
-        Fill(0x80202080u);
-        DrawFocus();
+        sFrame.SetPosSizeText(10, 4, 42, 8);
+        sFrame.Fill(0x80202080u);
+        sFrame.DrawFocus();
 
-        ZRender* pRender = nullptr;
-        if (m_pRender->m_pIView)
-            pRender = const_cast<IView*>(m_pRender->m_pIView)->Render();
+        ZRender* pRender = g_pSysInterface->WindowFirst;
 
         if (!pRender || !g_pSysInterface)
             return;
 
-        ZDebugFrame sFrame { pFrame };
         sFrame.Plot(0, 0, "FPS: %d  Frame: %.2f ms", pRender->m_FPS,
             g_pSysInterface->DeltaFrameTime * 1000.0f);
         sFrame.Plot(0, 1, "Triangles: %u  Primitives: %u", pRender->m_lTriangleCount,
@@ -204,33 +316,43 @@ namespace Glacier
             g_pDrawDebugTimer ? g_pDrawDebugTimer->m_lTimerType : TIMER_NONE);
     }
 
+    // Xbox_KL1 0x822D0AB0: glyph cells are 9x14 (matching the 9/15 text grid used
+    // by SetSizeText/Plot), y is flipped into the world space, and the full
+    // xDrawText overload is used with the per-char scale — NOT the 6x8 overload.
+    // The -13 is the glyph pixel height (8x13 font in a 9x14 cell): the quad is
+    // drawn UPWARD from the baseline so the text lands inside the 15px row plate.
     void ZDrawDebugText::DrawText(uint32_t x, uint32_t y, const char* pszText, uint32_t lColor)
     {
         ZASSERT(m_pRender);
 
-        const auto viewport = m_pRender->Viewport();
-        const ZVector3 position {
-            static_cast<float>(viewport.x + x),
-            static_cast<float>(viewport.y + viewport.h - y),
-            0.0f,
-        };
-        m_pRender->xDrawText(position, pszText, lColor, 0);
+        float mText[12];
+        mreset(mText);
+
+        const int lPosY = static_cast<int>(m_pRender->Viewport().h) - static_cast<int>(y) - 13;
+        const ZVector3 position { static_cast<float>(x) - 0.5f, static_cast<float>(lPosY) - 0.5f, 0.0f };
+        const float sScale[3] = { 9.0f, 14.0f, 0.0f };
+
+        m_pRender->xDrawText(mText, position.Get(), sScale, pszText, strlen(pszText), lColor, 0);
     }
 
+    // Xbox_KL1 0x822CF2B8: y is flipped (y' = h - lPosY) and the rect spans
+    // [y' - lSizeY, y'] in world space, matching the flipped DrawText.
     void ZDrawDebugText::DrawRect(uint32_t lPosX, int lPosY, int lSizeX, int lSizeY, uint32_t lColor)
     {
         ZASSERT(m_pRender);
+
+        const int lY = static_cast<int>(m_pRender->Viewport().h) - lPosY;
 
         m_pRender->xSetTexture(0u);
         m_pRender->xSetDrawMode(0x60001u);
         m_pRender->xColor(lColor);
         m_pRender->xBegin(ZDrawDebugRender::PRIMTYPE::PT_TRIANGLES);
-        m_pRender->xVertex2(static_cast<float>(lPosX), static_cast<float>(lPosY));
-        m_pRender->xVertex2(static_cast<float>(lPosX + lSizeX), static_cast<float>(lPosY));
-        m_pRender->xVertex2(static_cast<float>(lPosX + lSizeX), static_cast<float>(lPosY + lSizeY));
-        m_pRender->xVertex2(static_cast<float>(lPosX), static_cast<float>(lPosY));
-        m_pRender->xVertex2(static_cast<float>(lPosX + lSizeX), static_cast<float>(lPosY + lSizeY));
-        m_pRender->xVertex2(static_cast<float>(lPosX), static_cast<float>(lPosY + lSizeY));
+        m_pRender->xVertex2(static_cast<float>(lPosX), static_cast<float>(lY));
+        m_pRender->xVertex2(static_cast<float>(lPosX + lSizeX), static_cast<float>(lY - lSizeY));
+        m_pRender->xVertex2(static_cast<float>(lPosX + lSizeX), static_cast<float>(lY));
+        m_pRender->xVertex2(static_cast<float>(lPosX), static_cast<float>(lY));
+        m_pRender->xVertex2(static_cast<float>(lPosX), static_cast<float>(lY - lSizeY));
+        m_pRender->xVertex2(static_cast<float>(lPosX + lSizeX), static_cast<float>(lY - lSizeY));
         m_pRender->xEnd();
     }
 

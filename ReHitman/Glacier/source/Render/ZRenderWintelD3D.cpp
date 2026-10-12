@@ -411,6 +411,9 @@ namespace Glacier
 
                 m_d3dPresentParameters.BackBufferWidth = g_pSysInterface->m_lResolution[0];
                 m_d3dPresentParameters.BackBufferHeight = g_pSysInterface->m_lResolution[1];
+                // ZDirect3DDevice::Reset returns HRESULT: S_OK (0) on success.
+                // After a SUCCESSFUL reset all device resources must be restored;
+                // on failure keep g_bd3dDeviceLost set and retry next frame.
                 if (!g_pd3dDevice->Reset(&m_d3dPresentParameters))
                 {
                     InitSwapChain();

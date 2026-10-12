@@ -3,6 +3,9 @@
 #include <Glacier/Audio/ZSynth.h>
 #include <Glacier/Audio/ZWintelRoomReverb.h>
 #include <Glacier/Geom/ZGEOM.h>
+#include <Glacier/Render/Debug/ZDrawDebugRender.h>
+
+#include <algorithm>
 
 
 namespace Glacier
@@ -322,8 +325,70 @@ namespace Glacier
     void ZDllSound::Pause(bool, bool)
     { /* TODO: Finish me */
     }
-    void ZDllSound::DrawSources(ZDrawDebugRender*)
-    { /* TODO: Finish me */
+    void ZDllSound::DrawSources(ZDrawDebugRender* _renderer)
+    {
+        if (!_renderer || !m_ObjectManager.GetNumAllocated())
+            return;
+
+        // PS2 0x1D4B64: visualize every active 3D source — inner/outer cones,
+        // a min-distance sphere for full-circle sources and an orientation
+        // arrow, colored by the calculated volume.
+        const int lNumObjects = m_ObjectManager.GetNumAllocated();
+        for (int i = 0; i < lNumObjects; ++i)
+        {
+            ZSoundObject* pObject = m_ObjectManager.GetObject(i);
+            if (!pObject || pObject->GetSourceType() != ZSoundObject::SOURCE_3D)
+                continue;
+
+            // PS2 CheckCon(0x40)/CheckCon(0x800): skip inactive/hidden sources.
+            if (!(pObject->m_lSoundFlags & 0x40) || (pObject->m_lSoundFlags & 0x800))
+                continue;
+
+            float fInner = pObject->m_fInnerConeAngle * 0.0087266453f; // deg -> rad
+            float fOuter = pObject->m_fOuterConeAngle * 0.0087266453f;
+            if (fInner == 0.0f)
+                fInner = 3.1415927f;
+            if (fOuter == 0.0f)
+                fOuter = 3.1415927f;
+
+            // PS2 GetCalculatedVolume: clamp(abs volume * attenuation, 0, 100).
+            const float fVolume = std::clamp(
+                static_cast<float>(pObject->m_iVolume) * pObject->GetCalculatedVolumeAttenuation(),
+                0.0f, 100.0f);
+
+            const float fRed = std::min(fVolume * 1.26f + 130.0f, 255.0f);
+            const float fGreen = std::max(256.0f - fVolume * 1.5f, 0.0f);
+            const uint32_t lConeColor = 0xFF000000u
+                | (static_cast<uint32_t>(fRed) << 16)
+                | (static_cast<uint32_t>(fGreen) << 8)
+                | static_cast<uint32_t>(125.0f);
+            const uint32_t lArrowColor = 0xFF000000u
+                | (125u << 16)
+                | (static_cast<uint32_t>(fGreen) << 8)
+                | static_cast<uint32_t>(fRed);
+
+            ZMat3x3 mMat;
+            mreset(mMat.data);
+            createmat(mMat.data, pObject->m_vOrientation.Get(), nullptr);
+
+            const ZVector3 vPos = pObject->m_vPosition;
+            const float fMinDist = pObject->GetMinDistance();
+
+            if (fOuter < 3.1415927f)
+                _renderer->DrawCappedCone(mMat, vPos, fOuter, fMinDist * 2.0f, lConeColor);
+
+            if (fInner >= 3.1415927f)
+            {
+                _renderer->DrawSphere3(mMat, vPos, fMinDist, 0xFFFE6363u);
+            }
+            else
+            {
+                _renderer->DrawCappedCone(mMat, vPos, fInner, fMinDist, lConeColor);
+            }
+
+            const float vArrowSize[3] = { 50.0f, 50.0f, 50.0f };
+            _renderer->DrawArrow(mMat, vPos, vArrowSize, lArrowColor);
+        }
     }
     float ZDllSound::GetWaveDuration(int)
     { /* TODO: Finish me */

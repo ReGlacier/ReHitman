@@ -263,19 +263,21 @@ VS_OUT main(VS_IN In)
         d3dViewport.MaxZ = 1.0f;
         g_pd3dDevice->SetViewport(&d3dViewport);
 
-        // World-to-view in Glacier row-vector layout.
+        // World-to-view in linear row-major 4x4 for the shader constants.
+        // Glacier 3x3 storage is row-rotated: logical X row lives at data[6..8],
+        // Y row at data[3..5], Z row at data[0..2] (see quattomat / mrotaxis / mreset).
         float aWorldToView[16];
-        aWorldToView[0] = m_WorldToView.m0.data[0];
-        aWorldToView[1] = m_WorldToView.m0.data[1];
-        aWorldToView[2] = m_WorldToView.m0.data[2];
+        aWorldToView[0] = m_WorldToView.m0.data[6];
+        aWorldToView[1] = m_WorldToView.m0.data[7];
+        aWorldToView[2] = m_WorldToView.m0.data[8];
         aWorldToView[3] = 0.0f;
         aWorldToView[4] = m_WorldToView.m0.data[3];
         aWorldToView[5] = m_WorldToView.m0.data[4];
         aWorldToView[6] = m_WorldToView.m0.data[5];
         aWorldToView[7] = 0.0f;
-        aWorldToView[8] = m_WorldToView.m0.data[6];
-        aWorldToView[9] = m_WorldToView.m0.data[7];
-        aWorldToView[10] = m_WorldToView.m0.data[8];
+        aWorldToView[8] = m_WorldToView.m0.data[0];
+        aWorldToView[9] = m_WorldToView.m0.data[1];
+        aWorldToView[10] = m_WorldToView.m0.data[2];
         aWorldToView[11] = 0.0f;
         aWorldToView[12] = m_WorldToView.p0.x;
         aWorldToView[13] = m_WorldToView.p0.y;
@@ -358,8 +360,11 @@ VS_OUT main(VS_IN In)
     {
         if ((lDrawMode & 0x402603) != 0)
         {
+            // The draw-mode bit names the winding of the geometry to KEEP (engine/GL
+            // convention: CCW fronts by default). D3DCULL_* names the winding to CULL,
+            // so the D3D state is the inverse of the engine winding.
             const bool bCounterClockWise = (lDrawMode & 0x400) != 0 || (lDrawMode & 0x2) == 0;
-            g_pd3dDevice->SetRenderState(D3DRS_CULLMODE, bCounterClockWise ? D3DCULL_CCW : D3DCULL_CW);
+            g_pd3dDevice->SetRenderState(D3DRS_CULLMODE, bCounterClockWise ? D3DCULL_CW : D3DCULL_CCW);
         }
         else
         {

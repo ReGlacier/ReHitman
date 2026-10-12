@@ -101,7 +101,7 @@ namespace Glacier
         const float fFontSizeX = pRender->m_fFontSize.x;
         const float fFontSizeY = pRender->m_fFontSize.y;
 
-        float mText[9];
+        float mText[12];
         mreset(mText);
 
         float sScale[3] = { fFontSizeX, fFontSizeY, 0.0f };
@@ -154,7 +154,7 @@ namespace Glacier
         pRender->xVertex2(fRight, fScreenTop);
         pRender->xEnd();
 
-        float mText[9];
+        float mText[12];
         mreset(mText);
         const float sScale[3] = { fFontSizeX, fFontSizeY, 0.0f };
 

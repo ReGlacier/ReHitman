@@ -149,3 +149,191 @@ TEST(ZMath, quattomat_ProducesOrthonormalMatrix)
             EXPECT_NEAR(vdot(axes[i], axes[j]), 0.0f, 1.0e-6f);
     }
 }
+
+// ------------------------------------------------------------------
+// Convention audit: pins the rotated-storage contract (rows Z/Y/X at
+// data[0..2]/[3..5]/[6..8]) for every core matrix/vector helper.
+// ------------------------------------------------------------------
+
+TEST(ZMath, mreset_MatchesRotatedIdentityAndIsIdentityForBothDirections)
+{
+    float m[9];
+    mreset(m);
+
+    for (int i = 0; i < 9; ++i)
+        EXPECT_FLOAT_EQ(m[i], kIdentity[i]);
+
+    // Identity must be neutral for the forward (vmtmul) and inverse (vmmul)
+    // directions.
+    const float v[3] = { 1.5f, -2.0f, 3.25f };
+    float out[3];
+
+    vmtmul(out, v, m);
+    EXPECT_FLOAT_EQ(out[0], v[0]);
+    EXPECT_FLOAT_EQ(out[1], v[1]);
+    EXPECT_FLOAT_EQ(out[2], v[2]);
+
+    vmmul(out, v, m);
+    EXPECT_FLOAT_EQ(out[0], v[0]);
+    EXPECT_FLOAT_EQ(out[1], v[1]);
+    EXPECT_FLOAT_EQ(out[2], v[2]);
+}
+
+TEST(ZMath, Matrix3x3_Reset_MatchesMreset)
+{
+    Matrix3x3 m;
+    m.Reset();
+
+    for (int i = 0; i < 9; ++i)
+        EXPECT_FLOAT_EQ(m.data[i], kIdentity[i]);
+
+    EXPECT_FLOAT_EQ(m.XAxis().x, 1.0f);
+    EXPECT_FLOAT_EQ(m.YAxis().y, 1.0f);
+    EXPECT_FLOAT_EQ(m.ZAxis().z, 1.0f);
+}
+
+TEST(ZMath, vmtmul_WithRotZ90_SendsXToMinusY)
+{
+    // Verified behavior: vmtmul(v, m) = v * L(m) — for kRotZ90 this sends
+    // X -> (0,-1,0). vmmul is its inverse (see roundtrip test).
+    const float v[3] = { 1.0f, 0.0f, 0.0f };
+    float out[3];
+
+    vmtmul(out, v, kRotZ90);
+    EXPECT_NEAR(out[0], 0.0f, 1.0e-6f);
+    EXPECT_NEAR(out[1], -1.0f, 1.0e-6f);
+    EXPECT_NEAR(out[2], 0.0f, 1.0e-6f);
+}
+
+TEST(ZMath, vmmul_WithRotZ90_SendsXToY)
+{
+    const float v[3] = { 1.0f, 0.0f, 0.0f };
+    float out[3];
+
+    vmmul(out, v, kRotZ90);
+    EXPECT_NEAR(out[0], 0.0f, 1.0e-6f);
+    EXPECT_NEAR(out[1], 1.0f, 1.0e-6f);
+    EXPECT_NEAR(out[2], 0.0f, 1.0e-6f);
+}
+
+TEST(ZMath, tmat_InvolutionAndIdentityFixpoint)
+{
+    const float original[9] = { 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f };
+    float once[9];
+    float twice[9];
+
+    tmat(once, original);
+    tmat(twice, once);
+
+    for (int i = 0; i < 9; ++i)
+    {
+        EXPECT_FLOAT_EQ(twice[i], original[i]);
+    }
+
+    float id[9];
+    mreset(id);
+    float idTransposed[9];
+    tmat(idTransposed, id);
+
+    for (int i = 0; i < 9; ++i)
+        EXPECT_FLOAT_EQ(idTransposed[i], kIdentity[i]);
+}
+
+TEST(ZMath, mmmul_IdentityIsNeutralOnBothSides)
+{
+    float a[9];
+    mreset(a);
+    // Give 'a' a real rotation so the test is not all zeros.
+    for (int i = 0; i < 9; ++i)
+        a[i] = kRotZ90[i];
+
+    float out[9];
+
+    mmmul(out, a, kIdentity);
+    for (int i = 0; i < 9; ++i)
+        EXPECT_FLOAT_EQ(out[i], kRotZ90[i]);
+
+    mmmul(out, kIdentity, a);
+    for (int i = 0; i < 9; ++i)
+        EXPECT_FLOAT_EQ(out[i], kRotZ90[i]);
+}
+
+TEST(ZMath, mrotaxis_ZeroAngle_ProducesRotatedIdentity)
+{
+    float m[9];
+    mrotaxis(m, 0.0f, 0.0f, 0.0f, 1.0f);
+
+    for (int i = 0; i < 9; ++i)
+        EXPECT_NEAR(m[i], kIdentity[i], 1.0e-6f);
+}
+
+TEST(ZMath, mrotaxis_MatchesInverseQuatRotationForZ90)
+{
+    // PC 0x435B40 verified byte-equal to the local implementation. The original
+    // mrotaxis encodes the opposite rotation sense to quattomat for the same
+    // angle: mrotaxis(+90°, z) == tmat(quattomat(z+90°)).
+    constexpr float kHalfSqrtTwo = 0.70710678118f;
+
+    float fromAxis[9];
+    mrotaxis(fromAxis, 90.0f, 0.0f, 0.0f, 1.0f);
+
+    const float zQuat[4] = { 0.0f, 0.0f, kHalfSqrtTwo, kHalfSqrtTwo };
+    float fromQuat[9];
+    quattomat(fromQuat, zQuat);
+
+    float inverse[9];
+    tmat(inverse, fromQuat);
+
+    for (int i = 0; i < 9; ++i)
+        EXPECT_NEAR(fromAxis[i], inverse[i], 1.0e-5f);
+}
+
+TEST(ZMath, mattoquat_RoundTripsQuattomat)
+{
+    const float quat[4] = { 0.1f, 0.2f, 0.3f, std::sqrt(1.0f - 0.14f) };
+    float matrix[9];
+    quattomat(matrix, quat);
+
+    float back[4];
+    mattoquat(back, matrix);
+
+    EXPECT_NEAR(back[0], quat[0], 1.0e-5f);
+    EXPECT_NEAR(back[1], quat[1], 1.0e-5f);
+    EXPECT_NEAR(back[2], quat[2], 1.0e-5f);
+    EXPECT_NEAR(back[3], quat[3], 1.0e-5f);
+}
+
+TEST(ZMath, TransformRootVector_IsTransposeOfTransformLocalVector)
+{
+    const float v[3] = { 0.3f, -1.2f, 2.5f };
+
+    float local[3] = { v[0], v[1], v[2] };
+    vmtmul(local, kRotZ90);
+
+    float back[3] = { local[0], local[1], local[2] };
+    vmmul(back, kRotZ90);
+
+    EXPECT_NEAR(back[0], v[0], 1.0e-5f);
+    EXPECT_NEAR(back[1], v[1], 1.0e-5f);
+    EXPECT_NEAR(back[2], v[2], 1.0e-5f);
+}
+
+TEST(ZMath, Matrix3x3_InPlaceMultiply_MatchesMmmul)
+{
+    Matrix3x3 a;
+    a.Reset();
+    a = kRotZ90;
+
+    Matrix3x3 b;
+    b.Reset();
+    b = kRotZ90;
+
+    Matrix3x3 inPlace(a);
+    inPlace *= b;
+
+    float viaFunction[9];
+    mmmul(viaFunction, a.data, b.data);
+
+    for (int i = 0; i < 9; ++i)
+        EXPECT_FLOAT_EQ(inPlace.data[i], viaFunction[i]);
+}

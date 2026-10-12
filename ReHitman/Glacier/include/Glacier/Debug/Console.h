@@ -1,5 +1,6 @@
 #pragma once
 
+#include <Glacier/Debug/ZDebugCommand.h>
 #include <Glacier/ReGlacier.h>
 #include <Glacier/ZSTL/ZCyclicBuffer.h>
 #include <Glacier/ZSTL/ZCompletionList.h>
@@ -8,6 +9,27 @@
 
 namespace Glacier
 {
+    /**
+     * @brief Console `help` command (engine/zstdlib/console.cpp, PS2 0x6EBBF8).
+     *
+     * `help` prints this command's own entry; `help <command>` prints the named
+     * command's description or "No help available". Tab completion lists every
+     * registered command name.
+     */
+    class CConsoleHelpCommand : public ZDebugCommand
+    {
+    public:
+        // vtbl
+        ~CConsoleHelpCommand() override;
+        void Execute(uint32_t iArgC, const char** ppszArgV) override;
+        void GetTabCompletionList(uint32_t iArgC, const char** ppszArgV, ZCompletionList* pList) override;
+
+        // methods
+        CConsoleHelpCommand(const char* pszName, const char* pszDescription);
+    };
+
+    extern CConsoleHelpCommand g_CmdHelp;
+
     class CConsole
     {
     public:

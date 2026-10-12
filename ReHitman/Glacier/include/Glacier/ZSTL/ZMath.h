@@ -881,6 +881,10 @@ namespace Glacier
 
     /**
      * @brief Reset matrix to identity (PC: mreset).
+     *
+     * Glacier stores the logical X/Y/Z rows at data[6..8]/[3..5]/[0..2]
+     * (see quattomat/mrotaxis), so the identity in storage is
+     * [0,0,1, 0,1,0, 1,0,0] — NOT the linear-unit matrix.
      */
     inline void mreset(float* mat)
     {

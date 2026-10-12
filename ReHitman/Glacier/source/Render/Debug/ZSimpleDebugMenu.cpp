@@ -10,29 +10,6 @@ namespace Glacier
 {
     namespace
     {
-        // Debug-text menu binds, ported from the PS2 build (the PC exe ships no
-        // DrawDebugText binds). Adapted to the PC-side parser/gamepad table:
-        // device "gc0" -> "gc" (GetDeviceIdByName accepts both, "gc" keeps it
-        // on the primary pad) and PS2 Xbox-style control names -> the
-        // ZGameControlWintel table: left_thumb=leftstick, pad_up/down/left/right=
-        // up/down/left/right, a=cross, y=triangle, x=square.
-        // static Action::ZStaticBinds pszActionMapDef_0 {
-        //     "DebugAlways={DrawDebugText={DDTEnableMenu= & tap(gc,leftstick) tap(gc,rightstick);DDTUp= tap(gc,up);DDTDown= tap(gc,down);DDTUpHold= hold(gc,up);DDTDownHold= hold(gc,down);DDTLeft= tap(gc,left);DDTRight= tap(gc,right);DDTLeftHold= hold(gc,left);DDTRightHold= hold(gc,right);DDTSelect= release(gc,cross);DDTExit= release(gc,triangle);DDTHideMenu= hold(gc,square);};};"
-        // };
-
-        // static Action::ZHandle a_DDTEnableMenu { "DDTEnableMenu" };
-        static Action::ZHandle a_DDTUp { "DDTUp" };
-        static Action::ZHandle a_DDTUpHold { "DDTUpHold" };
-        static Action::ZHandle a_DDTDown { "DDTDown" };
-        static Action::ZHandle a_DDTDownHold { "DDTDownHold" };
-        static Action::ZHandle a_DDTLeft { "DDTLeft" };
-        static Action::ZHandle a_DDTRight { "DDTRight" };
-        static Action::ZHandle a_DDTLeftHold { "DDTLeftHold" };
-        static Action::ZHandle a_DDTRightHold { "DDTRightHold" };
-        static Action::ZHandle a_DDTSelect { "DDTSelect" };
-        static Action::ZHandle a_DDTExit { "DDTExit" };
-        static Action::ZHandle a_DDTHideMenu { "DDTHideMenu" };
-
         bool MoveDoWait(bool bRepeat)
         {
             static TIMETYPE fWaitTime {};
@@ -68,16 +45,17 @@ namespace Glacier
         m_iNumberItems = lItemsNr;
     }
 
+    // PS2 0x46BEA4: longest item text, no off-by-one (the local version used to
+    // read past item 0 and called strlen on the terminator).
     uint32_t ZSimpleDebugMenu::CalcMenuSizeX() const
     {
-        uint32_t lItemsNr = 0, lWidth = 0;
+        uint32_t lWidth = 0;
 
         if (m_pCurrentMenu)
         {
-            while (m_pCurrentMenu->pItems[lItemsNr].pText)
+            for (uint32_t i = 0; m_pCurrentMenu->pItems[i].pText; ++i)
             {
-                ++lItemsNr;
-                lWidth = std::max(lWidth, strlen(m_pCurrentMenu->pItems[lItemsNr].pText));
+                lWidth = std::max<uint32_t>(lWidth, strlen(m_pCurrentMenu->pItems[i].pText));
             }
         }
 
@@ -99,51 +77,64 @@ namespace Glacier
         // Do nothing
     }
 
+    // PS2 0x46B838. Left/Right and Up/Down are independent checks (not an
+    // else-if chain), taps pass `false` and holds pass `true` to the move
+    // callbacks, and the hold variants cover the missing DDTLeftHold.
     void ZSimpleDebugMenu::Update()
     {
         if (!m_bEditEnabled)
             return;
 
-        if (a_DDTExit.Digital() && LeaveMenu())
+        if (DebugMenu::a_DDTExit.Digital() && LeaveMenu())
         {
             EndEdit();
         }
-        else if (a_DDTLeft.Digital() && m_pCurrentMenu->pMoveLeftCallback)
+        else
         {
-            m_pCurrentMenu->pMoveLeftCallback(this, true);
-        }
-        else if (a_DDTRight.Digital())
-        {
-            if (m_pCurrentMenu->pMoveRightCallback)
+            if (DebugMenu::a_DDTLeft.Digital())
             {
-                m_pCurrentMenu->pMoveRightCallback(this, false);
+                if (m_pCurrentMenu->pMoveLeftCallback)
+                    m_pCurrentMenu->pMoveLeftCallback(this, false);
             }
-        }
-        else if (a_DDTRightHold.Digital() && m_pCurrentMenu->pMoveRightCallback)
-        {
-            m_pCurrentMenu->pMoveRightCallback(this, true);
-        }
-        else if (a_DDTUp.Digital())
-        {
-            --m_lSelectedMenuItem;
-            ZASSERT(m_iNumberItems);
-            m_lSelectedMenuItem %= m_iNumberItems;
-        }
-        else if (a_DDTDown.Digital())
-        {
-            ++m_lSelectedMenuItem;
-            ZASSERT(m_iNumberItems);
-            m_lSelectedMenuItem %= m_iNumberItems;
-        }
-        else if (a_DDTSelect.Digital())
-        {
-            if (m_pCurrentMenu->pItems[m_lSelectedMenuItem].pCallback)
+            else if (DebugMenu::a_DDTLeftHold.Digital() && m_pCurrentMenu->pMoveLeftCallback)
             {
-                m_pCurrentMenu->pItems[m_lSelectedMenuItem].pCallback(this);
+                m_pCurrentMenu->pMoveLeftCallback(this, true);
             }
-        }
 
-        Draw();
+            if (DebugMenu::a_DDTRight.Digital())
+            {
+                if (m_pCurrentMenu->pMoveRightCallback)
+                    m_pCurrentMenu->pMoveRightCallback(this, false);
+            }
+            else if (DebugMenu::a_DDTRightHold.Digital() && m_pCurrentMenu->pMoveRightCallback)
+            {
+                m_pCurrentMenu->pMoveRightCallback(this, true);
+            }
+
+            if (DebugMenu::a_DDTUp.Digital())
+            {
+                --m_lSelectedMenuItem;
+                ZASSERT(m_iNumberItems);
+                m_lSelectedMenuItem %= m_iNumberItems;
+            }
+
+            if (DebugMenu::a_DDTDown.Digital())
+            {
+                ++m_lSelectedMenuItem;
+                ZASSERT(m_iNumberItems);
+                m_lSelectedMenuItem %= m_iNumberItems;
+            }
+
+            if (DebugMenu::a_DDTSelect.Digital())
+            {
+                if (m_pCurrentMenu->pItems[m_lSelectedMenuItem].pCallback)
+                {
+                    m_pCurrentMenu->pItems[m_lSelectedMenuItem].pCallback(this);
+                }
+            }
+
+            Draw();
+        }
     }
 
     void ZSimpleDebugMenu::BeginEdit()

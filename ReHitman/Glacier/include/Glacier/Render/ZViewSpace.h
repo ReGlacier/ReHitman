@@ -91,8 +91,8 @@ namespace Glacier
         void GetVisibleRoomsRecursive(ZGROUP* pGroup, const float* pPlanes, uint32_t lNrPlanes, const float* pMat, const float* pPos);
         void CheckExitsInRoom(ZVisibleRoom* pRoom, ZVisibleExit* pFirstExit, bool bEnabled, const float* pPlanes, uint32_t lNrPlanes);
 
-        // static
-        static float m_Planes[48 + 16 * MAX_ENTRIES_NR];
+        // PC 0x008EC170: consumed as packed __m128 values by IsVisible.
+        alignas(16) static float m_Planes[48 + 16 * MAX_ENTRIES_NR];
     };
     RE_VERIFY_SIZE(ZViewSpace, 0x31120);
     RE_VERIFY_OFFSET(ZViewSpace, m_vPosition, 0x0);

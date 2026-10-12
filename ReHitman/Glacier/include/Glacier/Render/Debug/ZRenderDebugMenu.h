@@ -18,12 +18,12 @@ namespace Glacier
         void ToggleCameraMode();
         void ToggleDrawMode();
         void CountMenuItems();
-        void CalcMenuSizeX();
-        void CalcMenuSizeY();
+        uint32_t CalcMenuSizeX();
+        uint32_t CalcMenuSizeY();
         void BeginEdit();
         void EndEdit();
         void EnterMenu(ZMenu* pMenu);
-        void LeaveMenu();
+        bool LeaveMenu();
 
         // members
         uint32_t m_lDrawModeIndex;

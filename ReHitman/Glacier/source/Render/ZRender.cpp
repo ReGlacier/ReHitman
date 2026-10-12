@@ -7,6 +7,7 @@
 #include <Glacier/Render/Globals.h>
 #include <Glacier/Render/Debug/Globals.h>
 #include <Glacier/Render/Debug/ZDrawDebugText.h>
+#include <Glacier/Render/Debug/ZDrawDebugTimer.h>
 #include <Glacier/System/ZSysMem.h>
 #include <Glacier/Geom/ZGEOM.h>
 #include <Glacier/Geom/ZCAMERA.h>
@@ -225,6 +226,15 @@ namespace Glacier
     {
         const uint32_t lPrevColor = SetMemColor(0xFF60A0u);
         FreeDrawBuffers();
+
+        // Xbox_KL1 0x82283950: (re)initialize the debug text/timer layers on every
+        // draw-buffer allocation — this is what registers the debug menus in the
+        // ZDrawDebugText selector (ZRenderDebugMenu::Init -> AddMenu("Debug", ...)).
+        if (g_pDrawDebugText)
+            g_pDrawDebugText->Init();
+
+        if (g_pDrawDebugTimer)
+            g_pDrawDebugTimer->Init();
 
         if (!m_pRenderDraw->m_bInitialized)
         {

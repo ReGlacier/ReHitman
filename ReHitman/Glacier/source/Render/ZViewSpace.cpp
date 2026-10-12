@@ -18,7 +18,7 @@
 
 namespace Glacier
 {
-    float ZViewSpace::m_Planes[48 + 16 * MAX_ENTRIES_NR];
+    alignas(16) float ZViewSpace::m_Planes[48 + 16 * MAX_ENTRIES_NR];
 
     // PC 00479CF0: vcross + normalize
     void ZViewSpace::CreatePlane(ZVector3* pOut, const ZVector3* pA, const ZVector3* pB) const

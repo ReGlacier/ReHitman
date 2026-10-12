@@ -1,9 +1,17 @@
 #include <Glacier/Render/Debug/ZRenderDebugMenu.h>
 #include <Glacier/Render/Debug/Globals.h>
+#include <Glacier/Render/Debug/ZDrawDebugText.h>
+#include <Glacier/Render/Debug/ZDebugFrame.h>
 #include <Glacier/Render/Debug/ZDrawDebugTimer.h>
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/Render/Globals.h>
+#include <Glacier/Render/ZDirect3DDevice.h>
+#include <Glacier/Render/ZRenderX86.h>
 #include <Glacier/System/ZSysInterface.h>
+#include <Glacier/Action/ActionInterface.h>
+#include <Glacier/Action/ZActionManager.h>
+
+#include <cstring>
 
 
 namespace Glacier
@@ -23,6 +31,10 @@ namespace Glacier
         constexpr const char* pCameraMode[3] { "Fixed Camera", "Free Camera", "Free Camera 2" };
         constexpr const char* pDrawMode[4] { "Normal", "Texture", "Light", "Wire" };
 
+        // Pause state toggled from the menu; EndEdit restores it after unfreezing
+        // (PS2 g_bPauseEnabled).
+        bool g_bPauseEnabled = false;
+
         void UpdateRenderMenuText()
         {
             RenderDebugItems[0].pText = pCameraMode[g_RenderDebugMenu.m_lCameraModeIndex % 3];
@@ -30,8 +42,8 @@ namespace Glacier
             RenderDebugItems[2].pText = pMipCoverage[g_dwMipFilter != 0];
             RenderDebugItems[3].pText = pInfoMode[g_bInfoDisplayEnabled];
             RenderDebugItems[4].pText = pSInfoMode[g_pEngineData && g_pEngineData->m_bSoundDisplay];
-            RenderDebugItems[5].pText = pPauseMode[g_pEngineData && g_pEngineData->m_bPause];
-            RenderDebugItems[6].pText = pTimerMode[g_lTimerDisplayEnabled];
+            RenderDebugItems[5].pText = pPauseMode[g_bPauseEnabled];
+            RenderDebugItems[6].pText = pTimerMode[g_lTimerDisplayEnabled % 6];
             RenderDebugItems[7].pText = pConCmd[g_bConCmdDisplayEnabled];
         }
     }
@@ -49,6 +61,8 @@ namespace Glacier
 
     ZRenderDebugMenu::~ZRenderDebugMenu() = default;
 
+    // PS2 0x46819C: registers the menu in the debug text selector. The local
+    // version also refreshes the item texts (the PS2 keeps them in static data).
     void ZRenderDebugMenu::Init()
     {
         m_lDrawModeIndex = 0;
@@ -57,14 +71,102 @@ namespace Glacier
         m_pCurrentMenu = &RenderDebugMenu;
         UpdateRenderMenuText();
         CountMenuItems();
+
+        if (g_pDrawDebugText)
+            g_pDrawDebugText->AddMenu("Debug", EnableRenderDebugMenu, this);
     }
 
+    // PS2 0x468210.
     void ZRenderDebugMenu::Update()
     {
         if (!m_bEditEnabled || !m_pCurrentMenu)
             return;
 
+        // PS2 refreshes the item texts every frame inside the Toggle* callbacks;
+        // refreshing here covers all of them in one place.
         UpdateRenderMenuText();
+
+        // Hold-to-repeat: after 17 frames of a held Up/Down, step once every
+        // third tick. The PS2 reads the high dword of the actual-time double
+        // (g_pSysInterface+0x24) as the tick source.
+        static uint32_t iHoldFrames = 0;
+
+        if (DebugMenu::a_DDTUpHold.Digital() || DebugMenu::a_DDTDownHold.Digital())
+            ++iHoldFrames;
+        else
+            iHoldFrames = 0;
+
+        bool bRepeat = false;
+        if (iHoldFrames >= 0x11)
+        {
+            uint32_t lTick = 0;
+            std::memcpy(&lTick, reinterpret_cast<const char*>(&g_pSysInterface->m_fActualTime_) + sizeof(uint32_t), sizeof(lTick));
+            bRepeat = (lTick % 3u) == 0;
+        }
+
+        if (DebugMenu::a_DDTExit.Digital() && LeaveMenu())
+        {
+            EndEdit();
+        }
+        else
+        {
+            if (DebugMenu::a_DDTLeft.Digital())
+            {
+                if (m_pCurrentMenu->pMoveLeftCallback)
+                    m_pCurrentMenu->pMoveLeftCallback(reinterpret_cast<ZCurvesMenu*>(this), false);
+            }
+            else if (DebugMenu::a_DDTLeftHold.Digital() && m_pCurrentMenu->pMoveLeftCallback)
+            {
+                m_pCurrentMenu->pMoveLeftCallback(reinterpret_cast<ZCurvesMenu*>(this), true);
+            }
+
+            if (DebugMenu::a_DDTRight.Digital())
+            {
+                if (m_pCurrentMenu->pMoveRightCallback)
+                    m_pCurrentMenu->pMoveRightCallback(reinterpret_cast<ZCurvesMenu*>(this), false);
+            }
+            else if (DebugMenu::a_DDTRightHold.Digital() && m_pCurrentMenu->pMoveRightCallback)
+            {
+                m_pCurrentMenu->pMoveRightCallback(reinterpret_cast<ZCurvesMenu*>(this), true);
+            }
+
+            if (DebugMenu::a_DDTUp.Digital() || (DebugMenu::a_DDTUpHold.Digital() && bRepeat))
+            {
+                --m_lSelectedMenuItem;
+                ZASSERT(m_lNumberItems);
+                m_lSelectedMenuItem %= m_lNumberItems;
+            }
+
+            if (DebugMenu::a_DDTDown.Digital() || (DebugMenu::a_DDTDownHold.Digital() && bRepeat))
+            {
+                ++m_lSelectedMenuItem;
+                ZASSERT(m_lNumberItems);
+                m_lSelectedMenuItem %= m_lNumberItems;
+            }
+
+            if (DebugMenu::a_DDTSelect.Digital())
+            {
+                if (m_pCurrentMenu->m_pItems[m_lSelectedMenuItem].pCallback)
+                {
+                    m_pCurrentMenu->m_pItems[m_lSelectedMenuItem].pCallback(this);
+                }
+            }
+
+            // Draw
+            ZDebugFrame* pFrame = g_pDrawDebugText->AddFrame();
+            ZDebugFrame frame { pFrame };
+            frame.SetSizeText(CalcMenuSizeX(), CalcMenuSizeY());
+            frame.Fill(0x80802020u);
+            frame.DrawFocus();
+
+            for (uint32_t i = 0; i < m_lNumberItems; ++i)
+            {
+                if (m_lSelectedMenuItem == i)
+                    frame.PlotInvers(0, i, m_pCurrentMenu->m_pItems[i].pText);
+                else
+                    frame.Plot(0, i, m_pCurrentMenu->m_pItems[i].pText);
+            }
+        }
     }
 
     void ZRenderDebugMenu::ToggleCameraMode()
@@ -72,9 +174,22 @@ namespace Glacier
         m_lCameraModeIndex = (m_lCameraModeIndex + 1) % 3;
     }
 
+    // Xbox_KL1 0x822CEE88. The 2-bit mode is applied as the camera DrawConForbid
+    // bits, which the render entries already consume per frame:
+    //   bit0 -> textures disabled (draw mask loses the texture bit),
+    //   bit1 -> lights culled (GetVisibleVolumesIncludingBackdrop receives false),
+    //   both -> m_lDrawMask == 0 -> D3DRS_FILLMODE == WIREFRAME.
     void ZRenderDebugMenu::ToggleDrawMode()
     {
-        m_lDrawModeIndex = (m_lDrawModeIndex + 1) % 4;
+        if (++m_lDrawModeIndex == 4)
+            m_lDrawModeIndex = 0;
+
+        static constexpr uint32_t lConForbid[4] = { 0u, 2u, 1u, 3u };
+
+        for (auto* pRender = g_pSysInterface->WindowFirst; pRender; pRender = pRender->Nxt)
+        {
+            static_cast<ZRenderX86*>(pRender)->m_lDrawConForbidRender = lConForbid[m_lDrawModeIndex];
+        }
     }
 
     void ZRenderDebugMenu::CountMenuItems()
@@ -84,12 +199,95 @@ namespace Glacier
             ++m_lNumberItems;
     }
 
-    void ZRenderDebugMenu::CalcMenuSizeX() {}
-    void ZRenderDebugMenu::CalcMenuSizeY() {}
-    void ZRenderDebugMenu::BeginEdit() { m_bEditEnabled = true; m_lSelectedMenuItem = 0; }
-    void ZRenderDebugMenu::EndEdit() { m_bEditEnabled = false; }
-    void ZRenderDebugMenu::EnterMenu(ZMenu* pMenu) { m_pCurrentMenu = pMenu; m_lSelectedMenuItem = 0; CountMenuItems(); }
-    void ZRenderDebugMenu::LeaveMenu() { m_pCurrentMenu = &RenderDebugMenu; m_lSelectedMenuItem = 0; CountMenuItems(); }
+    // PS2 0x467F64/0x467E90: same shape as the ZSimpleDebugMenu versions.
+    uint32_t ZRenderDebugMenu::CalcMenuSizeX()
+    {
+        uint32_t lWidth = 0;
+
+        if (m_pCurrentMenu)
+        {
+            for (uint32_t i = 0; m_pCurrentMenu->m_pItems[i].pText; ++i)
+            {
+                lWidth = std::max<uint32_t>(lWidth, strlen(m_pCurrentMenu->m_pItems[i].pText));
+            }
+        }
+
+        return lWidth;
+    }
+
+    uint32_t ZRenderDebugMenu::CalcMenuSizeY()
+    {
+        return m_lNumberItems;
+    }
+
+    // PS2 0x468074.
+    void ZRenderDebugMenu::BeginEdit()
+    {
+        if (g_pDrawDebugText)
+            g_pDrawDebugText->Lock();
+
+        if (g_pEngineData)
+            g_pEngineData->FreezeScene(true);
+
+        m_bEditEnabled = true;
+        m_pCurrentMenu = &RenderDebugMenu;
+        m_lSelectedMenuItem = 0;
+        CountMenuItems();
+    }
+
+    // PS2 0x468110: unfreeze and restore the pre-menu pause state.
+    void ZRenderDebugMenu::EndEdit()
+    {
+        if (g_pDrawDebugText)
+            g_pDrawDebugText->Unlock();
+
+        if (g_pEngineData)
+        {
+            g_pEngineData->FreezeScene(false);
+            g_pEngineData->PauseScene(g_bPauseEnabled);
+        }
+
+        m_bEditEnabled = false;
+    }
+
+    void ZRenderDebugMenu::EnterMenu(ZMenu* pMenu)
+    {
+        if (m_pCurrentMenu)
+        {
+            ZStoredMenu sMenu;
+            sMenu.m_pMenu = m_pCurrentMenu;
+            sMenu.m_lSelectedMenuItem = m_lSelectedMenuItem;
+            m_LastMenu.Push(sMenu);
+        }
+
+        m_pCurrentMenu = pMenu;
+        m_lSelectedMenuItem = 0;
+        CountMenuItems();
+    }
+
+    // PS2 0x467F64.
+    bool ZRenderDebugMenu::LeaveMenu()
+    {
+        if (m_pCurrentMenu && m_pCurrentMenu->pLeaveMenuCallback)
+        {
+            m_pCurrentMenu->pLeaveMenuCallback(reinterpret_cast<ZCurvesMenu*>(this));
+        }
+
+        if (Action::instance)
+            Action::instance->RevertToDefault();
+
+        if (m_LastMenu.Count())
+        {
+            ZStoredMenu sMenu = m_LastMenu.Pop();
+            m_pCurrentMenu = sMenu.m_pMenu;
+            m_lSelectedMenuItem = sMenu.m_lSelectedMenuItem;
+            CountMenuItems();
+
+            return false;
+        }
+
+        return true;
+    }
 
     namespace
     {
@@ -100,6 +298,15 @@ namespace Glacier
         {
             (void)ptr;
             g_dwMipFilter = g_dwMipFilter ? 0u : 2u;
+
+            // Apply to all samplers immediately (the texture pipeline only reads
+            // g_dwMipFilter on state changes, not per frame).
+            if (g_pd3dDevice)
+            {
+                for (DWORD i = 0; i < 8; ++i)
+                    g_pd3dDevice->SetSamplerState(i, D3DSAMP_MIPFILTER,
+                        g_dwMipFilter ? D3DTEXF_LINEAR : D3DTEXF_NONE);
+            }
         }
 
         void ToggleInfoMode(void* ptr)
@@ -118,8 +325,10 @@ namespace Glacier
         void TogglePauseMode(void* ptr)
         {
             (void)ptr;
+            g_bPauseEnabled = !g_bPauseEnabled;
+
             if (g_pEngineData)
-                g_pEngineData->PauseScene(!g_pEngineData->m_bPause);
+                g_pEngineData->PauseScene(g_bPauseEnabled);
         }
 
         void ToggleTimerMode(void* ptr)
@@ -134,14 +343,7 @@ namespace Glacier
         void ToggleConCmdMode(void* ptr)
         {
             (void)ptr;
-            if (g_bConCmdDisplayEnabled)
-            {
-                g_bConCmdDisplayEnabled = false;
-            }
-            else
-            {
-                g_bConCmdDisplayEnabled = true;
-            }
+            g_bConCmdDisplayEnabled = !g_bConCmdDisplayEnabled;
         }
 
         ZMenuItem RenderDebugItems[9] {
@@ -192,6 +394,7 @@ namespace Glacier
     }
     // ZRenderDebugMenu
 
+    // PS2 0x467A4C.
     void EnableRenderDebugMenu(const void* pData, bool bFirst)
     {
         (void)pData;

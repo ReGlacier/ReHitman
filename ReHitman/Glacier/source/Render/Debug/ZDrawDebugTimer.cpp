@@ -397,7 +397,7 @@ namespace Glacier
     {
         ZASSERT(lMenuSizeX < 256);
 
-        const float fFrameScale = static_cast<float>(g_pSysInterface->m_fActualTime.secs) / static_cast<float>(g_pSysInterface->m_lFrameCount);
+        const float fFrameScale = static_cast<float>(g_pSysInterface->FrameTime.secs) / static_cast<float>(g_pSysInterface->m_lFrameCount);
 
         if (m_lTimerType == TIMER_NORMAL)
         {
@@ -408,9 +408,13 @@ namespace Glacier
             {
                 ZOldDrawTimer* pTimer = pDrawTimers->Get(i);
 
+                // Xbox_KL1: the label row is space-padded to the menu width so the
+                // PlotFixed value lands right-aligned BEHIND the section name —
+                // an unpadded short label would be overwritten by the value.
                 char szText[256];
-                std::strncpy(szText, pTimer->m_Name, lMenuSizeX);
+                std::memset(szText, ' ', lMenuSizeX);
                 szText[lMenuSizeX] = '\0';
+                std::strncpy(szText, pTimer->m_Name, lMenuSizeX);
 
                 DrawCycleBar(pFrame, lMenuSizeX, lPlotLineY, pTimer->m_lCycleTime, pTimer->m_lColor);
 
@@ -465,9 +469,11 @@ namespace Glacier
 
             const float fInvFrameScale = 1.0f / fFrameScale;
 
+            // Xbox_KL1: the title row is space-padded to the menu width as well.
             char szTitle[256];
-            std::strncpy(szTitle, m_lTimerType == TIMER_GEOMS ? "Geom FrameUpdate" : "Event FrameUpdate", lMenuSizeX);
+            std::memset(szTitle, ' ', lMenuSizeX);
             szTitle[lMenuSizeX] = '\0';
+            std::strncpy(szTitle, m_lTimerType == TIMER_GEOMS ? "Geom FrameUpdate" : "Event FrameUpdate", lMenuSizeX);
 
             if (m_eOldTimerType != m_lTimerType || m_iFramesSinceClear > 300)
             {
@@ -501,9 +507,14 @@ namespace Glacier
                 if (!pPos)
                     continue;
 
+                // Xbox_KL1: pad the row, terminate at the column width and place
+                // the name at its depth offset (indentation) — the PlotFixed value
+                // then lands right-aligned at the end of the column.
                 char szText[256];
-                std::strncpy(szText, pTimer->m_Name, pTimer->m_lDepth < 200 ? pTimer->m_lDepth : 200);
-                szText[pTimer->m_lDepth] = '\0';
+                std::memset(szText, ' ', lMenuSizeX);
+                const int lNameOffset = pTimer->m_lDepth < lColWidth - 1 ? pTimer->m_lDepth : lColWidth - 1;
+                szText[lColWidth - 1] = '\0';
+                std::strncpy(&szText[lNameOffset], pTimer->m_Name, lMenuSizeX - lNameOffset - 1);
 
                 if (lNumCols > 1)
                 {

@@ -283,18 +283,44 @@ namespace Glacier
             if ((pRender->m_bLetterBox && lCameraType == 4) || (pCamera->CameraCon & 0x800000))
                 lCameraType = 0;
 
-            uint32_t lClearFlags = 3;
-            uint32_t lClearColor = pCamera->BackCol & 0x00FFFFFF;
-            if (lCameraType == 5)
+            if (lCameraType == 4)
             {
-                lClearFlags = 2;
-                lClearColor = 0;
+                const uint32_t lBackColor = pCamera->BackCol & 0x00FFFFFF;
+                const uint32_t lBorderColor = pCamera->m_uBorderColor & 0x00FFFFFF;
+                const uint32_t lScreenWidth = static_cast<uint32_t>(pRender->GetSizeX());
+                const uint32_t lScreenHeight = static_cast<uint32_t>(pRender->GetSizeY());
+
+                if (!lBackColor && !lBorderColor)
+                {
+                    CmdSetViewport(pCmdList, 0, 0, lScreenWidth, lScreenHeight);
+                    AddViewportClearCommand(pCmdList, pView, 3, 0);
+                }
+                else
+                {
+                    CmdSetViewport(pCmdList, 0, 0, lScreenWidth, lViewportY);
+                    AddViewportClearCommand(pCmdList, pView, 3, lBorderColor);
+
+                    const uint32_t lViewportBottom = lViewportY + lViewportHeight;
+                    CmdSetViewport(pCmdList, 0, lViewportBottom, lScreenWidth,
+                        lScreenHeight - lViewportBottom);
+                    AddViewportClearCommand(pCmdList, pView, 3, lBorderColor);
+                }
+
+                CmdSetViewport(pCmdList, lViewportX, lViewportY, lViewportWidth, lViewportHeight);
+                if (lBackColor || lBorderColor)
+                    AddViewportClearCommand(pCmdList, pView, 3, lBackColor);
             }
-            else if (lCameraType)
+            else if (lCameraType == 5)
             {
-                lClearColor = pCamera->BackCol | 0xFF000000;
+                AddViewportClearCommand(pCmdList, pView, 2, 0);
             }
-            AddViewportClearCommand(pCmdList, pView, lClearFlags, lClearColor);
+            else
+            {
+                const uint32_t lClearColor = lCameraType
+                    ? pCamera->BackCol | 0xFF000000
+                    : pCamera->BackCol & 0x00FFFFFF;
+                AddViewportClearCommand(pCmdList, pView, 3, lClearColor);
+            }
         }
 
         ViewCommandPayload viewPayload {};
