@@ -41,6 +41,7 @@ namespace Glacier
 
         // methods
         ZDrawDebugText();
+        bool IsMenuActive() const;
         void ReturnToMainMenu();
         void DrawInfo();
         void DrawText(uint32_t x, uint32_t y, const char* pszText, uint32_t lColor);

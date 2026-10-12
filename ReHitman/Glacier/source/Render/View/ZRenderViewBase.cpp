@@ -1,5 +1,8 @@
 #include <Glacier/Render/PostFilter/ZPostFilter.h>
 #include <Glacier/Render/View/ZRenderViewBase.h>
+#include <Glacier/Render/Debug/Globals.h>
+#include <Glacier/Render/Debug/ZDrawDebugText.h>
+#include <Glacier/Render/Debug/ZRainSetupMenu.h>
 #include <Glacier/Render/Draw/ZDrawSurface.h>
 #include <Glacier/Render/Draw/IDraw.h>
 #include <Glacier/Render/ZRenderBaseDll.h>
@@ -47,7 +50,14 @@ namespace Glacier
 
     void ZRenderViewBase::Init()
     {
-        // Do nothing
+        // PS2 ZOldViewPS2::Init (0x43AF20) registered the rain-setup debug menu
+        // on its view; this Init is the PC analog call site. The PC view has no
+        // rain fields, so the menu tunes the standalone g_RainSetupData block
+        // (see ZRainSetupMenu.cpp).
+        if (g_pDrawDebugText)
+        {
+            g_pDrawDebugText->AddMenu("RainSetup", EnableRainSetupMenu, &g_RainSetupData);
+        }
     }
 
     void ZRenderViewBase::End()

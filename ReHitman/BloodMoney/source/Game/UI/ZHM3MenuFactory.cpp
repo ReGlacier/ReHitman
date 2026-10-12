@@ -5,6 +5,7 @@
 #include <BloodMoney/Game/UI/Elements/ZEnumerateProfiles.h>
 #include <BloodMoney/Game/UI/Elements/ZHM3OpenHint.h>
 #include <BloodMoney/Game/UI/Elements/ZLimitSaves.h>
+#include <BloodMoney/Game/UI/Elements/ZLevelList.h>
 #include <BloodMoney/Game/UI/Elements/ZLoadProfile.h>
 #include <BloodMoney/Game/UI/Elements/ZNewProfileCheck.h>
 #include <BloodMoney/Game/UI/Elements/ZProfileList.h>
@@ -31,7 +32,7 @@ namespace Hitman
         , m_pSaveGameList(ZUniMemory::New<ZSaveGameList>())
         , m_pButtonConfigurationList(nullptr)
         , m_pOnlineLevelStats(nullptr)
-        , m_pLevelList(nullptr)
+        , m_pLevelList(ZUniMemory::New<ZLevelList>())
     {
     }
 
@@ -39,6 +40,7 @@ namespace Hitman
     {
         ZUniMemory::Delete(m_pProfileList);
         ZUniMemory::Delete(m_pSaveGameList);
+        ZUniMemory::Delete(m_pLevelList);
     }
 
     Glacier::ZListDataInterface* ZHM3MenuFactory::GetListDataInterface(const char* pszName)

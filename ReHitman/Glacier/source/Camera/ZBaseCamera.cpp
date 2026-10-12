@@ -6,6 +6,8 @@
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/Input/SysInput.h>
 #include <Glacier/Input/ZInterface.h>
+#include <Glacier/Render/Debug/Globals.h>
+#include <Glacier/Render/Debug/ZDrawDebugText.h>
 #include <Glacier/RTP/VirtualTables.h>
 #include <Glacier/System/ZSysInterface.h>
 
@@ -352,6 +354,13 @@ namespace Glacier
         }
 
         if (!m_KeyConOn)
+        {
+            return false;
+        }
+
+        // Port: while the debug text UI is up the menu owns the input (see
+        // KeyControlGeom); the freecam movement/rotation must not react.
+        if (g_pDrawDebugText && g_pDrawDebugText->IsMenuActive())
         {
             return false;
         }

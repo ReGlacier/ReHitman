@@ -6,6 +6,7 @@
 namespace Hitman
 {
     class ZGameList;
+    class ZLevelList;
     class ZSaveGameList;
 
     class ZHM3MenuFactory : public Glacier::IMenuFactoryInterface
@@ -25,7 +26,7 @@ namespace Hitman
         ZSaveGameList* m_pSaveGameList; // +0x0C
         Glacier::ZListDataInterface* m_pButtonConfigurationList; // +0x10
         Glacier::ZListDataInterface* m_pOnlineLevelStats; // +0x14
-        Glacier::ZListDataInterface* m_pLevelList; // +0x18
+        ZLevelList* m_pLevelList; // +0x18
     };
 
     RE_VERIFY_SIZE(ZHM3MenuFactory, 0x1C);

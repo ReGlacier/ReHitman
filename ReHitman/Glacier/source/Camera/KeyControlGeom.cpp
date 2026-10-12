@@ -3,6 +3,8 @@
 #include <Glacier/Action/ActionInterface.h>
 #include <Glacier/Debug/ZDebugInt.h>
 #include <Glacier/Geom/ZBaseGeom.h>
+#include <Glacier/Render/Debug/Globals.h>
+#include <Glacier/Render/Debug/ZDrawDebugText.h>
 #include <Glacier/System/CConfiguration.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/ZSTL/ZMath.h>
@@ -97,6 +99,16 @@ namespace Glacier
     void KeyControlGeom(ZBaseGeom* pGeom, float fMultiplier)
     {
         if (!pGeom)
+        {
+            return;
+        }
+
+        // Port: the debug-menu DDT binds share the arrow keys with the freecam
+        // (MoveX/MoveY/Mode1Move*). The originals never overlapped -- the PS2
+        // debug build had the DDT keyboard binds but no freecam, the PC original
+        // the freecam but no DDT binds -- so here the menu owns the input while
+        // its UI is up.
+        if (g_pDrawDebugText && g_pDrawDebugText->IsMenuActive())
         {
             return;
         }

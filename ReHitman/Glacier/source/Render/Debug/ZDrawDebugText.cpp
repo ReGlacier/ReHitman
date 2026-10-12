@@ -2,6 +2,7 @@
 #include <Glacier/Render/Debug/ZDrawDebugText.h>
 #include <Glacier/Render/Debug/ZDrawDebugTimer.h>
 #include <Glacier/Render/Debug/ZDrawDebugTextLayer.h>
+#include <Glacier/Render/Debug/ZLocationMenu.h>
 #include <Glacier/Render/Debug/Globals.h>
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/Audio/ZDllSound.h>
@@ -140,6 +141,12 @@ namespace Glacier
 
         ZDrawDebugRegion::Set(0, 0, g_pSysInterface->m_lResolution[0], g_pSysInterface->m_lResolution[1]);
         g_RenderDebugMenu.Init();
+
+        // PS2 0x468830: the location menu registers its "Location" entry here.
+        // The console-command menu init follows on PS2; that menu stays
+        // unported, the g_pDrawDebugConCmd pointer remains null.
+        if (g_pLocationMenu)
+            g_pLocationMenu->Init();
     }
 
     void ZDrawDebugText::End()
@@ -280,6 +287,16 @@ namespace Glacier
     void ZDrawDebugText::Unlock()
     {
         m_bLocked = false;
+    }
+
+    // The ported DDT binds share the arrow keys with the freecam (MoveX/MoveY);
+    // while the selector or a menu editor is up, the menu UI owns the input.
+    // The originals never overlapped: the PS2 debug build shipped the DDT
+    // keyboard binds without a freecam, the PC original the freecam without
+    // DDT binds.
+    bool ZDrawDebugText::IsMenuActive() const
+    {
+        return m_bSelectorMenu || m_bLocked;
     }
 
     void ZDrawDebugText::DrawInfo()

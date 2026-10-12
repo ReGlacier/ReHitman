@@ -1,7 +1,12 @@
 #include <Glacier/GameBase/Boid/ZHumanBoid.h>
 #include <Glacier/Serializer/ISerializerStream.h>
 #include <Glacier/PF4/ZInterface.h>
+#include <Glacier/PF4/ZDynamicObstacle.h>
+#include <Glacier/IK/ZLNKWHANDS.h>
+#include <Glacier/ZMessageResolver.h>
+#include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 
 namespace Glacier
@@ -21,6 +26,50 @@ namespace Glacier
             const float dz = a.z - b.z;
             return dx * dx + dz * dz;
         }
+
+        float Normalize2D(ZVector3& value)
+        {
+            const float length = std::sqrt(value.x * value.x + value.z * value.z);
+            if (length > 0.0f)
+            {
+                value.x /= length;
+                value.y = 0.0f;
+                value.z /= length;
+            }
+            return length;
+        }
+
+        float MoveTowards2D(ZVector3& position, const ZVector3& center, const ZVector3& target,
+            float radius, float maxDistance)
+        {
+            ZVector3 direction(target.x - position.x, 0.0f, target.z - position.z);
+            const float targetDistance = Normalize2D(direction);
+            if (targetDistance <= 0.0f)
+                return 0.0f;
+
+            const float centerX = position.x - center.x;
+            const float centerZ = position.z - center.z;
+            const float projection = 2.0f * (direction.x * centerX + direction.z * centerZ);
+            const float discriminant = projection * projection
+                - 4.0f * (centerX * centerX + centerZ * centerZ - radius * radius);
+            if (discriminant <= 0.0f)
+                return 0.0f;
+
+            const float root = std::sqrt(discriminant);
+            float distance = (-projection + root) * 0.5f;
+            if (distance <= 0.0f)
+                distance = (-projection - root) * 0.5f;
+            if (distance <= 0.0f)
+                return 0.0f;
+
+            distance = std::min(distance, std::min(targetDistance, maxDistance));
+            position.x += direction.x * distance;
+            position.z += direction.z * distance;
+            return distance;
+        }
+
+        ZMessageResolver g_msgHitByAWarningDynamicObstacle("HitByAWarningDynamicObstacle");
+        ZMessageResolver g_msgHitByASolidDynamicObstacle("HitByASolidDynamicObstacle");
     }
 
     ZHumanBoid::ZHumanBoid(int lID, PF4::ZInterface* pPathFinder, PF4::ZMetaNode* pMetaNode, ZLNKWHANDS* pActor)
@@ -55,6 +104,11 @@ namespace Glacier
         m_AvoidSide = 0;
         m_eState = ePassivePushable;
 
+        const float randomZ = static_cast<float>(std::rand()) * (20.0f / 32767.0f) - 10.0f;
+        const float randomX = -100.0f - static_cast<float>(std::rand()) * (20.0f / 32767.0f);
+        m_kPosition = ZVector3(randomX, 0.0f, randomZ);
+        m_Tracker = m_kPosition;
+
         m_Targets[0] = {};
         m_Targets[1] = {};
 
@@ -64,14 +118,71 @@ namespace Glacier
         SetTarget(vTarget, vNormal, 0.0f, true);
     }
 
-    void ZHumanBoid::FrameUpdate(const stlp::vector<ZBoid*>& aBoids, float)
+    void ZHumanBoid::FrameUpdate(const stlp::vector<ZBoid*>& aBoids, float fTimeDelta)
     {
-        // TODO: Finish me
+        ZASSERT(!std::isnan(fTimeDelta));
+        ZASSERT(fTimeDelta > 0.0f);
+
+        m_Displacement = ZVector2(0.0f);
+        m_Mask &= ~0xC;
+        if (m_eState == ePassivePushable)
+            m_Mask |= 8;
+
+        if (!m_pMetaNode || !m_pMetaNode->m_Location.Inside())
+            return;
+
+        if (m_eState == eFollowPath)
+            m_fLookAheadDistance = std::min(m_fMaxSpeed,
+                Distance2D(m_Targets[0].m_vPos, m_kPosition) + m_Targets[0].m_fRemaining);
+        else
+            m_fLookAheadDistance = 0.0f;
+
+        m_fSpeedMultiplier = m_fPauseMovementAtDistanc == 0.0f ? 0.0f : 1.0f;
+
+        if (m_pActor)
+        {
+            const uint32_t obstacleTypes = AvoidDynamicObstacles();
+            if ((obstacleTypes & PF4::eWarning) != 0)
+            {
+                ZASSERT(g_msgHitByAWarningDynamicObstacle);
+                m_pActor->SendCommand(static_cast<ZMSGID>(g_msgHitByAWarningDynamicObstacle), nullptr, nullptr);
+            }
+            if ((obstacleTypes & PF4::eSolid) != 0)
+            {
+                ZASSERT(g_msgHitByASolidDynamicObstacle);
+                m_pActor->SendCommand(static_cast<ZMSGID>(g_msgHitByASolidDynamicObstacle), nullptr, nullptr);
+            }
+        }
+
+        if (m_eState == eFollowPath)
+        {
+            float collisionTime = 1.0f;
+            AvoidObstacles();
+            AvoidBoids(aBoids, fTimeDelta, collisionTime);
+            FollowPath(fTimeDelta);
+        }
     }
 
-    void ZHumanBoid::Move(const stlp::vector<ZBoid*>& aBoids, float)
+    void ZHumanBoid::Move(const stlp::vector<ZBoid*>& aBoids, float fTimeDelta)
     {
-        // TODO: Finish me
+        ZASSERT(!std::isnan(fTimeDelta));
+        ZASSERT(fTimeDelta > 0.0f);
+
+        if (!m_pMetaNode || !m_pMetaNode->m_Location.Inside())
+            return;
+
+        Collision(aBoids, fTimeDelta);
+        if (m_eState == eHero)
+            return;
+
+        m_pkPathfinder->PushOutOfObstacles(m_pMetaNode, 1, m_kPosition);
+        ZASSERT(m_pMetaNode->m_Location.Inside());
+        if (!(m_kPosition == m_pMetaNode->m_Location.m_vPos))
+            m_pkPathfinder->MoveNodeConstrained(m_pMetaNode, m_kPosition);
+        ZASSERT(m_pMetaNode->m_Location.Inside());
+
+        m_kPosition = m_pMetaNode->m_Location.m_vPos;
+        m_Tracker.y = m_kPosition.y;
     }
 
     void ZHumanBoid::MovePosition(const ZVector3& vPos)
@@ -129,7 +240,9 @@ namespace Glacier
         stream.Exchange("m_fSpeedMultiplier", m_fSpeedMultiplier);
         stream.Exchange("m_fEndSpeed", m_fEndSpeed);
         stream.ExchangeArray("m_vEndDir", &m_vEndDir.x, 2);
-        stream.Exchange("m_PathEndsInObstacle", m_PathEndsInObstacle);
+        bool pathEndsInObstacle = m_PathEndsInObstacle;
+        stream.Exchange("m_PathEndsInObstacle", pathEndsInObstacle);
+        m_PathEndsInObstacle = pathEndsInObstacle;
         stream.Exchange("m_fPauseMovementAtDistance", m_fPauseMovementAtDistanc);
 
         if (!bSaving)
@@ -140,19 +253,149 @@ namespace Glacier
         }
     }
 
-    ZVector3 ZHumanBoid::AvoidBoids(const stlp::vector<ZBoid*>&, float, float&)
+    ZVector3 ZHumanBoid::AvoidBoids(const stlp::vector<ZBoid*>& aBoids, float, float& fCollisionTime)
     {
-        // TODO: Finish me
-        return {};
+        ZVector3 result(0.0f);
+        if (m_eState != eFollowPath || m_fLookAheadDistance == 0.0f)
+            return result;
+
+        const ZVector3& target = m_bFollowSubTarget ? m_SubTarget : m_Targets[0].m_vPos;
+        ZVector3 pathDirection(target.x - m_kPosition.x, 0.0f, target.z - m_kPosition.z);
+        const float targetDistance = Normalize2D(pathDirection);
+        if (targetDistance == 0.0f)
+            return result;
+
+        m_fLookAheadDistance = std::min(targetDistance, std::max(150.0f, m_fMaxSpeed * 0.6f));
+        pathDirection.x *= m_fLookAheadDistance;
+        pathDirection.z *= m_fLookAheadDistance;
+
+        PF4::ZInterface::ZResult nearby[15];
+        const int count = m_pkPathfinder->FindNodes(m_pMetaNode->m_Location, nearby, 15,
+            m_fLookAheadDistance + 100.0f, -1);
+        if (count <= 1 || m_fSpeedMultiplier == 0.0f)
+        {
+            m_AvoidSide = 0;
+            return result;
+        }
+
+        bool haveCandidates = false;
+        ZVector3 candidates[2] = {};
+        bool blocked[2] = {};
+
+        for (int i = 0; i < count; ++i)
+        {
+            ZBoid* other = nearby[i].pNode ? nearby[i].pNode->m_pBoid : nullptr;
+            if (!other || other == this || other->m_eState == eInActive)
+                continue;
+
+            m_bSkipTargets = true;
+            const float distance = Distance2D(m_kPosition, other->m_kPosition);
+            if (distance < 0.00012207031f)
+            {
+                result.x = static_cast<float>(std::rand()) * (20.0f / 32767.0f) - 10.0f;
+                result.z = static_cast<float>(std::rand()) * (20.0f / 32767.0f) - 10.0f;
+                return result;
+            }
+
+            ZVector3 otherVelocity(0.0f);
+            float otherSpeed = other->GetSpeed();
+            if (other->m_eState == eFollowPath && otherSpeed > 0.0f)
+            {
+                ZHumanBoid* human = static_cast<ZHumanBoid*>(other);
+                const ZVector3& otherTarget = human->m_bFollowSubTarget
+                    ? human->m_SubTarget : human->m_Targets[0].m_vPos;
+                otherVelocity = otherTarget - other->m_kPosition;
+                Normalize2D(otherVelocity);
+                otherVelocity.x *= otherSpeed;
+                otherVelocity.z *= otherSpeed;
+            }
+
+            ZVector3 ownVelocity(pathDirection);
+            Normalize2D(ownVelocity);
+            ownVelocity.x *= m_fMaxSpeed * m_fSpeedMultiplier;
+            ownVelocity.z *= m_fMaxSpeed * m_fSpeedMultiplier;
+
+            const float collisionTime = MovingPointCircleIntersection(
+                other->m_kPosition, otherVelocity, m_kPosition, ownVelocity, 70.0f);
+            if (collisionTime < 0.0f || collisionTime > fCollisionTime)
+                continue;
+
+            fCollisionTime = collisionTime;
+            ZVector3 collisionPoint(
+                other->m_kPosition.x + otherVelocity.x * collisionTime,
+                other->m_kPosition.y,
+                other->m_kPosition.z + otherVelocity.z * collisionTime);
+            ZVector3 toCollision = collisionPoint - m_kPosition;
+            const float collisionDistance = Normalize2D(toCollision);
+            if (collisionDistance < 70.5f)
+                continue;
+
+            ZVector3 perpendicular(-toCollision.z, 0.0f, toCollision.x);
+            const float tangent = std::sqrt(collisionDistance * collisionDistance - 70.0f * 70.0f);
+            float lateral = tangent * 70.0f * 0.6f / (collisionDistance
+                - std::sqrt(std::max(0.0f, 70.0f * 70.0f
+                    - tangent * tangent * 70.0f * 70.0f / (collisionDistance * collisionDistance))));
+            float forward = std::min(100.0f, collisionDistance * 0.5f);
+            const float candidateLength = std::sqrt(lateral * lateral + forward * forward);
+            if (candidateLength > 120.0f)
+            {
+                const float scale = 120.0f / candidateLength;
+                lateral *= scale;
+                forward *= scale;
+            }
+
+            candidates[0] = ZVector3(m_kPosition.x + perpendicular.x * lateral + toCollision.x * forward,
+                m_kPosition.y, m_kPosition.z + perpendicular.z * lateral + toCollision.z * forward);
+            candidates[1] = ZVector3(m_kPosition.x - perpendicular.x * lateral + toCollision.x * forward,
+                m_kPosition.y, m_kPosition.z - perpendicular.z * lateral + toCollision.z * forward);
+            haveCandidates = true;
+            break;
+        }
+
+        if (!haveCandidates)
+            return result;
+
+        for (int side = 0; side < 2; ++side)
+        {
+            PF4::ZLocation candidateLocation;
+            if (!m_pkPathfinder->MapLocation(candidates[side], candidateLocation))
+            {
+                blocked[side] = true;
+                continue;
+            }
+            blocked[side] = !HasDirectPathTo(candidateLocation);
+        }
+
+        if (blocked[0] && blocked[1])
+        {
+            m_bFollowSubTarget = false;
+            return result;
+        }
+
+        if (blocked[0])
+            m_AvoidSide = 1;
+        else if (blocked[1])
+            m_AvoidSide = -1;
+        else
+        {
+            const float leftLength = Distance2D(m_kPosition, candidates[0])
+                + Distance2D(candidates[0], m_Targets[0].m_vPos);
+            const float rightLength = Distance2D(m_kPosition, candidates[1])
+                + Distance2D(candidates[1], m_Targets[0].m_vPos);
+            m_AvoidSide = leftLength < rightLength ? -1 : 1;
+        }
+
+        m_SubTarget = m_AvoidSide == 1 ? candidates[1] : candidates[0];
+        m_bFollowSubTarget = true;
+        return result;
     }
 
     void ZHumanBoid::LoadSaveSubTarget(ISerializerStream& stream, bool bSaving)
     {
-        bool bFollowSubTarget = m_bFollowSubTarget;
-        stream.Exchange("m_bFollowSubTarget", m_bFollowSubTarget);
+        bool followSubTarget = m_bFollowSubTarget;
+        stream.Exchange("m_bFollowSubTarget", followSubTarget);
+        m_bFollowSubTarget = followSubTarget;
         stream.ExchangeArray("m_SubTarget", m_SubTarget, 3);
-
-        m_bFollowSubTarget = bFollowSubTarget;
     }
 
     void ZHumanBoid::SetTarget(ZVector3& vPosition, Vector3& vRotation, float a4, bool bForced)
@@ -245,7 +488,57 @@ namespace Glacier
 
     void ZHumanBoid::Collision(const stlp::vector<ZBoid*>&, float)
     {
-        // TODO: Finish me
+        if (!m_pActor || m_eState == eSoftObstacle || m_eState == eInActive
+            || (m_pActor->m_baseGeom->m_lControl & 0x1000) == 0
+            || m_Weight == 0.0f || m_Weight == 2.0f)
+        {
+            return;
+        }
+
+        ZASSERT(m_pMetaNode->m_Location.Inside());
+        PF4::ZInterface::ZResult nearby[10];
+        const int count = m_pkPathfinder->FindNodes(m_pMetaNode->m_Location, nearby, 10, 100.0f, -1);
+
+        ZVector2 displacement(0.0f);
+        bool hitHeavyBoid = false;
+        for (int i = 0; i < count; ++i)
+        {
+            ZBoid* other = nearby[i].pNode ? nearby[i].pNode->m_pBoid : nullptr;
+            if (!other || other == this || other->m_eState == eInActive
+                || other->m_eState == eSoftObstacle || other->m_Weight == 0.0f)
+            {
+                continue;
+            }
+
+            float dx = m_Tracker.x - other->m_kPosition.x;
+            float dz = m_Tracker.z - other->m_kPosition.z;
+            float distance = std::sqrt(dx * dx + dz * dz);
+            if (distance >= 50.0f)
+                continue;
+
+            if (distance < 0.01f)
+            {
+                dx = 1.0f;
+                dz = 0.0f;
+                distance = 1.0f;
+            }
+
+            const float weight = other->m_Weight == 2.0f ? 1.0f : 0.5f;
+            hitHeavyBoid |= other->m_Weight == 2.0f;
+            const float push = (50.0f - distance) * weight / distance;
+            displacement.x += dx * push;
+            displacement.y += dz * push;
+        }
+
+        const float maxDisplacement = hitHeavyBoid ? 50.0f : 25.0f;
+        const float length = std::sqrt(displacement.x * displacement.x + displacement.y * displacement.y);
+        if (length > maxDisplacement)
+        {
+            const float scale = maxDisplacement / length;
+            displacement.x *= scale;
+            displacement.y *= scale;
+        }
+        m_Displacement = displacement;
     }
 
     EBoidState ZHumanBoid::GetMode() const
@@ -308,7 +601,7 @@ namespace Glacier
 
     float ZHumanBoid::TrackerDistance() const
     {
-        return Distance2DSq(m_Tracker, m_kPosition);
+        return Distance2D(m_Tracker, m_kPosition);
     }
 
     float ZHumanBoid::Remaining() const
@@ -418,13 +711,48 @@ namespace Glacier
 
     bool ZHumanBoid::HasDirectPathTo(const PF4::ZLocation& rLoc)
     {
-        // TODO: Finish me
-        return false;
+        if (!m_pMetaNode || !m_pMetaNode->m_Location.Inside() || !rLoc.Inside())
+            return false;
+
+        const float distance = Distance2D(m_pMetaNode->m_Location.m_vPos, rLoc.m_vPos);
+        if (distance <= 1.0f)
+            return true;
+
+        ZVector3 wallPointA(0.0f);
+        ZVector3 wallPointB(0.0f);
+        PF4::ZLocation endLocation;
+        bool hitWall = false;
+        const float hitDistance = m_pkPathfinder->FindWallIntersection(
+            m_pMetaNode->m_Location, rLoc.m_vPos, distance - 1.0f,
+            wallPointA, wallPointB, hitWall, endLocation, false, false);
+        return !hitWall && (hitDistance < 0.0f || hitDistance >= distance - 1.0f);
     }
 
-    void ZHumanBoid::FollowPath(float)
+    void ZHumanBoid::FollowPath(float fTimeDelta)
     {
-        // TODO: Finish me
+        const ZVector3 target = m_bFollowSubTarget ? m_SubTarget : m_Targets[0].m_vPos;
+        float movement = m_fSpeedMultiplier * m_fMaxSpeed * fTimeDelta * 2.0f;
+        if (m_fPauseMovementAtDistanc >= 0.0f)
+            movement = std::min(movement, m_fPauseMovementAtDistanc);
+
+        float moved = MoveTowards2D(m_Tracker, m_kPosition, target, m_TrackerDist, movement);
+        if (m_bFollowSubTarget && Distance2D(m_Tracker, m_SubTarget) < 0.1f)
+        {
+            m_bFollowSubTarget = false;
+            const float remainingMovement = movement - moved;
+            if (remainingMovement > 0.0f)
+            {
+                moved += MoveTowards2D(m_Tracker, m_kPosition, m_Targets[0].m_vPos,
+                    m_TrackerDist, remainingMovement);
+            }
+        }
+
+        if (m_fPauseMovementAtDistanc > 0.0f)
+        {
+            m_fPauseMovementAtDistanc -= moved;
+            if (m_fPauseMovementAtDistanc <= 0.1f)
+                m_fPauseMovementAtDistanc = 0.0f;
+        }
     }
 
     void ZHumanBoid::SetEndDirection(const ZVector3& vEndDir)
@@ -442,20 +770,81 @@ namespace Glacier
 
     ZVector3 ZHumanBoid::AvoidWallIntersections(const ZVector3& vPosition, float fDistance, float& fResult)
     {
-        // TODO: Finish this place after PF4::ZInterface will be reversed
-        fResult = fDistance;
-        return vPosition;
+        ZVector3 wallPointA(0.0f);
+        ZVector3 wallPointB(0.0f);
+        PF4::ZLocation endLocation;
+        bool hitWall = false;
+        fResult = m_pkPathfinder->FindWallIntersection(m_pMetaNode->m_Location,
+            vPosition, fDistance, wallPointA, wallPointB, hitWall, endLocation, false, false);
+        if (!hitWall || fResult < 0.0f || fResult >= fDistance)
+            return vPosition;
+
+        ZVector3 result = vPosition;
+        const ZVector3& origin = m_pMetaNode->m_Location.m_vPos;
+        const float scale = std::max(0.0f, fResult - 1.0f) / fDistance;
+        result.x = origin.x + (vPosition.x - origin.x) * scale;
+        result.y = origin.y + (vPosition.y - origin.y) * scale;
+        result.z = origin.z + (vPosition.z - origin.z) * scale;
+        return result;
     }
 
     uint32_t ZHumanBoid::AvoidDynamicObstacles()
     {
-        // TODO: Finish this place after PF4::ZInterface will be reversed
-        return 0;
+        ZASSERT(m_pMetaNode && m_pMetaNode->m_Location.Inside());
+        PF4::ZDynamicObstacle* obstacles[20];
+        const int count = m_pkPathfinder->FindObstacles(m_pMetaNode->m_Location, obstacles, 20);
+        uint32_t result = 0;
+        for (int i = 0; i < count; ++i)
+        {
+            if (obstacles[i])
+                result |= static_cast<uint32_t>(obstacles[i]->m_Type);
+        }
+        return result;
     }
 
     void ZHumanBoid::AvoidObstacles()
     {
-        // TODO: Finish this place after PF4::ZInterface will be reversed
+        if (!m_pkPathfinder->HasObstacles() || m_eState != eFollowPath)
+            return;
+
+        const ZVector3& target = m_bFollowSubTarget ? m_SubTarget : m_Targets[0].m_vPos;
+        const float targetDistance = Distance2D(m_pMetaNode->m_Location.m_vPos, target);
+        if (targetDistance <= 0.0f)
+            return;
+
+        ZVector3 wallPointA(0.0f);
+        ZVector3 wallPointB(0.0f);
+        PF4::ZLocation endLocation;
+        bool hitWall = false;
+        const float wallDistance = m_pkPathfinder->FindWallIntersection(
+            m_pMetaNode->m_Location, target, targetDistance,
+            wallPointA, wallPointB, hitWall, endLocation, false, false);
+
+        if (!hitWall && wallDistance > 0.0f && wallDistance < targetDistance + 1.0f
+            && wallDistance < 400.0f)
+        {
+            PF4::ZDynamicObstacle* obstacle = nullptr;
+            if (m_pkPathfinder->FindObstacles(m_Targets[0].m_Loc, &obstacle, 1) > 0)
+                m_PathEndsInObstacle = true;
+        }
+
+        if (!m_PathEndsInObstacle && !hitWall && wallDistance > 10.0f
+            && wallDistance < targetDistance + 1.0f)
+        {
+            const float direction[2] = {
+                wallPointA.x - m_kPosition.x,
+                wallPointA.z - m_kPosition.z
+            };
+            if (CheckPathSide(direction, true) && CheckPathSide(direction, false))
+            {
+                m_SubTarget = wallPointA;
+                m_bFollowSubTarget = true;
+            }
+            else
+            {
+                m_PathEndsInObstacle = true;
+            }
+        }
     }
 
     float ZHumanBoid::MovingPointCircleIntersection(ZVector3 vCirclePosition, ZVector3 vCircleVelocity, ZVector3 vPointPosition, ZVector3 vPointVelocity, float fRadius)
@@ -498,8 +887,10 @@ namespace Glacier
 
     ZVector3 ZHumanBoid::HardKeepInsideWalls(const ZVector3& vPosition)
     {
-        // TODO: Finish this place after PF4::ZInterface will be reversed
-        return vPosition;
+        ZVector3 result = vPosition;
+        if (m_pkPathfinder && m_pMetaNode)
+            m_pkPathfinder->PushOutOfObstacles(m_pMetaNode, 1, result);
+        return result;
     }
 
     void ZHumanBoid::TeleportPositionBoidOnly(const ZVector3& vPos)
@@ -594,18 +985,34 @@ namespace Glacier
 
     void ZHumanBoid::Draw()
     {
-        // TODO: Finish this place after ZHumanBoid drawing dependencies will be reversed
     }
 
     bool ZHumanBoid::CalcPathSide(const float* pDirection)
     {
-        // TODO: Finish this place after PF4::ZInterface will be reversed
-        return pDirection && pDirection[0] >= 0.0f;
+        return CheckPathSide(pDirection, true) && CheckPathSide(pDirection, false);
     }
 
     bool ZHumanBoid::CheckPathSide(const float* pDirection, bool bSide)
     {
-        // TODO: Finish this place after PF4::ZInterface will be reversed
-        return CalcPathSide(pDirection) == bSide;
+        if (!pDirection || !m_pMetaNode || !m_pMetaNode->m_Location.Inside())
+            return false;
+
+        ZVector3 direction(pDirection[0], 0.0f, pDirection[1]);
+        const float distance = Normalize2D(direction);
+        if (distance <= 0.1f)
+            return true;
+
+        ZVector3 endPoint(
+            m_pMetaNode->m_Location.m_vPos.x + pDirection[0],
+            m_pMetaNode->m_Location.m_vPos.y,
+            m_pMetaNode->m_Location.m_vPos.z + pDirection[1]);
+        ZVector3 wallPointA(0.0f);
+        ZVector3 wallPointB(0.0f);
+        PF4::ZLocation endLocation;
+        bool hitWall = false;
+        const float hitDistance = m_pkPathfinder->FindWallIntersection(
+            m_pMetaNode->m_Location, endPoint, distance - 0.1f,
+            wallPointA, wallPointB, hitWall, endLocation, bSide, false);
+        return !hitWall || hitDistance < 0.0f || hitDistance > distance - 0.1f;
     }
 }

@@ -114,10 +114,12 @@ namespace Glacier
         ZVector2 m_vEndDir;
         float m_fRemaining;
         float m_fPauseMovementAtDistanc;
-        uint8_t m_bFollowSubTarget;
-        bool m_bSkipTargets;
-        bool m_PathEndsInObstacle;
+        uint8_t m_bFollowSubTarget : 1;
+        uint8_t m_bSkipTargets : 1;
+        uint8_t m_PathEndsInObstacle : 1;
+        uint8_t : 5;
         int8_t m_AvoidSide;
+        RE_ADD_PADDING(2);
     };
     RE_VERIFY_SIZE(ZHumanBoid, 0xEC); // Verified
 }
