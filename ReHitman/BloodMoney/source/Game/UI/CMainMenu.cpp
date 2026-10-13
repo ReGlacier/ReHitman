@@ -13,6 +13,7 @@
 #include <Glacier/Render/View/IView.h>
 #include <Glacier/Render/ZRender.h>
 #include <Glacier/System/ZSysInterface.h>
+#include <Glacier/Debug/ZDebugInt.h>
 #include <Glacier/ZUniMemory.h>
 #include <cstring>
 

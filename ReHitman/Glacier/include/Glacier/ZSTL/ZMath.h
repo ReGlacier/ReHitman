@@ -346,9 +346,9 @@ namespace Glacier
 
     inline void qmul(float* out, const float* lhs, const float* rhs)
     {
-        const float x = rhs[3] * lhs[0] + rhs[0] * lhs[3] + rhs[1] * lhs[2] - rhs[2] * lhs[1];
-        const float y = rhs[3] * lhs[1] - rhs[0] * lhs[2] + rhs[1] * lhs[3] + rhs[2] * lhs[0];
-        const float z = rhs[3] * lhs[2] + rhs[0] * lhs[1] - rhs[1] * lhs[0] + rhs[2] * lhs[3];
+        const float x = rhs[3] * lhs[0] + rhs[0] * lhs[3] + rhs[2] * lhs[1] - rhs[1] * lhs[2];
+        const float y = rhs[3] * lhs[1] + rhs[1] * lhs[3] + rhs[0] * lhs[2] - rhs[2] * lhs[0];
+        const float z = rhs[3] * lhs[2] + rhs[2] * lhs[3] + rhs[1] * lhs[0] - rhs[0] * lhs[1];
         const float w = rhs[3] * lhs[3] - rhs[0] * lhs[0] - rhs[1] * lhs[1] - rhs[2] * lhs[2];
 
         out[0] = x;
@@ -786,10 +786,13 @@ namespace Glacier
         const float yw = quat[1] * quat[3] * 2.0f;
         const float zz = quat[2] * quat[2] * 2.0f;
         const float zw = quat[2] * quat[3] * 2.0f;
+        const float vx = vec[0];
+        const float vy = vec[1];
+        const float vz = vec[2];
 
-        out[0] = (1.0f - zz - yy) * vec[0] + (xy - zw) * vec[1] + (xz + yw) * vec[2];
-        out[1] = (zw + xy) * vec[0] + (1.0f - zz - xx) * vec[1] + (yz - xw) * vec[2];
-        out[2] = (xz - yw) * vec[0] + (yz + xw) * vec[1] + (1.0f - yy - xx) * vec[2];
+        out[0] = (1.0f - zz - yy) * vx + (xy - zw) * vy + (xz + yw) * vz;
+        out[1] = (zw + xy) * vx + (1.0f - zz - xx) * vy + (yz - xw) * vz;
+        out[2] = (xz - yw) * vx + (yz + xw) * vy + (1.0f - yy - xx) * vz;
     }
 
     /**

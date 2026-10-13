@@ -117,7 +117,7 @@ namespace Glacier
         m_LodLEvelsAvailable = 0;
         m_lVariantId = 1;
 
-        m_lGeomListsControl |= 2u;
+        m_lGeomListsControl |= 1u;
         m_lControl |= RE_HASBONES;
 
         if (!m_pBaseGeom)
@@ -154,7 +154,7 @@ namespace Glacier
         const int lDynamicSize = pLinkObject->m_Model->DynamicSize(
             pLinkObject,
             pBones->lBonePoseHeader,
-            pBones->lBoneIdToIndexLookup,
+            pBones->lBoneIdToIndexLookup2,
             pBones->lBoneIndexToIdLookup2,
             pBones->lBoneIdToPosLookup,
             pBones->lParentLookup,
@@ -183,7 +183,7 @@ namespace Glacier
                 pLinkObject,
                 pModelBones,
                 pBones->lBonePoseHeader,
-                pBones->lBoneIdToIndexLookup,
+                pBones->lBoneIdToIndexLookup2,
                 pBones->lBoneIndexToIdLookup2,
                 pBones->lBoneIdToPosLookup,
                 pBones->lParentLookup,

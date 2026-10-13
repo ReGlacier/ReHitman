@@ -804,7 +804,7 @@ namespace Glacier
                 && HasLightBoneSelfShadow(pLightGeom->GetRef(), rBones) && !bNoSelfShadow)
                 bReduce = false;
 
-            const auto* pLightExtra = dynamic_cast<const ZLIGHT*>(pLightGeom->m_pExtraGeom);
+            const auto* pLightExtra = geom_cast<ZLIGHT>(pLightGeom->m_pExtraGeom);
             if (pLightExtra && pLightExtra->m_rMasterLight)
             {
                 ZGEOM* pMaster = ZGEOM::RefToPtr(pLightExtra->m_rMasterLight);
@@ -912,7 +912,7 @@ namespace Glacier
             pOutput->m_aDirectLights[2].m_vColor = {};
         }
 
-        if (auto* pController = dynamic_cast<ZCTRLIKLNKOBJ*>(pBaseGeom->m_pExtraGeom))
+        if (auto* pController = geom_cast<ZCTRLIKLNKOBJ>(pBaseGeom->m_pExtraGeom))
             pController->SetLightReceived(pOutput->m_fTotalIntensity);
     }
 }

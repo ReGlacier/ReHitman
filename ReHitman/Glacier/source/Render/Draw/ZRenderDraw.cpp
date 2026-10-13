@@ -39,12 +39,14 @@
 #include <Glacier/Render/Entry/ZRenderEntryReflectorD3D.h>
 #include <Glacier/Render/Entry/ZRenderEntryRoom.h>
 #include <Glacier/IK/ZLNKOBJ.h>
+#include <Glacier/IK/ZLNKWHANDS.h>
 #include <Glacier/IK/ZBoneModifyBase.h>
 #include <Glacier/Animation/Model.h>
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/System/ZSysMem.h>
 #include <Glacier/ZUniMemory.h>
+#include <bit>
 #include <cstring>
 
 
@@ -1138,8 +1140,12 @@ namespace Glacier
         for (uint32_t i = 0; i < sList.Count(); ++i)
         {
             auto* pEntry = sList.Get(i) ? *sList.Get(i) : nullptr;
-            auto* pBones = dynamic_cast<ZRenderEntryBones*>(pEntry);
-            if (!pBones || !pBones->m_pBaseGeom)
+            if (!pEntry || (pEntry->m_lControl & ZRenderEntry::RE_HASBONES) == 0)
+                continue;
+
+            auto* pBones = static_cast<ZRenderEntryBones*>(pEntry);
+            CalcBoneLightSources(pBones, pBones->GetBonesLightData());
+            if (!pBones->m_pBaseGeom)
                 continue;
 
             auto* pGeom = pBones->m_pBaseGeom->GetGeom();
@@ -1154,9 +1160,6 @@ namespace Glacier
             }
 
             auto* pModelBones = pLinkObject->m_Model->m_Bones;
-            pLinkObject->m_pBoneModify->UpdateGlobalIK(
-                pModelBones, pBones->m_lPrimId, pLinkObject);
-
             const auto* pBindBones = reinterpret_cast<const ZBone*>(
                 ZPrimControlBase::Instance()->GetGlobalPrimBones(pBones->m_lPrimId));
             auto* pDeformBones = reinterpret_cast<float*>(pBones->m_pBoneData + 144);
@@ -1195,14 +1198,14 @@ namespace Glacier
         for (uint32_t i = 0; i < sList.Count(); ++i)
         {
             ZStackArray<ELEMENTS_IN_RENDER_ENTRY_LIST_COUNT, ZRenderEntryGeom*>::iterator it {
-                reinterpret_cast<ZRenderEntryGeom***>(&sList.m_Array[i]) };
+                &sList.m_Array[i] };
             UpdateBoneModifiersListIK(&it);
         }
     }
 
     void ZRenderDraw::UpdateBoneModifiersListIK(ZStackArray<ELEMENTS_IN_RENDER_ENTRY_LIST_COUNT, ZRenderEntryGeom*>::iterator* pIt)
     {
-        if (!pIt || !pIt->current || !*pIt->current || !**pIt->current)
+        if (!pIt || !pIt->current || !*pIt->current)
             return;
 
         UpdateBoneModifiersListIK_IMPL(pIt);
@@ -1211,12 +1214,15 @@ namespace Glacier
     void ZRenderDraw::UpdateBoneModifiersListIK_IMPL(
         ZStackArray<ELEMENTS_IN_RENDER_ENTRY_LIST_COUNT, ZRenderEntryGeom*>::iterator* pIt)
     {
-        if (!pIt || !pIt->current || !*pIt->current || !**pIt->current)
+        if (!pIt || !pIt->current || !*pIt->current)
             return;
 
-        auto* pEntry = **pIt->current;
-        auto* pBonesEntry = dynamic_cast<ZRenderEntryBones*>(pEntry);
-        if (!pBonesEntry || !pBonesEntry->m_pBaseGeom)
+        auto* pEntry = *pIt->current;
+        if ((pEntry->m_lControl & ZRenderEntry::RE_HASBONES) == 0)
+            return;
+
+        auto* pBonesEntry = static_cast<ZRenderEntryBones*>(pEntry);
+        if (!pBonesEntry->m_pBaseGeom)
             return;
 
         auto* pGeom = pBonesEntry->m_pBaseGeom->GetGeom();
@@ -1234,12 +1240,13 @@ namespace Glacier
             pBonesEntry->UpdateActiveNumBones();
 
         const uint32_t lPrim = pBonesEntry->m_lPrimId;
+        ZPrimControlBase::Instance()->GetLocalPrimBonesQuats(lPrim);
         if (pModel->m_BoneCount != static_cast<int>(pModifier->m_lNumActiveBones))
             pModel->m_BoneCount = pModifier->m_lNumActiveBones;
 
         const bool bDoAnimations = pModifier->DoAnimations();
         const bool bNeedsAnimation = pModel->m_Animated || pModel->m_State
-            || (pModel->m_ActiveAnims[0].mode & 7) != 0
+            || pLinkObject->GroundAnimated()
             || pModifier->m_fGlobalScale != 1.0f;
 
         if (bDoAnimations && bNeedsAnimation)
@@ -1252,6 +1259,10 @@ namespace Glacier
 
             pModel->PrepareAnim();
 
+            auto* pHands = geom_cast<ZLNKWHANDS>(pLinkObject);
+            if (pHands)
+                pHands->GetAttachBones(3);
+
             // Blend bones are the animation-space result produced by PrepareAnim.
             // Preserve the root transform above; the engine does the same before
             // evaluating human state and quaternion blending.
@@ -1260,6 +1271,8 @@ namespace Glacier
                 for (int i = 1; i < pModel->m_BoneCount; ++i)
                 {
                     pBones[i]._Quat = pModel->m_BlendBones[i].m_Quat;
+                    pBones[i]._Mat.data[7] = pModel->m_BlendBones[i].m_Blend;
+                    pBones[i]._Mat.data[8] = std::bit_cast<float>(pModel->m_BlendBones[i].m_MagicNr);
                     pBones[i]._Pos = pModel->m_BlendBones[i].m_Pos;
                 }
             }
@@ -1269,19 +1282,24 @@ namespace Glacier
                 if (pModel->m_Poses.m_PoseIdx)
                     pModel->BlendOutPoseWeights();
 
-                const ZHumanState state = *pModel->m_State;
                 pModel->AnimateState(g_pSysInterface->m_pEngineData->m_AnimationManager,
                                      g_pSysInterface->DeltaFrameTime);
+                const ZHumanState state = *pModel->m_State;
                 if (pModel->m_Animated)
                 {
-                    if (pModel->m_BoneCount > 70)
+                    pLinkObject->LocalStateIK();
+                    if (pModel->m_Animated)
                     {
                         Animation::ZAngelBone angelPose;
-                        pModel->LookAt(&angelPose,
-                                       g_pSysInterface->m_pEngineData->m_AnimationManager,
-                                       g_pSysInterface->DeltaFrameTime);
-                        pModel->Bank(g_pSysInterface->DeltaFrameTime);
-                        pModel->StateFit(&angelPose);
+                        if (pModel->m_BoneCount > 70)
+                        {
+                            pModel->LookAt(&angelPose,
+                                           g_pSysInterface->m_pEngineData->m_AnimationManager,
+                                           g_pSysInterface->DeltaFrameTime);
+                            pModel->Bank(g_pSysInterface->DeltaFrameTime);
+                        }
+                        if (pModel->m_Animated)
+                            pModel->StateFit(&angelPose);
                     }
                 }
                 *pModel->m_State = state;
@@ -1290,8 +1308,45 @@ namespace Glacier
             pModel->AnimateQuats(g_pSysInterface->m_pEngineData->m_AnimationManager);
             pModel->BlendQuats();
 
-            if (pModel->m_PoseWeights && pModel->m_Poses.m_PoseIdx)
+            if (pHands)
+            {
+                const uint8_t lDontAnimate = static_cast<uint8_t>(pHands->DontAnimateAttachers());
+                pHands->SetAttachBones(static_cast<uint8_t>(~lDontAnimate));
+                if (lDontAnimate)
+                {
+                    pHands->GetAttachBones(lDontAnimate);
+                    const uint8_t lLeftIndex = pModel->m_BoneIdToIndexLookup[eLHandAttacher];
+                    const uint8_t lRightIndex = pModel->m_BoneIdToIndexLookup[eRHandAttacher];
+                    if (lLeftIndex != eBoneIndexNA && (lDontAnimate & 1) != 0)
+                    {
+                        pBones[lLeftIndex]._Quat = pModel->m_BlendBones[lLeftIndex].m_Quat;
+                        pBones[lLeftIndex]._Pos = pModel->m_BlendBones[lLeftIndex].m_Pos;
+                    }
+                    if (lRightIndex != eBoneIndexNA && (lDontAnimate & 2) != 0)
+                    {
+                        pBones[lRightIndex]._Quat = pModel->m_BlendBones[lRightIndex].m_Quat;
+                        pBones[lRightIndex]._Pos = pModel->m_BlendBones[lRightIndex].m_Pos;
+                    }
+                }
+            }
+
+            if (pModel->m_State && pModel->m_PoseWeights
+                && pModel->m_Poses.m_PoseIdx && pModel->m_BoneCount > 60)
+            {
+                if (pHands)
+                {
+                    Animation::ZAngelBone angelPose;
+                    if (!pModel->m_FaceAnimated && pModel->m_Animated)
+                    {
+                        pModel->EyeLookAt(&angelPose,
+                                          g_pSysInterface->m_pEngineData->m_AnimationManager,
+                                          g_pSysInterface->DeltaFrameTime);
+                    }
+                    pHands->GetPoseEffects(
+                        pModel->m_PoseWeights, pModel->m_Poses.idToPosLookup());
+                }
                 pModel->PoseRotationAndTranslation();
+            }
 
             pBones[0]._Mat.Reset();
             pBones[0]._Pos.Reset();
@@ -1300,9 +1355,6 @@ namespace Glacier
         }
         else
         {
-            // Even when animation is stopped, constraints and active physics must
-            // still be reflected in the render pose.
-            pModel->ModelSpaceBones();
             pModifier->UpdateGlobalIK(pBones, lPrim, pLinkObject);
         }
 

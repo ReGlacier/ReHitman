@@ -214,6 +214,8 @@ namespace Glacier
         SREF PlaySpeechResource(uint32_t lSoundIndex, int lSoundEvent);
         // PC 0x51EFC0
         void StopSpeech(bool bDeleteRefChains);
+        void GetAttachBones(uint8_t lFlags);
+        void SetAttachBones(uint8_t lFlags);
         float GetDamageMultForBone(uint8_t lBodyPart) const;
         void UpdateVisibilityPosition();
 

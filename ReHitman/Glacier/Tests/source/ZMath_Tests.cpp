@@ -123,6 +123,36 @@ TEST(ZMath, mmmul_AllowsInPlaceLeftOperand)
         EXPECT_FLOAT_EQ(inPlace[i], expected[i]);
 }
 
+TEST(ZMath, qmul_MatchesPcComponentOrder)
+{
+    constexpr float h = 0.70710678118f;
+    const float rotateX90[4] = {h, 0.0f, 0.0f, h};
+    const float rotateY90[4] = {0.0f, h, 0.0f, h};
+    float result[4];
+
+    qmul(result, rotateX90, rotateY90);
+
+    EXPECT_NEAR(result[0], 0.5f, 1.0e-6f);
+    EXPECT_NEAR(result[1], 0.5f, 1.0e-6f);
+    EXPECT_NEAR(result[2], 0.5f, 1.0e-6f);
+    EXPECT_NEAR(result[3], 0.5f, 1.0e-6f);
+}
+
+TEST(ZMath, qtran_AllowsInPlaceVector)
+{
+    float quat[4] = {0.2f, -0.3f, 0.4f, std::sqrt(0.71f)};
+    qnorm(quat);
+    const float input[3] = {1.25f, -2.5f, 3.75f};
+    float expected[3];
+    qtran(expected, quat, input);
+
+    float inPlace[3] = {input[0], input[1], input[2]};
+    qtran(inPlace, quat, inPlace);
+
+    for (int i = 0; i < 3; ++i)
+        EXPECT_FLOAT_EQ(inPlace[i], expected[i]);
+}
+
 TEST(ZMath, quattomat_MatchesAxisAngleRotation)
 {
     constexpr float kHalfSqrtTwo = 0.70710678118f;

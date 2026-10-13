@@ -13,7 +13,7 @@ namespace Glacier
 	    // types
 		struct iterator
 		{
-		    T** current;
+		    T* current;
 		};
 
 	    // members
@@ -26,8 +26,8 @@ namespace Glacier
 			Clear();
 		}
 
-		iterator begin() const { return iterator { &m_Array[0] }; }
-		iterator end() const { return iterator { &m_Array[CAPACITY] }; }
+		iterator begin() { return iterator { &m_Array[0] }; }
+		iterator end() { return iterator { &m_Array[m_lNrEntries] }; }
 
 		uint32_t Count() const
 		{

@@ -954,6 +954,38 @@ namespace Glacier
             g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__));
     }
 
+    void ZLNKWHANDS::GetAttachBones(uint8_t lFlags)
+    {
+        const uint8_t lLeftIndex = m_Model->m_BoneIdToIndexLookup[eLHandAttacher];
+        const uint8_t lRightIndex = m_Model->m_BoneIdToIndexLookup[eRHandAttacher];
+        if (lLeftIndex != eBoneIndexNA && (lFlags & 1) != 0)
+        {
+            m_Model->m_BlendBones[lLeftIndex].m_Quat = m_AttachBones[0].m_Quat;
+            m_Model->m_BlendBones[lLeftIndex].m_Pos = m_AttachBones[0].m_Pos;
+        }
+        if (lRightIndex != eBoneIndexNA && (lFlags & 2) != 0)
+        {
+            m_Model->m_BlendBones[lRightIndex].m_Quat = m_AttachBones[1].m_Quat;
+            m_Model->m_BlendBones[lRightIndex].m_Pos = m_AttachBones[1].m_Pos;
+        }
+    }
+
+    void ZLNKWHANDS::SetAttachBones(uint8_t lFlags)
+    {
+        const uint8_t lLeftIndex = m_Model->m_BoneIdToIndexLookup[eLHandAttacher];
+        const uint8_t lRightIndex = m_Model->m_BoneIdToIndexLookup[eRHandAttacher];
+        if (lLeftIndex != eBoneIndexNA && (lFlags & 1) != 0)
+        {
+            m_AttachBones[0].m_Quat = m_Model->m_BlendBones[lLeftIndex].m_Quat;
+            m_AttachBones[0].m_Pos = m_Model->m_BlendBones[lLeftIndex].m_Pos;
+        }
+        if (lRightIndex != eBoneIndexNA && (lFlags & 2) != 0)
+        {
+            m_AttachBones[1].m_Quat = m_Model->m_BlendBones[lRightIndex].m_Quat;
+            m_AttachBones[1].m_Pos = m_Model->m_BlendBones[lRightIndex].m_Pos;
+        }
+    }
+
     void ZLNKWHANDS::GetPoseEffects(float* poseWeights, int16_t* poseIdToIndex)
     {
         if (!m_pPoseAnim)
