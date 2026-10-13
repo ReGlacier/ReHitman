@@ -60,6 +60,65 @@ namespace Hitman
         eBriefingTypeOptional = 6
     };
 
+    // Only PC-confirmed statistics are named; the remaining snapshot bytes stay opaque.
+    struct SLevelStats
+    {
+        uint8_t m_aOpaque00[0x50];
+        uint32_t m_iPolicemenCleanedUp; // +0x50
+        uint8_t m_aOpaque54[0x04];
+        uint32_t m_iCiviliansCleanedUp; // +0x58
+        uint8_t m_aOpaque5C[0x48];
+        uint32_t m_iSuitRetrieval; // +0xA4, a 32-bit nonzero test, not a bool
+        uint8_t m_aOpaqueA8[0x4C];
+        uint32_t m_iCustomWeapons; // +0xF4
+        uint8_t m_aOpaqueF8[0x14];
+    };
+
+    RE_VERIFY_SIZE(SLevelStats, 0x10C);
+    RE_VERIFY_OFFSET(SLevelStats, m_iPolicemenCleanedUp, 0x50);
+    RE_VERIFY_OFFSET(SLevelStats, m_iCiviliansCleanedUp, 0x58);
+    RE_VERIFY_OFFSET(SLevelStats, m_iSuitRetrieval, 0xA4);
+    RE_VERIFY_OFFSET(SLevelStats, m_iCustomWeapons, 0xF4);
+
+    struct SLevelLinkingDifficulty
+    {
+        uint8_t m_aOpaque00[0x15E4];
+        SLevelStats m_sStats; // +0x15E4
+    };
+
+    RE_VERIFY_SIZE(SLevelLinkingDifficulty, 0x16F0);
+    RE_VERIFY_OFFSET(SLevelLinkingDifficulty, m_sStats, 0x15E4);
+
+    struct SLevelLinkingBinding
+    {
+        int iDevice;
+        int iControl;
+    };
+
+    RE_VERIFY_SIZE(SLevelLinkingBinding, 0x08);
+    RE_VERIFY_OFFSET(SLevelLinkingBinding, iDevice, 0x00);
+    RE_VERIFY_OFFSET(SLevelLinkingBinding, iControl, 0x04);
+
+    struct SLevelLinkingProfile
+    {
+        char m_szName[0x40];
+        SLevelLinkingDifficulty m_aDifficulties[4]; // +0x0040
+        uint8_t m_aOpaque5C00[0x04];
+        int m_iDifficulty; // +0x5C04
+        uint8_t m_aOpaque5C08[0x84];
+        SLevelLinkingBinding m_aBindings[32]; // +0x5C8C
+        // Preserve the options payload and trailing profile bytes without interpreting them.
+        uint8_t m_aOpaque5D8C[0x10C];
+    };
+
+    RE_VERIFY_SIZE(SLevelLinkingProfile, 0x5E98);
+    RE_VERIFY_OFFSET(SLevelLinkingProfile, m_szName, 0x0000);
+    RE_VERIFY_OFFSET(SLevelLinkingProfile, m_aDifficulties, 0x0040);
+    RE_VERIFY_OFFSET(SLevelLinkingProfile, m_aOpaque5C00, 0x5C00);
+    RE_VERIFY_OFFSET(SLevelLinkingProfile, m_iDifficulty, 0x5C04);
+    RE_VERIFY_OFFSET(SLevelLinkingProfile, m_aBindings, 0x5C8C);
+    RE_VERIFY_OFFSET(SLevelLinkingProfile, m_aOpaque5D8C, 0x5D8C);
+
     class ZLevelLinking
     {
     public:
@@ -83,11 +142,25 @@ namespace Hitman
         Glacier::zstring GetNextSceneName();
         void ClearSuitcase();
         bool GetNextSceneHideout(bool bResetProfileState);
+        void GetCurrentLevelStats(SLevelStats& stats) const;
+        void GetControlBinding(int iIndex, int& iDevice, int& iControl) const;
+        void SetControlBinding(int iIndex, int iDevice, int iControl, bool bSave);
+        void ResetControlBindings(bool bResetToDefault);
 
         EBriefingDetailType m_eBriefingDetailType; //0x0000
         void* m_pCom; //0x0004
-        uint8_t m_Profile[24216]; //0x0008
+        union
+        {
+            uint8_t m_Profile[24216]; // +0x0008, retained for existing profile serialization
+            SLevelLinkingProfile m_sProfile; // +0x0008
+        };
     }; //Size: 0x5EA0
+
+    RE_VERIFY_SIZE(ZLevelLinking, 0x5EA0);
+    RE_VERIFY_OFFSET(ZLevelLinking, m_eBriefingDetailType, 0x00);
+    RE_VERIFY_OFFSET(ZLevelLinking, m_pCom, 0x04);
+    RE_VERIFY_OFFSET(ZLevelLinking, m_Profile, 0x08);
+    RE_VERIFY_OFFSET(ZLevelLinking, m_sProfile, 0x08);
 
     enum EDifficulty : uint32_t {
         eeROOKIE = 0,

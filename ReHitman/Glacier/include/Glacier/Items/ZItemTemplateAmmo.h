@@ -4,6 +4,7 @@
 #include <Glacier/GlacierFWD.h>
 #include <Glacier/Items/ZItemTemplate.h>
 #include <Glacier/Items/EDamageType.h>
+#include <Glacier/Materials/ZTypedef.h>
 
 namespace Glacier
 {
@@ -35,8 +36,8 @@ namespace Glacier
         virtual int GetProjectilesPerShot();
         virtual float GetNearDamage();
         virtual float GetFarDamage();
-        virtual void GetMaterialEnumId(int* pRes);
-        virtual float GetSplashDamage();
+        virtual TEnumID GetMaterialEnumId();
+        virtual bool GetSplashDamage();
         virtual bool GetCanPenetrate(); //always false :(
         virtual ZGEOM* GetProjectile();
         virtual ZGEOM* GetCartridge();

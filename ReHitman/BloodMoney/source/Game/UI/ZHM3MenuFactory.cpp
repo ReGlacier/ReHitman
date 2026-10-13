@@ -1,5 +1,8 @@
 #include <BloodMoney/Game/UI/ZHM3MenuFactory.h>
 #include <BloodMoney/Game/UI/Elements/ZBackgroundCameraClear.h>
+#include <BloodMoney/Game/UI/Elements/ZButtonConfigurationList.h>
+#include <BloodMoney/Game/UI/Elements/ZLoadGameList.h>
+#include <BloodMoney/Game/UI/Elements/ZOnlineLevelStats.h>
 #include <BloodMoney/Game/UI/Elements/ZCreateProfile.h>
 #include <BloodMoney/Game/UI/Elements/ZEnterProfileName.h>
 #include <BloodMoney/Game/UI/Elements/ZEnumerateProfiles.h>
@@ -28,10 +31,10 @@ namespace Hitman
 {
     ZHM3MenuFactory::ZHM3MenuFactory()
         : m_pProfileList(ZUniMemory::New<ZProfileList>())
-        , m_pLoadGameList(nullptr)
+        , m_pLoadGameList(ZUniMemory::New<ZLoadGameList>())
         , m_pSaveGameList(ZUniMemory::New<ZSaveGameList>())
-        , m_pButtonConfigurationList(nullptr)
-        , m_pOnlineLevelStats(nullptr)
+        , m_pButtonConfigurationList(ZUniMemory::New<ZButtonConfigurationList>())
+        , m_pOnlineLevelStats(ZUniMemory::New<ZOnlineLevelStats>())
         , m_pLevelList(ZUniMemory::New<ZLevelList>())
     {
     }
@@ -39,7 +42,9 @@ namespace Hitman
     ZHM3MenuFactory::~ZHM3MenuFactory()
     {
         ZUniMemory::Delete(m_pProfileList);
+        ZUniMemory::Delete(m_pLoadGameList);
         ZUniMemory::Delete(m_pSaveGameList);
+        ZUniMemory::Delete(m_pButtonConfigurationList);
         ZUniMemory::Delete(m_pLevelList);
     }
 

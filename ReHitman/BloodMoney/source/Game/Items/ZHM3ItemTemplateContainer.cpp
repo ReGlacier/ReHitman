@@ -1,13 +1,23 @@
 #include <BloodMoney/Game/Items/ZHM3ItemTemplateContainer.h>
 
+#include <BloodMoney/Game/Items/ZHM3ItemTool.h>
+#include <BloodMoney/Game/ZHM3GameData.h>
 #include <Glacier/RTP/VirtualTables.h>
 
 namespace Hitman
 {
-    // PC 0x6501B0. Chains to the ZItemTemplateContainer base ctor.
+    // PC 0x6501B0 / initialization body 0x64D470.
     ZHM3ItemTemplateContainer::ZHM3ItemTemplateContainer(const char* psName, Glacier::ZBaseGeom* pBaseGeom)
         : Glacier::ZItemTemplateContainer(psName, pBaseGeom)
+        , m_eHM3ItemType(ZHM3ItemTool::GetHM3Type(psName))
+        , m_nHM3NormalHoldAnimIdx(-1)
+        , m_nHM3RunHoldAnimIdx(-1)
+        , m_nActorHoldAnimIdx(-1)
     {
+        m_szActorHoldAnim = static_cast<const char*>(nullptr);
+        m_szHM3RunHoldAnim = m_szActorHoldAnim;
+        m_szHM3NormalHoldAnim = m_szHM3RunHoldAnim;
+        static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_ItemTemplates.Add(GetRef());
     }
 
     // vtbl slot 12 (RTTI)  PC 0x64D690
@@ -33,6 +43,17 @@ namespace Hitman
     Glacier::ZGEOMCLASSINFO* ZHM3ItemTemplateContainer::GetOldClassInfo() const
     {
         return ZHM3ItemTemplateContainer::m_OldClassInfo;
+    }
+
+    // PC vtable slot 104 uses the shared no-op 0x6F7550.
+    void ZHM3ItemTemplateContainer::CopyData(const Glacier::ZGEOM*)
+    {
+    }
+
+    // PC 0x64D6B0
+    uint32_t ZHM3ItemTemplateContainer::GetItemClassId() const
+    {
+        return 0x100432u;
     }
 
     // PC 0x64D6C0

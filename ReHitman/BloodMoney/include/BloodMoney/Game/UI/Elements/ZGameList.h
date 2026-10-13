@@ -15,7 +15,7 @@ namespace Hitman
         int GetNumOfItems() override;
 
     public:
-        IHM3SaveInterface* m_pSaveInterface; // +0x04
+        IHM3SaveInterface* m_pSaveInterface; // +0x04; acquired by Begin(), not initialized by the PC constructors
     };
 
     RE_VERIFY_SIZE(ZGameList, 0x08);

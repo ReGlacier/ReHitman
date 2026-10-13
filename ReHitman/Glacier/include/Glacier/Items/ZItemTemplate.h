@@ -53,7 +53,7 @@ namespace Glacier
         virtual uint32_t GetItemClassId() const;
         virtual void StateNotify(ZGEOM*, int);
         virtual void SetStates(CCom* pCom);
-        virtual void ModifyState(CCom* pCom);
+        virtual bool ModifyState(CCom* pCom);
         virtual void SetStateGeometry(ZItem* pItem, ZGEOM* pGeom);
         virtual REFTAB* GetAvailableStates() const;
         virtual REFTAB* GetStates() const;

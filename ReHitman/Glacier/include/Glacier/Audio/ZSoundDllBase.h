@@ -19,7 +19,17 @@ namespace Glacier
     struct SAudioEvent;
     struct SAudioEventNoiseLevel;
     struct SExit;
-    struct SSndMsg;
+    // PC 0x4F9690 constructs these fields at stack offsets 0/4/8; XBOX_KL1 confirms their names.
+    struct SSndMsg
+    {
+        ZREF rObject;
+        uint32_t rSound;
+        bool bPreempted;
+        RE_ADD_PADDING(3);
+    };
+    RE_VERIFY_OFFSET(SSndMsg, rSound, 0x4);
+    RE_VERIFY_OFFSET(SSndMsg, bPreempted, 0x8);
+    RE_VERIFY_SIZE(SSndMsg, 0xC);
     struct SSourceStarted;
 
     enum EListenerMode : int32_t

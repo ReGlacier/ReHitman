@@ -1,6 +1,9 @@
 #include <BloodMoney/Game/ZHitman3.h>
 
 #include <BloodMoney/Engine/ZHM3Camera.h>
+#include <BloodMoney/Engine/ZHM3CameraScope.h>
+#include <BloodMoney/Engine/ZHM3OverlayCameraClass.h>
+#include <Glacier/Items/ZItemTemplateAmmo.h>
 
 #include <BloodMoney/Game/Items/ZHM3Item.h>
 #include <BloodMoney/Game/Items/ZHM3ItemAmmo.h>
@@ -26,6 +29,46 @@
 
 namespace Hitman
 {
+    STATIC_GLOBAL_CLASS_INSTANCE_IMPL(int32_t, g_iProjectilesFired, 0x009B3B54, 0);
+
+    // PC 0x62E5D0; camera thunks 0x5DEE80 / 0x5DEE90 and shot statistics helper 0x6AE550.
+    void ZHM3WeaponsControl::OnWeaponFired(Glacier::ZItemWeapon* weapon)
+    {
+        auto* camera = m_pHitman->m_pCameraControl;
+        if (camera->m_eActiveMode == eCameraMode_Scope)
+        {
+            auto* scope = camera->m_pCameraScope;
+            scope->m_fSwayScale += 2.0f * scope->m_fSwayAmp;
+            // PC 0x5ED070 tests the status word at 0xB64, not IsCrouching's different masks.
+            const uint32_t status = static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_Hitman3->m_CurrentStatusExtended;
+            const bool reduced = (status & 0x800u) != 0 || (status & 0x180000u) != 0;
+            const float minimum = reduced ? 0.75f : 1.0f;
+            const float maximum = reduced ? 7.5f : 10.0f;
+            if (scope->m_fSwayScale > maximum)
+                scope->m_fSwayScale = maximum;
+            if (scope->m_fSwayScale <= minimum)
+                scope->m_fSwayScale = minimum;
+            if (camera->m_pActiveSubCamera != nullptr &&
+                !static_cast<ZHM3CameraScope*>(camera->m_pActiveSubCamera)->m_bUseSecondaryCamGeom)
+                camera->m_pOverlayCamera->m_fOverlayEaseInDistance = 25.0f;
+        }
+        auto* level = static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_LevelControl;
+        if (level != nullptr)
+        {
+            auto* baseTemplate = weapon->GetItemTemplate();
+            ZASSERT(baseTemplate != nullptr);
+            ZASSERT((baseTemplate->GetObjectId() & ZHM3ItemTemplateWeapon::m_Mask) == ZHM3ItemTemplateWeapon::m_Id);
+            auto* itemTemplate = static_cast<ZHM3ItemTemplateWeapon*>(weapon->GetItemTemplate());
+            const int key = static_cast<int>(itemTemplate->GetRef());
+            if (auto* entry = level->m_WeaponsFired.Find(&key))
+                ++entry->m_Value;
+            else
+                level->m_WeaponsFired.Put(&key, 1u, true);
+            g_iProjectilesFired += itemTemplate->GetAmmoTemplate(0)->GetProjectilesPerShot();
+        }
+        m_pHitman->FireShotNotify();
+        weapon->GetWeaponTemplate()->GetWeaponType();
+    }
 
     void ZTimeMultEffectControl::Activate(float fWantedTimeMult, float fEaseInSecs, float fEaseOutSecs)
     {
@@ -219,6 +262,12 @@ namespace Hitman
             return static_cast<ZHM3ItemAmmo*>(pItem)->GetHM3ItemType();
 
         return EHM3ItemType::eHM3NoType;
+    }
+
+    // PC 0x5EC4C0: the instruction bytes compare the inventory classification directly with 2.
+    bool ZHitman3::IsDualWeapon(Glacier::ZGEOM* pItem)
+    {
+        return GetItemType(pItem) == EHM3ItemType::eHM3CustomHardballer;
     }
 
     // PC 0x5EC270

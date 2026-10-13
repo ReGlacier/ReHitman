@@ -8,6 +8,8 @@ namespace Hitman
 {
     ZSaveGameList::ZSaveGameList() = default;
 
+    ZSaveGameList::~ZSaveGameList() = default;
+
     void ZSaveGameList::Activate(int iIndex)
     {
         const SGameInfo* pInfo = m_pSaveInterface->GetGameInfo(iIndex);
@@ -21,8 +23,8 @@ namespace Hitman
         const char* pSeparator = std::strchr(sWindow.c_str(), ':');
         if (!pSeparator)
             return;
-        m_sOccupiedWindow = Glacier::zstring(sWindow.c_str(), static_cast<uint32_t>(pSeparator - sWindow.c_str()));
-        m_sEmptyWindow = pSeparator + 1;
+        m_sEmptyWindow = Glacier::zstring(sWindow.c_str(), static_cast<uint32_t>(pSeparator - sWindow.c_str()));
+        m_sOccupiedWindow = pSeparator + 1;
     }
 
     int ZSaveGameList::GetMaxNumOfButtons()

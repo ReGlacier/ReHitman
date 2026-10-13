@@ -38,6 +38,9 @@ namespace Hitman
         RE_VERIFY_SIZE(SDefaultValues, 0x14);
 
         // vftable
+        void ClassInit() override;
+        void LoadObject(Glacier::IInputSerializerStream& stream) override;
+        void SaveObject(Glacier::IOutputSerializerStream& stream) override;
         bool GetCanPenetrate() override;
 
         // data (total size is 0xC0, ZHM3ItemTemplateAmmo size is 0xA8)

@@ -1,6 +1,7 @@
 #include <Glacier/Audio/ZDllSound.h>
 #include <Glacier/Audio/ZSoundGraph.h>
 #include <Glacier/Audio/ZSynth.h>
+#include <Glacier/Audio/ZUpdaterRegistry.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/Geom/ZGEOM.h>
 #include <Glacier/Geom/ZROOM.h>
@@ -218,6 +219,9 @@ namespace Glacier
 
         InitFrame();
         GetDeletedSounds(_sources, deleted);
+        // PC 0x4CA340 dispatches the registry here unless paused.
+        if (!IsPaused())
+            SoundObject::ZUpdaterRegistry::Instance().Invoke();
         GetAudiable(_sources, preAudible, audible, suspended);
         CalcPrioTab(audible, priorities);
         BuildFrame(priorities, deleted, suspended);

@@ -8,7 +8,7 @@
 #include <Glacier/RTP/VirtualTables.h>
 #include <Glacier/ZSTL/StringUtils.h>
 
-#include <cstdio>
+
 
 
 namespace Glacier
@@ -49,7 +49,7 @@ namespace Glacier
         return ZItemTemplateContainer::m_OldClassInfo;
     }
 
-    // vtbl slot 82  PC 0x510080 / PS2 0x27AC7C
+    // vtbl slot 82  PC 0x512920 / PS2 0x27AC7C
     void ZItemTemplateContainer::ClassInit()
     {
         ZGEOM::ClassInit();
@@ -60,36 +60,26 @@ namespace Glacier
         for (ZBaseGeom* pBaseGeom = m_pGroupFirst; pBaseGeom != nullptr; pBaseGeom = pBaseGeom->Next())
         {
             const char* pszName = pBaseGeom->Name();
-            if (pszName != nullptr && Glacier::striwcmp(pszName, "*Pos_Place*"))
+            if (pszName != nullptr && Glacier::striwcmp(pszName, "*Pos_Place*") == 0)
                 ++lMaxItems;
         }
 
         if (!m_bHideItem && lMaxItems != 0)
             m_iMaxNumOfItems = lMaxItems;
 
-        // An empty valid-item list means nothing can ever be placed into the container.
-        if (m_containedItems.Count() == 0)
-        {
-            const char* pszName = Name();
-            if (pszName == nullptr)
-                pszName = "<NONAME>";
-
-            printf("Container: %s Validitem's property is empty, You won't be able to place anything into it!!\n", pszName);
-        }
+        m_containedItems.Count();
     }
 
     // vtbl slot 104  PC 0x5101A0-family / PS2 0x27AB30
     void ZItemTemplateContainer::CopyData(const ZGEOM* Source)
     {
-        ZGROUP::CopyData(Source);
+        ZItemTemplate::CopyData(Source);
 
         if (!Source->IsDerivedFrom<ZItemTemplateContainer>())
             return;
 
         const ZItemTemplateContainer* pSource = static_cast<const ZItemTemplateContainer*>(Source);
 
-        m_iMaxNumOfItems = pSource->m_iMaxNumOfItems;
-        m_bHideItem = pSource->m_bHideItem;
 
         RefRun run;
         pSource->m_containedItems.RunInitNxtRef(&run);

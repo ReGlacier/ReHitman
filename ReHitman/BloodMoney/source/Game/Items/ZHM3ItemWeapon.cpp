@@ -18,48 +18,424 @@
 #include <Glacier/RTP/VirtualTables.h>
 #include <Glacier/ZUniAssert.h>
 
+#include <Glacier/Audio/ZSoundObject.h>
+#include <Glacier/GameBase/ZPlayer.h>
+#include <Glacier/Geom/ZBaseGeom.h>
+#include <Glacier/Items/ZItemTemplateAmmo.h>
+#include <Glacier/Serializer/ISerializerStream.h>
+#include <Glacier/Serializer/IOutputSerializerStream.h>
+#include <BloodMoney/Game/ZHitman3.h>
+#include <BloodMoney/Game/ZHM3GameData.h>
+
 #include <cstring>
+#include <cstdlib>
 
 namespace Hitman
 {
     namespace
     {
-        // PC 0x64E130 walks the "WeaponsGroup" tree with ZGEOM::RecurGetNext and matches
-        // the first ZItemTemplate whose base-geom name equals the script item name.
-        Glacier::ZGEOM* FindItemTemplateByName(Glacier::ZBaseGeom* pBase, const char* pszName)
+        ZHM3ItemTemplateWeapon* CheckedWeaponTemplate(ZHM3ItemWeapon* weapon)
         {
-            for (Glacier::ZBaseGeom* p = pBase; p != nullptr; p = p->Next())
+            auto* itemTemplate = weapon->GetItemTemplate();
+            ZASSERT(itemTemplate != nullptr);
+            ZASSERT((itemTemplate->GetObjectId() & ZHM3ItemTemplateWeapon::m_Mask) == ZHM3ItemTemplateWeapon::m_Id);
+            return static_cast<ZHM3ItemTemplateWeapon*>(weapon->GetItemTemplate());
+        }
+
+        // PC cstrcmp (0x438F70) is a case-insensitive substring search, not strcmp equality.
+        bool ContainsItemName(const char* text, const char* name)
+        {
+            const size_t length = std::strlen(name);
+            const size_t textLength = std::strlen(text);
+            if (textLength < length)
+                return false;
+            for (size_t i = 0; i <= textLength - length; ++i)
             {
-                Glacier::ZGEOM* pGeom = p->GetGeom();
-                if (pGeom == nullptr)
-                    continue;
-                if (pGeom->IsDerivedFrom<Glacier::ZItemTemplate>())
-                {
-                    const char* pszGeomName = p->Name() != nullptr ? p->Name() : "<NONAME>";
-                    if (std::strcmp(pszGeomName, pszName) == 0)
-                        return pGeom;
-                }
-                if (auto* pGroup = Glacier::geom_cast<Glacier::ZGROUP>(pGeom))
-                {
-                    if (Glacier::ZGEOM* pFound = FindItemTemplateByName(pGroup->FirstChild(), pszName))
-                        return pFound;
-                }
+                if (::_memicmp(text + i, name, length) == 0)
+                    return true;
             }
-            return nullptr;
+            return false;
         }
     }
-    // PC 0x650260. Sets the recoil defaults and clears the runtime animation/geometry pointers.
+    // PC 0x650260. Unwritten animation/use/clip/reload fields are deliberately left untouched.
     ZHM3ItemWeapon::ZHM3ItemWeapon(const char* psName, Glacier::ZBaseGeom* pBaseGeom)
         : Glacier::ZItemWeapon(psName, pBaseGeom)
+        , m_fRecoilValues{}
         , m_fRecoilDamping(0.8f)
         , m_fRecoilShotImpact(0.1f)
+        , m_fRecoilMasterValue(0.0f)
         , m_pAnimReload(nullptr)
         , m_pAnimFire(nullptr)
         , m_pAnimChamber(nullptr)
-        , m_pAnimUse(nullptr)
+        , m_vClipPosOld{}
+        , m_bDualWeapon(false)
+        , m_bSixShooter(false)
         , m_pGround(nullptr)
-        , m_pBoneAnim(nullptr)
+        , m_rCurrentSound(0)
     {
+        m_bWantSoundEvent = true; // PC byte write at 0xD9, not the magazine flag at 0xD8.
+    }
+
+    // PC 0x650420 -> 0x650440: only base weapon cleanup.
+    ZHM3ItemWeapon::~ZHM3ItemWeapon() = default;
+
+    // PC 0x64E8C0 / 0x64E940 call ZGEOM directly.
+    void ZHM3ItemWeapon::LoadObject(Glacier::IInputSerializerStream& stream)
+    {
+        Glacier::ZGEOM::LoadObject(stream);
+        if (stream.TestStreamFilter(1u << Glacier::ISerializerStream::CONTENT_SavedGame))
+        {
+            int32_t id;
+            stream.Exchange("m_pBoneAnimId", id);
+            if (m_pGround != nullptr)
+                m_pBoneAnim = m_pGround->IsAnimationRunning(id);
+        }
+    }
+
+    void ZHM3ItemWeapon::SaveObject(Glacier::IOutputSerializerStream& stream)
+    {
+        Glacier::ZGEOM::SaveObject(stream);
+        if (stream.TestStreamFilter(1u << Glacier::ISerializerStream::CONTENT_SavedGame))
+        {
+            int32_t id = m_pBoneAnim != nullptr ? m_pBoneAnim->sequenceId : -1;
+            stream.Exchange("m_pBoneAnimId", id);
+        }
+    }
+
+    // PC 0x650360 / 0x6503A0: PMF mapping, not rendering hooks.
+    int ZHM3ItemWeapon::AnimCallBackToId(ActiveAnimCB callback)
+    {
+        if (callback == static_cast<ActiveAnimCB>(&ZHM3ItemWeapon::ReloadSoundCallback))
+            return 2;
+        if (callback == static_cast<ActiveAnimCB>(&ZHM3ItemWeapon::FireShellCallback))
+            return 5;
+        return Glacier::ZGEOM::AnimCallBackToId(callback);
+    }
+
+    Glacier::ZGEOM::ActiveAnimCB ZHM3ItemWeapon::AnimCallBackFromId(int id)
+    {
+        if (id == 2)
+            return static_cast<ActiveAnimCB>(&ZHM3ItemWeapon::ReloadSoundCallback);
+        if (id == 5)
+            return static_cast<ActiveAnimCB>(&ZHM3ItemWeapon::FireShellCallback);
+        return Glacier::ZGEOM::AnimCallBackFromId(id);
+    }
+
+    // PC 0x64A380, slot 58.
+    bool ZHM3ItemWeapon::WantViewPrimHide(uint8_t, bool) const
+    {
+        auto* hitman = static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_Hitman3;
+        return hitman != nullptr && hitman->IsInScopeMode() && !hitman->m_bFakeScopeMode
+            && hitman->GetRHandWeapon() == this;
+    }
+
+    // PC 0x64BA60, slot 83.
+    void ZHM3ItemWeapon::ClassInit2()
+    {
+        Glacier::ZItemWeapon::ClassInit2();
+        auto* itemTemplate = CheckedWeaponTemplate(this);
+        if (itemTemplate != nullptr && itemTemplate->IsDerivedFrom<ZHM3ItemTemplateWeapon>())
+        {
+            const auto silencer = itemTemplate->GetSilencerType();
+            m_bBeingReloaded = false;
+            if (static_cast<int>(silencer) == 4)
+                m_bWantSoundEvent = false;
+        }
+        else
+            m_bBeingReloaded = false;
+    }
+
+    // PC 0x64DB70, slot 85 is PostClassInit2, not ClassExit.
+    void ZHM3ItemWeapon::PostClassInit2()
+    {
+        Glacier::ZGEOM::PostClassInit2();
+        if (!Glacier::g_pSysInterface->m_pEngineData->m_LoadingGame)
+            m_bVisibleToNPCs = true;
+        if (ZHM3ItemTool::GetHM3Type(this) == EHM3ItemType::eHM3CustomHardballerPickup)
+            m_bVisibleToNPCs = false;
+    }
+
+    // PC 0x64A130 / 0x64A0C0.
+    void ZHM3ItemWeapon::ClassFrameUpdate()
+    {
+        Glacier::ZItemWeapon::ClassFrameUpdate();
+        if (m_bBeingReloaded)
+        {
+            if (m_iClipBoneNr != 0)
+                UpdateMetaKeyEvents();
+            else
+                UpdateReloadShellAnim();
+        }
+    }
+
+    int32_t ZHM3ItemWeapon::ClassCommand(Glacier::ZMSGID message, void* data)
+    {
+        ZASSERT(s_msgActivatePianoWire);
+        if (s_msgActivatePianoWire == message)
+        {
+            if (m_pGround != nullptr)
+                m_pGround->Hide(true);
+            return 0;
+        }
+        ZASSERT(s_msgDeactivatePianoWire);
+        if (s_msgDeactivatePianoWire == message)
+        {
+            if (m_pGround != nullptr)
+                m_pGround->Hide(false);
+            return 0;
+        }
+        return Glacier::ZItemWeapon::ClassCommand(message, data);
+    }
+
+    // PC 0x64BA10 / 0x64A0B0 / 0x64A2C0.
+    void ZHM3ItemWeapon::CopyData(const Glacier::ZGEOM* source)
+    {
+        Glacier::ZItemWeapon::CopyData(source);
+        if ((source->GetObjectId() & m_Mask) == m_Id)
+        {
+            const auto* weapon = static_cast<const ZHM3ItemWeapon*>(source);
+            m_fRecoilDamping = weapon->m_fRecoilDamping;
+            m_fRecoilShotImpact = weapon->m_fRecoilShotImpact;
+            m_fRecoilMasterValue = weapon->m_fRecoilMasterValue;
+        }
+    }
+
+    void ZHM3ItemWeapon::CreateFromTemplate()
+    {
+        Glacier::ZItemWeapon::CreateFromTemplate();
+    }
+
+    // PC 0x64A810 is the shared engine GetTarget thunk, slot 177.
+    bool ZHM3ItemWeapon::GetTarget(Glacier::ZVector3* targetPos)
+    {
+        return Glacier::ZItemWeapon::GetTarget(targetPos);
+    }
+
+    void* ZHM3ItemWeapon::Target()
+    {
+        return &m_vTarget;
+    }
+
+    // PC 0x650300 / 0x64BC10.
+    void ZHM3ItemWeapon::ReloadStart()
+    {
+        Glacier::ZItemWeapon::ReloadStart();
+        if (m_iClipBoneNr != 0 && !static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_Hitman3->m_bOneHandReloading)
+            InitializeMetaKeyEvents(m_pAnimReload);
+        EnableClassCall(16);
+        StartReloadSound(0.0f);
+        m_bBeingReloaded = true;
+    }
+
+    void ZHM3ItemWeapon::ReloadEnd()
+    {
+        Glacier::ZItemWeapon::ReloadEnd();
+        m_MetaKeyEvents.Clear();
+        DisableClassCall(16);
+        m_bBeingReloaded = false;
+    }
+
+    // PC 0x64E550; 500 is a metakey ID, not an animation frame.
+    void ZHM3ItemWeapon::ReloadStartActivateAnimation()
+    {
+        if (m_pAnimReload != nullptr && !static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_Hitman3->m_bOneHandReloading)
+        {
+            if (m_iClipBoneNr != 0)
+            {
+                m_pBoneAnim = m_pGround->ActivateAnim(m_pAnimReload, 1);
+                m_pBoneAnim->AddMetaKeyCallBack(500,
+                    static_cast<ActiveAnimCB>(&ZHM3ItemWeapon::ReloadSoundCallback), 0, 0, GetRef());
+            }
+            else
+            {
+                m_pGround->HideBone(static_cast<uint8_t>(m_pGround->GetBoneNrFromName("w_bone_shell")), true);
+                ActivateReloadAnimSegment(0.0f);
+                m_nCurFrame = -1;
+            }
+        }
+    }
+
+    // PC 0x64A170.
+    void ZHM3ItemWeapon::ActivateReloadAnimSegment(float fromFrame)
+    {
+        if (m_pAnimReload != nullptr)
+        {
+            m_pBoneAnim = nullptr;
+            m_pBoneAnim = m_pGround->ActivateAnimSegment(m_pAnimReload, 259, fromFrame, -1.0f, 1.0f);
+            UpdateReloadShellAnimMetaKeys();
+        }
+    }
+
+    // PC 0x64BFA0, ret 8: enum index and sound-event ID are the only stack arguments.
+    Glacier::SREF ZHM3ItemWeapon::PlayWeaponSound(uint8_t enumIndex, int soundEvent)
+    {
+        if (Glacier::g_pSysInterface->m_pSoundDll == nullptr)
+            return 0;
+        if (!m_bWantSoundEvent)
+            soundEvent = 0;
+        auto* itemTemplate = static_cast<Glacier::ZItemTemplateWeapon*>(GetItemTemplate());
+        const int soundIndex = itemTemplate->m_SoundDef.GetSoundFromEnumIndex(enumIndex);
+        auto* owner = GetItemOwner();
+        Glacier::ZGEOM* location = owner != nullptr ? GetItemOwner()->BaseGeom()->ParentGroup() : this;
+        Glacier::ZMat3x3 mat;
+        Glacier::ZVector3 pos;
+        GetMainItemRootTM(mat.data, pos.Get());
+        location->GetLocalMatPos(mat, pos);
+        if (owner != nullptr && owner->IsDerivedFrom<Glacier::ZPlayer>())
+        {
+            Glacier::ZVector3 direction{0.0f, 0.0f, 1.0f};
+            auto* soundOwner = GetItemOwner();
+            const auto ref = static_cast<Glacier::ZGROUP*>(location)->AddSound3d(
+                direction.Get(), pos.Get(), soundIndex, soundEvent, soundOwner != nullptr ? soundOwner->GetRef() : 0, 0);
+            if (auto* sound = Glacier::g_pSysInterface->m_pEngineData->SRefToPtr(ref))
+            {
+                sound->m_lSoundFlags |= 0x200u;
+                sound->m_vLocalPos.Reset();
+            }
+            return ref;
+        }
+        auto* soundOwner = GetItemOwner();
+        return static_cast<Glacier::ZGROUP*>(location)->AddSound3d(
+            mat.data, pos.Get(), soundIndex, soundEvent, soundOwner != nullptr ? soundOwner->GetRef() : 0, 0);
+    }
+
+    // PC 0x64E840 / 0x64E4F0.
+    void ZHM3ItemWeapon::StartReloadSound(float startOffset)
+    {
+        auto* engine = Glacier::g_pSysInterface->m_pEngineData;
+        if (m_rCurrentSound != 0)
+        {
+            Glacier::ZSoundObject::DestroyAndRelease(engine->SRefToPtr(m_rCurrentSound));
+            m_rCurrentSound = 0;
+        }
+        const auto ref = PlayWeaponSound(3, 10);
+        if (auto* sound = engine->SRefToPtr(ref))
+            sound->SetStartOffset(startOffset);
+        m_rCurrentSound = ref;
+    }
+
+    bool ZHM3ItemWeapon::ReloadSoundCallback(Glacier::Animation::ActiveAnimation*, float, float, uint32_t)
+    {
+        auto* engine = Glacier::g_pSysInterface->m_pEngineData;
+        auto* sound = engine->SRefToPtr(m_rCurrentSound);
+        if (sound == nullptr)
+        {
+            m_rCurrentSound = PlayWeaponSound(3, 10);
+            sound = engine->SRefToPtr(m_rCurrentSound);
+        }
+        if (sound != nullptr)
+            sound->m_lSoundFlags |= 0x20000u;
+        return true;
+    }
+
+    // PC 0x64B280 tail-jumps to virtual slot 216 with the original callback arguments.
+    bool ZHM3ItemWeapon::FireShellCallback(Glacier::Animation::ActiveAnimation* anim, float frame, float deltaFrame, uint32_t bone)
+    {
+        return FireAnimCallback(anim, frame, deltaFrame, bone);
+    }
+
+    // PC 0x64E3C0 / 0x64E3B0.
+    void ZHM3ItemWeapon::FireRound()
+    {
+        Glacier::ZItemWeapon::FireRound();
+        if (auto* owner = GetItemOwner(); owner != nullptr && owner->IsDerivedFrom<ZHitman3>())
+        {
+            float recoil = m_fRecoilShotImpact + m_fRecoilMasterValue;
+            if (recoil >= 1.0f)
+                recoil = 1.0f;
+            m_fRecoilMasterValue = recoil;
+            m_fRecoilValues[4] = recoil;
+            static_cast<ZHitman3*>(owner)->OnWeaponFired(this);
+        }
+        switch (static_cast<int>(CheckedWeaponTemplate(this)->GetSilencerType()))
+        {
+        case 0:
+            PlayWeaponSound(1, 1);
+            if ((std::rand() & 15) == 0)
+                PlayWeaponSound(8, 0);
+            break;
+        case 1: PlayWeaponSound(9, 21); break;
+        case 2: PlayWeaponSound(9, 2); break;
+        case 3: PlayWeaponSound(10, 3); break;
+        case 4: PlayWeaponSound(9, 0); break;
+        }
+    }
+
+    void ZHM3ItemWeapon::EmptyFire()
+    {
+        PlayWeaponSound(0, 2);
+    }
+
+    // PC 0x64BCE0: bind the first casing key to two one-shot callbacks.
+    void ZHM3ItemWeapon::FireRoundActivateAnimation()
+    {
+        if (m_pAnimFire == nullptr)
+            return;
+        m_pBoneAnim = m_pGround->ActivateAnim(m_pAnimFire, 3);
+        const auto bone = m_pGround->GetBoneNrFromName("w_bone_shell");
+        if (bone == 0)
+            return;
+        m_pGround->HideBone(static_cast<uint8_t>(bone), false);
+        auto* manager = Glacier::Animation::instance;
+        const auto* keys = manager->GetMetaKeyData(m_pAnimFire->m_MetaDataOffset);
+        const auto count = manager->GetMetaKeyDataLength(m_pAnimFire->m_MetaDataOffset);
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            if (keys[i].lValue != 13)
+                continue;
+            if (keys[i].lFrame != uint32_t(-1))
+            {
+                m_vClipPosOld.Reset();
+                m_pBoneAnim->AddCallBack(static_cast<float>(static_cast<int32_t>(keys[i].lFrame) - 1),
+                    static_cast<ActiveAnimCB>(&ZHM3ItemWeapon::FireShellCallback), bone, 0, GetRef());
+                m_pBoneAnim->AddCallBack(static_cast<float>(static_cast<int32_t>(keys[i].lFrame)),
+                    static_cast<ActiveAnimCB>(&ZHM3ItemWeapon::FireShellCallback), bone, 0, GetRef());
+            }
+            break;
+        }
+    }
+
+    // PC 0x64A290 / 0x64A320.
+    bool ZHM3ItemWeapon::IsSyringeOrFiberWire()
+    {
+        const int type = static_cast<int>(GetHM3ItemType());
+        return (type >= 51 && type <= 54) || type == 312 || type == 38;
+    }
+
+    void ZHM3ItemWeapon::UpdateRecoil()
+    {
+        m_fRecoilMasterValue *= m_fRecoilDamping;
+        for (uint32_t i = 0; i < 4; ++i)
+            m_fRecoilValues[i] = m_fRecoilValues[i + 1];
+        m_fRecoilValues[4] *= 0.5f;
+    }
+
+    // PC 0x64BE10. Y randomization intentionally includes the additional signed Y factor.
+    void ZHM3ItemWeapon::GetRecoil(Glacier::ZVector2& recoil)
+    {
+        recoil = {};
+        if (m_fRecoilValues[4] >= 0.0001220703125f)
+        {
+            const float strengthX = CheckedWeaponTemplate(this)->GetRecoilStrengthX();
+            const float strengthY = CheckedWeaponTemplate(this)->GetRecoilStrengthY();
+            recoil.x = strengthX * m_fRecoilValues[4];
+            recoil.y = strengthY * m_fRecoilValues[4];
+            const auto mode = CheckedWeaponTemplate(this)->GetRecoilRandom();
+            if (mode == eXRandom || mode == eXYRandom)
+            {
+                const float magnitude = std::fabs(recoil.x);
+                const double random = Glacier::g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__);
+                const double value = (random - 0.5) * magnitude;
+                recoil.x = static_cast<float>(value + value);
+            }
+            if (mode == eYRandom || mode == eXYRandom)
+            {
+                const float magnitude = std::fabs(recoil.y);
+                const double random = Glacier::g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__);
+                const double value = (random - 0.5) * magnitude * recoil.y;
+                recoil.y = static_cast<float>(value + value);
+            }
+        }
     }
 
     // PC 0x64E130.
@@ -97,17 +473,26 @@ namespace Hitman
         if (pszName == nullptr)
             return nullptr;
         Glacier::ZGEOM* pWeaponsGroup = Glacier::ZGEOM::RefToPtr(
-            Glacier::g_pEngineData->GetSceneCom()->GetSceneRef("WeaponsGroup"));
+            Glacier::g_pSysInterface->m_pEngineData->GetSceneCom()->GetSceneRef("WeaponsGroup"));
         if (pWeaponsGroup == nullptr)
             return nullptr;
 
-        auto* pGroup = Glacier::geom_cast<Glacier::ZGROUP>(pWeaponsGroup);
-        Glacier::ZGEOM* pTemplate = pGroup != nullptr ? FindItemTemplateByName(pGroup->FirstChild(), pszName) : nullptr;
-        if (pTemplate == nullptr || pTemplate->FindEvent("Ground*") == nullptr)
+        Glacier::ZBaseGeom* current = pWeaponsGroup->BaseGeom();
+        while (current != nullptr)
+        {
+            auto* geom = current->GetGeom();
+            const bool isTemplate = geom != nullptr
+                ? geom->IsDerivedFrom<Glacier::ZItemTemplate>()
+                : current->IsDerivedFromStdObj(Glacier::ZItemTemplate::m_Id);
+            if (isTemplate && ContainsItemName(current->Name(), pszName))
+                break;
+            pWeaponsGroup->RecurGetNext(&current);
+        }
+        auto* itemTemplate = current != nullptr ? static_cast<Glacier::ZItemTemplate*>(current->GetGeom()) : nullptr;
+        if (itemTemplate == nullptr || itemTemplate->m_pGroupFirst == nullptr || itemTemplate->FindGeom("Ground*", nullptr) == nullptr)
             return nullptr;
-        auto* pItemTemplate = static_cast<Glacier::ZItemTemplate*>(pTemplate);
-        return pItemTemplate->CreateItem(
-            Glacier::g_pEngineData->m_pRoot, Glacier::ZItemTemplate::kItemGroupId, false, false);
+        return itemTemplate->CreateItem(
+            Glacier::g_pSysInterface->m_pEngineData->m_pRoot, Glacier::ZItemTemplate::kItemGroupId, false, false);
     }
 
     // vtbl slot 12 (RTTI)  PC 0x64A080
@@ -173,7 +558,10 @@ namespace Hitman
         ZASSERT(pTemplate != nullptr);
         ZASSERT((pTemplate->GetObjectId() & ZHM3ItemTemplateWeapon::m_Mask) == ZHM3ItemTemplateWeapon::m_Id);
 
-        return static_cast<ZHM3ItemTemplateWeapon*>(pTemplate)->GetHM3ItemType();
+        pTemplate = GetItemTemplate();
+        if ((pTemplate->GetObjectId() & ZHM3ItemTemplateWeapon::m_Mask) == ZHM3ItemTemplateWeapon::m_Id)
+            return static_cast<ZHM3ItemTemplateWeapon*>(pTemplate)->GetHM3ItemType();
+        return EHM3ItemType::eHM3NoType;
     }
 
     // vtbl slot 207  PC 0x64A2D0
@@ -182,9 +570,7 @@ namespace Hitman
         if (m_pAnimChamber == nullptr)
             return;
 
-        ZASSERT(m_pGround != nullptr);
-        if (m_pGround != nullptr)
-            m_pGround->ActivateAnim(m_pAnimChamber, 1);
+        m_pGround->ActivateAnim(m_pAnimChamber, 1);
     }
 
     // vtbl slot 208  PC 0x64A2F0
@@ -197,14 +583,14 @@ namespace Hitman
     }
 
     // vtbl slot 209  PC 0x64BC40
-    const char* ZHM3ItemWeapon::GetAnimNameActorReload()
+    const char* ZHM3ItemWeapon::GetAnimNameActorReload(int nNumOfReloads)
     {
         Glacier::ZItemTemplate* pTemplate = GetItemTemplate();
         ZASSERT(pTemplate != nullptr);
         ZASSERT((pTemplate->GetObjectId() & ZHM3ItemTemplateWeapon::m_Mask) == ZHM3ItemTemplateWeapon::m_Id);
 
-        // The PC build forwards to the template getter with no argument.
-        return static_cast<ZHM3ItemTemplateWeapon*>(pTemplate)->GetAnimNameActorReload(0);
+        // PC tail-jumps to the template's ret-4 getter with the original stack argument.
+        return static_cast<ZHM3ItemTemplateWeapon*>(pTemplate)->GetAnimNameActorReload(nNumOfReloads);
     }
 
     // vtbl slot 210  PC 0x64BC90
@@ -230,9 +616,6 @@ namespace Hitman
             return;
 
         Glacier::Animation::Manager* pManager = Glacier::Animation::instance;
-        if (pManager == nullptr)
-            return;
-
         const Glacier::Animation::ZMetaKey* pMetaKeys = pManager->GetMetaKeyData(pAnim->m_MetaDataOffset);
         const uint32_t lMetaKeyCount = pManager->GetMetaKeyDataLength(pAnim->m_MetaDataOffset);
 
@@ -253,9 +636,6 @@ namespace Hitman
     // vtbl slot 213  PC 0x64DBB0
     void ZHM3ItemWeapon::UpdateMetaKeyEvents()
     {
-        if (m_pBoneAnim == nullptr)
-            return;
-
         while (m_MetaKeyEvents.Count() > 0)
         {
             // Wait until the playing bone animation has reached the earliest queued event.
@@ -400,12 +780,7 @@ namespace Hitman
 
         m_nCurFrame = lFrame;
 
-        if (m_pAnimReload == nullptr || m_pGround == nullptr)
-            return;
-
         Glacier::Animation::Manager* pManager = Glacier::Animation::instance;
-        if (pManager == nullptr)
-            return;
 
         const Glacier::Animation::ZMetaKey* pMetaKeys = pManager->GetMetaKeyData(m_pAnimReload->m_MetaDataOffset);
         const uint32_t lMetaKeyCount = pManager->GetMetaKeyDataLength(m_pAnimReload->m_MetaDataOffset);
@@ -432,10 +807,10 @@ namespace Hitman
     }
 
     // vtbl slot 216  PC 0x64E600
-    void ZHM3ItemWeapon::FireAnimCallback(Glacier::Animation::ActiveAnimation* pAnim, float frame, float deltaFrame, unsigned int lBoneNr)
+    bool ZHM3ItemWeapon::FireAnimCallback(Glacier::Animation::ActiveAnimation* pAnim, float frame, float deltaFrame, unsigned int lBoneNr)
     {
         if (lBoneNr == 0)
-            return;
+            return true;
 
         ZASSERT(m_pGround != nullptr);
         Glacier::ZBoneModifyBase* pBoneModifier = m_pGround->GetBoneModifier();
@@ -455,7 +830,7 @@ namespace Hitman
             TransformRootVector(vPos, mat);
             vPos += vGroundPos;
             m_vClipPosOld = vPos;
-            return;
+            return true;
         }
 
         ZHM3ItemTemplateWeapon* pTemplate = ZHM3ItemTool::GetHM3ItemTemplateWeapon(this);
@@ -497,6 +872,7 @@ namespace Hitman
         (void)pAnim;
         (void)frame;
         (void)deltaFrame;
+        return true;
     }
 
     // vtbl slot 217  PC 0x580400
@@ -505,6 +881,10 @@ namespace Hitman
         return true;
     }
 
+    // PC resolver construction 0x746CA0 / 0x746CC0 (ID words at 0x9B1BB0 / 0x9B1BBC).
+    STATIC_CLASS_VAR_IMPL(ZHM3ItemWeapon, Glacier::ZMessageResolver, s_msgActivatePianoWire, 0x009B1BA8, {"MSG_ACTIVATEPIANOWIRE"});
+    STATIC_CLASS_VAR_IMPL(ZHM3ItemWeapon, Glacier::ZMessageResolver, s_msgDeactivatePianoWire, 0x009B1BB4, {"MSG_DEACTIVATEPIANOWIRE"});
+
 #   pragma region " --- RTTI --- "
     namespace cProperties
     {
@@ -512,14 +892,14 @@ namespace Hitman
         // passed to DECLARE_GEOM_CLASS_IMPL. Game offset -> class offset = +4
         // (ZHM3ItemWeapon::Info.First is 0x80FA10). The PC m_Name pointers are all null, so the
         // names below come from the PS2 records (0x94C560..), which share the same field order for
-        // this class. m_bSixShooter has no PS2 counterpart and keeps its project member name.
+        // this class. The PC-only six-shooter node has an unrecoverable name and remains anonymous.
         static Glacier::RTP::ZDataProperty<uint32_t> CurrentSound{
             .m_Node = {.m_Next = nullptr, .m_Name = "m_rCurrentSound", .m_Filter = 2},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_uint,
             .m_Offset = reinterpret_cast<uint32_t*>(CLASS_PROPERTY(ZHM3ItemWeapon, m_rCurrentSound))};
 
         static Glacier::RTP::ZDataProperty<bool> SixShooter{
-            .m_Node = {.m_Next = CurrentSound, .m_Name = "m_bSixShooter", .m_Filter = 2},
+            .m_Node = {.m_Next = CurrentSound, .m_Name = nullptr, .m_Filter = 2},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_bool,
             .m_Offset = CLASS_PROPERTY(ZHM3ItemWeapon, m_bSixShooter)};
 

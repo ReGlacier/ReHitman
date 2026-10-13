@@ -2,8 +2,12 @@
 #include <Glacier/Audio/ZSoundObjectControllers.h>
 #include <Glacier/Audio/ZDllSound.h>
 #include <Glacier/System/ZSysInterface.h>
+#include <Glacier/Data/ZEngineDataBase.h>
+#include <Glacier/Geom/ZSNDOBJ.h>
+#include <Glacier/ZUniAssert.h>
+#include <Glacier/ZUniMemory.h>
 
-#include <cstring>
+
 
 namespace Glacier
 {
@@ -47,9 +51,28 @@ namespace Glacier
 
     ZSoundObject::~ZSoundObject()
     {
+        // PC 0x4FABE0 stops before clearing controllers and finalizing.
+        Stop();
         if (m_pControllers)
             m_pControllers->Clear();
         Finalize();
+        // PC 0x4FABE0 performs raw heap deallocation of the owned hook buffers, not of this pool slot.
+        for (uint32_t i = 0; i < m_HookStorage.Count(); ++i)
+            ZUniMemory::Free(*m_HookStorage.Get(i));
+        m_HookStorage.Clear();
+    }
+
+    void ZSoundObject::DestroyAndRelease(ZSoundObject* object)
+    {
+        if (object == nullptr)
+            return;
+
+        // PC 0x4F95B0 dispatches DeleteSoundPtr, whose PC 0x4C9B70 forwards the key to DeleteSnd.
+        // Save the key before ending the object lifetime instead of reading it from a destroyed object.
+        const ZREF reference = object->m_lKey;
+        object->~ZSoundObject();
+        if (auto* soundDll = g_pSysInterface ? g_pSysInterface->GetSoundDll() : nullptr)
+            soundDll->DeleteSnd(reference);
     }
 
     void ZSoundObject::Initalize()
@@ -74,8 +97,68 @@ namespace Glacier
         m_lPitch = 0;
     }
 
+    // PC 0x4F9690 is not a no-op. Only missing/closing DLL suppresses finalization.
     void ZSoundObject::Finalize()
     {
+        auto* soundDll = g_pSysInterface ? g_pSysInterface->GetSoundDll() : nullptr;
+        if (soundDll == nullptr || soundDll->Closing())
+            return;
+
+        if (m_rGeomRef != 0)
+        {
+            if (auto* geom = ZGEOM::RefToPtr(m_rGeomRef))
+            {
+                auto* proxy = static_cast<ZSNDOBJ*>(geom);
+                proxy->m_rZSoundRef = 0;
+                proxy->Delete();
+            }
+        }
+        if (m_rMaster != 0)
+        {
+            if (auto* master = soundDll->SRefToPtr(m_rMaster))
+            {
+                // PC decrements only the byte at 0x80; preserve the remaining storage bits.
+                master->m_lActiveSlaves = (master->m_lActiveSlaves & ~0xFFu)
+                    | ((master->m_lActiveSlaves - 1u) & 0xFFu);
+            }
+        }
+        if (m_lChainIdxNotifyTab != 0 && m_rSound != 0)
+        {
+            SSndMsg message{soundDll->SPtrToRef(this), static_cast<uint32_t>(m_rSound), m_fTimeLeft >= 0.1f};
+            soundDll->NotifyStopped(m_lChainIdxNotifyTab, &message);
+        }
+        if (m_lChainIdxNotifyTab != 0)
+            soundDll->FreeRefChain(m_lChainIdxNotifyTab);
+        if (m_lChainIdxCanPlayIn != 0)
+            soundDll->FreeRefChain(m_lChainIdxCanPlayIn);
+        if (m_lChainIdxDontPlayIn != 0)
+            soundDll->FreeRefChain(m_lChainIdxDontPlayIn);
+        if (m_lChainIdxNotifyStarted != 0)
+            soundDll->FreeRefChain(m_lChainIdxNotifyStarted);
+        if (m_lChainIdxSlaves != 0)
+            soundDll->DeleteRefChain(m_lChainIdxSlaves);
+
+        auto& allocator = static_cast<ZDllSound*>(soundDll)->m_AllocRef;
+        uint32_t rebuilt = 0;
+        uint32_t current = m_lChainIdxGroup;
+        while (auto* link = allocator.GetLink(current))
+        {
+            const ZREF reference = link->m_rRef;
+            current = link->m_lNext;
+            if (reference == 0 || reference == m_lKey)
+                continue;
+            rebuilt = soundDll->AddToRefChain(rebuilt, reference);
+            if (auto* member = soundDll->SRefToPtr(reference))
+                member->m_lChainIdxGroup = rebuilt;
+        }
+        if (m_lChainIdxGroup != 0)
+            soundDll->FreeRefChain(m_lChainIdxGroup);
+        m_lChainIdxNotifyTab = 0;
+        m_lChainIdxCanPlayIn = 0;
+        m_lChainIdxDontPlayIn = 0;
+        m_lChainIdxNotifyStarted = 0;
+        m_lChainIdxSlaves = 0;
+        m_lChainIdxGroup = 0;
     }
 
     void ZSoundObject::SetAutoDelete(bool _enabled)
@@ -190,20 +273,26 @@ namespace Glacier
 
         if (soundDll && m_lChainIdxSlaves)
         {
-            soundDll->FreeRefChain(m_lChainIdxSlaves);
+            soundDll->DeleteRefChain(m_lChainIdxSlaves);
             m_lChainIdxSlaves = 0;
         }
 
         if (m_pControllers)
         {
-            // TODO: Finish me after the SoundObject::ZControllers stop/remove API (PC 0x4C43A0, 0x4C4240) is reversed
+            m_pControllers->EndEnabled();
+            if (soundDll != nullptr)
+            {
+                if (auto* packed = soundDll->GetPackedObject(m_lOrigSound))
+                    m_pControllers->RemoveExcept(*packed);
+            }
         }
 
         m_rSound = m_lOrigSound;
 
         if (m_pGroup)
         {
-            // TODO: Finish me after the sound-group channel release (PC 0x5A5920, SSoundGroup::m_Actives) is reversed
+            ZASSERT(soundDll != nullptr);
+            static_cast<ZDllSound*>(soundDll)->ReleaseGroupChannel(*m_pGroup, m_lKey);
         }
         m_pGroup = nullptr;
 

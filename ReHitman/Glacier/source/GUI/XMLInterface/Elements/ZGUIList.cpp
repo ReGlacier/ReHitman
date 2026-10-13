@@ -605,9 +605,8 @@ namespace Glacier
                 m_pDataInterface->GetCellText(iIndex, 0, sText);
                 pButton->SetText(sText.c_str());
 
-                const bool bChecked = m_pDataInterface->GetChecked(iIndex,
-                    &m_VecCheckedWinObjs[i], &m_VecUncheckedWinObjs[i]);
-                SetChecked(bChecked, m_VecUncheckedWinObjs[i], m_VecCheckedWinObjs[i]);
+                const bool bChecked = m_pDataInterface->GetChecked(iIndex);
+                SetChecked(bChecked, m_VecCheckedWinObjs[i], m_VecUncheckedWinObjs[i]);
 
                 ZColorSet* pColorSet = m_pColorSet;
                 const char* pColorSetName = m_pDataInterface->GetColorSet(iIndex);

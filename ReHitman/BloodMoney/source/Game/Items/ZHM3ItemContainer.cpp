@@ -5,6 +5,7 @@
 #include <BloodMoney/Game/ZHM3GameData.h>
 #include <BloodMoney/Game/ZHitman3.h>
 #include <BloodMoney/Game/ZItemUpgradeSelector.h> // sSuitcaseItem
+#include <Glacier/IK/ZLNKOBJ.h>
 #include <Glacier/RTP/VirtualTables.h>
 #include <Glacier/ZUniAssert.h>
 
@@ -39,6 +40,26 @@ namespace Hitman
     Glacier::ZGEOMCLASSINFO* ZHM3ItemContainer::GetOldClassInfo() const
     {
         return ZHM3ItemContainer::m_OldClassInfo;
+    }
+
+    // PC 0x64B940, slot 158; no generic-template fallback.
+    bool ZHM3ItemContainer::VerifyItemTemplate(const Glacier::ZItemTemplate* itemTemplate)
+    {
+        return itemTemplate != nullptr &&
+            (itemTemplate->GetObjectId() & ZHM3ItemTemplateContainer::m_Mask) == ZHM3ItemTemplateContainer::m_Id;
+    }
+
+    // PC 0x649E30
+    void ZHM3ItemContainer::PostClassInit()
+    {
+        Glacier::ZItemContainer::PostClassInit();
+        m_pGround = static_cast<Glacier::ZLNKOBJ*>(FindGeom("Ground*", nullptr));
+    }
+
+    // PC 0x649F00
+    void ZHM3ItemContainer::EnablePickup(bool bEnable)
+    {
+        Glacier::ZItem::EnablePickup(bEnable && !m_bForceUnpickable);
     }
 
     // PC 0x64B970

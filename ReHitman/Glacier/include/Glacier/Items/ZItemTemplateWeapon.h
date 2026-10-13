@@ -47,13 +47,13 @@ namespace Glacier
         void CopyData(const ZGEOM* Source) override;
         ZItem* CreateItem(ZGROUP* pGroup, unsigned int iGeomResourceId, bool bOverrideVisibleForNPC, bool bVisibleForNPC) override;
         uint32_t GetItemClassId() const override;
-        void ModifyState(CCom* pCom) override;
+        bool ModifyState(CCom* pCom) override;
 
         // vftable (ZItemTemplateWeapon-own virtuals, slots [166, 192))
-        virtual void CreateItemAndActuallyUseDestinationParameter(ZGROUP*, unsigned int);
-        virtual void DestroyItem(ZItem*); //actually not destroying anything :sadpeppe:
+        virtual ZItem* CreateItemAndActuallyUseDestinationParameter(ZGROUP*, unsigned int);
+        virtual void DestroyItem(ZItem*);
         virtual float GetRecoil();
-        virtual bool CanHaveMagazines(); //returns same to CanFireProjectiles
+        virtual bool CanHaveMagazines();
         virtual bool CanFireProjectiles();
         virtual void SetCanFireProjectiles(bool);
         virtual bool HasSniperMode();

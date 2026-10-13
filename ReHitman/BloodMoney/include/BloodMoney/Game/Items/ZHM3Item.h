@@ -21,13 +21,28 @@ namespace Hitman
         void GetObjectIdAndMask(uint32_t& id, uint32_t& mask) const override;
         Glacier::ZGEOMCLASSINFO* GetOldClassInfo() const override;
 
+        void ClassInit() override;
+        void PostClassInit() override;
+        void EnablePickup(bool bEnable) override;
+        bool VerifyItemTemplate(const Glacier::ZItemTemplate* itemTemplate) override;
+
         // vftable
         virtual EHM3ItemType GetHM3ItemType();
         virtual void OverrideItemType(EHM3ItemType itemType);
         virtual void UseItemActivateAnimation();
 
         // methods
+        const char* Name() const;
+        uint32_t RemoveBite();
+        uint32_t GetNumBites();
         void RestoreBites(uint32_t numBites);
+        void GetPropertyPoisonInfected(bool& value);
+        void GetPropertyAnasteticInfected(bool& value);
+        void GetPropertyAphrodiciacInfected(bool& value);
+        void SetPropertyPoisonInfected(const bool& value);
+        void SetPropertyAnasteticInfected(const bool& value);
+        void SetPropertyAphrodiciacInfected(const bool& value);
+        void ClearInfection();
 
         // data (total size is 0x9C, ZItem size is 0x84)
         Glacier::ZLNKOBJ* m_pGround;

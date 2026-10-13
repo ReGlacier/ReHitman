@@ -37,6 +37,12 @@ namespace Hitman
         return ZHM3ItemTemplateAmmo::m_OldClassInfo;
     }
 
+    // PC 0x64A8F0
+    uint32_t ZHM3ItemTemplateAmmo::GetItemClassId() const
+    {
+        return 0x100434u;
+    }
+
     // PC 0x64A900
     EHM3ItemType ZHM3ItemTemplateAmmo::GetHM3ItemType()
     {

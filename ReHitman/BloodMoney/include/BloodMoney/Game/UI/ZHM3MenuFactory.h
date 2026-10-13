@@ -31,6 +31,9 @@ namespace Hitman
 
     RE_VERIFY_SIZE(ZHM3MenuFactory, 0x1C);
     RE_VERIFY_OFFSET(ZHM3MenuFactory, m_pProfileList, 0x04);
+    RE_VERIFY_OFFSET(ZHM3MenuFactory, m_pLoadGameList, 0x08);
     RE_VERIFY_OFFSET(ZHM3MenuFactory, m_pSaveGameList, 0x0C);
+    RE_VERIFY_OFFSET(ZHM3MenuFactory, m_pButtonConfigurationList, 0x10);
+    RE_VERIFY_OFFSET(ZHM3MenuFactory, m_pOnlineLevelStats, 0x14);
     RE_VERIFY_OFFSET(ZHM3MenuFactory, m_pLevelList, 0x18);
 }

@@ -21,6 +21,9 @@ namespace Hitman
         void GetObjectIdAndMask(uint32_t& id, uint32_t& mask) const override;
         Glacier::ZGEOMCLASSINFO* GetOldClassInfo() const override;
 
+        void PostClassInit() override;
+        bool VerifyItemTemplate(const Glacier::ZItemTemplate* itemTemplate) override;
+
         // vftable
         virtual EHM3ItemType GetHM3ItemType();
     };

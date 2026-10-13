@@ -20,7 +20,7 @@ namespace Glacier
         virtual void Click(int iIndex, eZWUserEvents eEvent);
         virtual void Activate(int iIndex);
         virtual void SelectItem(int iIndex);
-        virtual bool GetChecked(int iIndex, ZStaticVector<ZWINOBJ*, 8>* pChecked, ZStaticVector<ZWINOBJ*, 8>* pUnchecked);
+        virtual bool GetChecked(int iIndex);
         virtual void FocusChanged(int iIndex);
         virtual void Begin() = 0;
         virtual int GetNumOfItems() = 0;
@@ -51,7 +51,7 @@ namespace Glacier
     {
     }
 
-    inline bool ZListDataInterface::GetChecked(int, ZStaticVector<ZWINOBJ*, 8>*, ZStaticVector<ZWINOBJ*, 8>*)
+    inline bool ZListDataInterface::GetChecked(int)
     {
         return false;
     }

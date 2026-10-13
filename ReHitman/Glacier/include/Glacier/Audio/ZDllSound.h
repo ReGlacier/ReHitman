@@ -159,6 +159,7 @@ namespace Glacier
 
         // methods
         ZDllSound();
+        bool ReleaseGroupChannel(SSoundGroup& group, ZREF reference);
         void AppendSourceCommand(ZSoundObject* _object, ZREF _soundRef, SWave* _wave);
         // Reads the per-scene stream wave filename out of the packed sound bank
         // (PC ZDllSound::GetStreamFilename, 0x4C7EC0). Returns a pointer into
@@ -188,7 +189,12 @@ namespace Glacier
         bool m_bStopMemStream;
         RE_ADD_PADDING(0x19);
         int32_t m_lFmvVolume;
-        RE_ADD_PADDING(0x14);
+        RE_ADD_PADDING(0x0C);
+        bool m_bEnableDiscWarning;
+        bool m_bEnvMorph;
+        bool m_bPaused;
+        RE_ADD_PADDING(1);
+        TIMETYPE m_fPauseTime;
         bool m_bSoundInitialized;
         RE_ADD_PADDING(0x0B);
         char* m_pSynthCmdBuffer;
@@ -223,6 +229,10 @@ namespace Glacier
     RE_VERIFY_OFFSET(ZDllSound, m_bStartMemStream, 0x506C);
     RE_VERIFY_OFFSET(ZDllSound, m_bStopMemStream, 0x506E);
     RE_VERIFY_OFFSET(ZDllSound, m_lFmvVolume, 0x5088);
+    RE_VERIFY_OFFSET(ZDllSound, m_bEnableDiscWarning, 0x5098);
+    RE_VERIFY_OFFSET(ZDllSound, m_bEnvMorph, 0x5099);
+    RE_VERIFY_OFFSET(ZDllSound, m_bPaused, 0x509A);
+    RE_VERIFY_OFFSET(ZDllSound, m_fPauseTime, 0x509C);
     RE_VERIFY_OFFSET(ZDllSound, m_bSoundInitialized, 0x50A0);
     RE_VERIFY_OFFSET(ZDllSound, m_pSynthCmdBuffer, 0x50AC);
     RE_VERIFY_OFFSET(ZDllSound, m_pSynthCmd, 0x50B0);

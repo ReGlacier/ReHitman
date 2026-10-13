@@ -1,19 +1,24 @@
 #include <BloodMoney/Game/Items/ZHM3ItemTemplateWeapon.h>
 
+#include <BloodMoney/Game/Items/ZHM3ItemTool.h>
 #include <Glacier/Geom/ZGEOM.h>
 #include <Glacier/IK/ZLNKOBJ.h>
 #include <Glacier/Items/ZItemTemplateAmmo.h>
 #include <Glacier/RTP/VirtualTables.h>
 #include <Glacier/ZUniAssert.h>
 
-#include <cstdio>
-
 namespace Hitman
 {
+    // PC 0x64D820
     ZHM3ItemTemplateWeapon::ZHM3ItemTemplateWeapon(const char* psName, Glacier::ZBaseGeom* pBaseGeom)
         : Glacier::ZItemTemplateWeapon(psName, pBaseGeom)
+        , m_eHM3ItemType(ZHM3ItemTool::GetHM3Type(psName))
         , m_pClipParticleControl(nullptr)
-        , m_pFireShellParticleControl(nullptr)
+        , m_eHM3RecoilRandom(EHM3RecoilRandom::eNoRandom)
+        , m_fRecoilStrengthX(0.0f)
+        , m_fRecoilStrengthY(0.0f)
+        , m_eScope(EHM3WeaponScope::eNoScope)
+        , m_eSilencerType(ESilencerType::eNotSilent)
     {
     }
 
@@ -49,7 +54,7 @@ namespace Hitman
     }
 
     // vtbl slot 193  PC 0x64D8E0. The PC returns the EHM3RecoilRandom value stored at +0x16C.
-    float ZHM3ItemTemplateWeapon::GetRecoilRandom()
+    EHM3RecoilRandom ZHM3ItemTemplateWeapon::GetRecoilRandom()
     {
         return m_eHM3RecoilRandom;
     }
@@ -67,15 +72,15 @@ namespace Hitman
     }
 
     // vtbl slot 196  PC 0x69D5C0 (shared "return 0" stub)
-    void* ZHM3ItemTemplateWeapon::GetLaserIndicator()
+    bool ZHM3ItemTemplateWeapon::GetLaserIndicator()
     {
-        return nullptr;
+        return false;
     }
 
     // vtbl slot 197  PC 0x69D5C0 (shared "return 0" stub)
-    void* ZHM3ItemTemplateWeapon::GetRedDot()
+    bool ZHM3ItemTemplateWeapon::GetRedDot()
     {
-        return nullptr;
+        return false;
     }
 
     // vtbl slot 198  PC 0x649FE0. True for the custom sniper and for the whole sniper-rifle range.
@@ -113,15 +118,15 @@ namespace Hitman
     }
 
     // vtbl slot 202  PC 0x64A760. The PC returns the ZAnimVariationHandle stored at +0x15C.
-    int ZHM3ItemTemplateWeapon::Get1stPersonAimId()
+    Glacier::ZAnimVariationHandle ZHM3ItemTemplateWeapon::Get1stPersonAimId()
     {
-        return m_1stPersonAimId.iIndex;
+        return m_1stPersonAimId;
     }
 
     // vtbl slot 203  PC 0x649390. The PC returns the ZAnimVariationHandle stored at +0x15E.
-    int ZHM3ItemTemplateWeapon::Get1stPersonRecoilId()
+    Glacier::ZAnimVariationHandle ZHM3ItemTemplateWeapon::Get1stPersonRecoilId()
     {
-        return m_1stPersonRecoilId.iIndex;
+        return m_1stPersonRecoilId;
     }
 
     // vtbl slot 204  PC 0x64B2F0
@@ -142,10 +147,31 @@ namespace Hitman
         return bClip ? m_pClipParticleControl : m_pFireShellParticleControl;
     }
 
-    // vtbl slot 4  PC 0x649A70. The PC calls the shared "return 1" PostLoad stub.
+    // PC 0x4636F0: both RTP getters deliberately assert; they are not readable properties.
+    void ZHM3ItemTemplateWeapon::GetClipParticle(Glacier::ZGEOMREF&)
+    {
+        ZASSERT(false);
+    }
+    void ZHM3ItemTemplateWeapon::GetFireShellParticle(Glacier::ZGEOMREF&)
+    {
+        ZASSERT(false);
+    }
+
+    // PC 0x69F740 / 0x69F760
+    void ZHM3ItemTemplateWeapon::SetClipParticle(const Glacier::ZGEOMREF& value)
+    {
+        m_pClipParticleControl = static_cast<ZHM3ClipParticleControl*>(Glacier::ZGEOM::RefToPtr(value.GetRef()));
+    }
+    void ZHM3ItemTemplateWeapon::SetFireShellParticle(const Glacier::ZGEOMREF& value)
+    {
+        m_pFireShellParticleControl = static_cast<ZHM3ClipParticleControl*>(Glacier::ZGEOM::RefToPtr(value.GetRef()));
+    }
+
+    // vtbl slot 4  PC 0x649A70 -> shared base PostLoad (0x489C50).
     bool ZHM3ItemTemplateWeapon::PostLoad(Glacier::ISerializerStream& stream)
     {
-        return Glacier::ZSerializable::PostLoad(stream);
+        Glacier::ZSerializable::PostLoad(stream);
+        return true;
     }
 
     // vtbl slot 82  PC 0x649F20
@@ -163,16 +189,27 @@ namespace Hitman
 
         Glacier::ZAnimTemplatesNames names;
         if (!names.Init())
-        {
-            printf("Couldn't find anim templates names...\n");
             return;
-        }
 
         if (*m_pAnimName1stPersonAim)
             names.FindAnimVariationHandle(m_1stPersonAimId, m_pAnimName1stPersonAim.c_str());
 
         if (*m_pAnimName1stPersonRecoil)
             names.FindAnimVariationHandle(m_1stPersonRecoilId, m_pAnimName1stPersonRecoil.c_str());
+    }
+
+    // vtbl slot 104  PC 0x64B9B0
+    void ZHM3ItemTemplateWeapon::CopyData(const Glacier::ZGEOM* source)
+    {
+        Glacier::ZItemTemplateWeapon::CopyData(source);
+        if ((source->GetObjectId() & m_Mask) == m_Id)
+        {
+            const auto* weapon = static_cast<const ZHM3ItemTemplateWeapon*>(source);
+            m_eHM3ItemType = weapon->m_eHM3ItemType;
+            m_eHM3RecoilRandom = weapon->m_eHM3RecoilRandom;
+            m_fRecoilStrengthX = weapon->m_fRecoilStrengthX;
+            m_fRecoilStrengthY = weapon->m_fRecoilStrengthY;
+        }
     }
 
     // vtbl slot 172  PC 0x64A000
@@ -223,8 +260,20 @@ namespace Hitman
             .m_Offset = CLASS_PROPERTY(ZHM3ItemTemplateWeapon, m_eSilencerType),
             .m_Info = &SilencerTypeInfo};
 
+        // PC-only node 0x817368 has no recoverable name in the database/PS2 property chain.
+        static Glacier::RTP::ZVirtualProperty<Glacier::ZGEOMREF> FireShellParticle{
+            .m_Node = {.m_Next = SilencerType, .m_Name = nullptr, .m_Filter = 1},
+            .m_VirtualTable = &Glacier::RTP::VirtualTables::Virtual_ZGEOMREF,
+            .m_Get = &ZHM3ItemTemplateWeapon::GetFireShellParticle,
+            .m_Set = &ZHM3ItemTemplateWeapon::SetFireShellParticle};
+        static Glacier::RTP::ZVirtualProperty<Glacier::ZGEOMREF> ClipParticle{
+            .m_Node = {.m_Next = FireShellParticle, .m_Name = "ClipParticle", .m_Filter = 1},
+            .m_VirtualTable = &Glacier::RTP::VirtualTables::Virtual_ZGEOMREF,
+            .m_Get = &ZHM3ItemTemplateWeapon::GetClipParticle,
+            .m_Set = &ZHM3ItemTemplateWeapon::SetClipParticle};
+
         static Glacier::RTP::ZDataProperty<float> PelvisLeftRight{
-            .m_Node = {.m_Next = SilencerType, .m_Name = "m_PelvisLeftRight", .m_Filter = 1},
+            .m_Node = {.m_Next = ClipParticle, .m_Name = "m_PelvisLeftRight", .m_Filter = 1},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_float,
             .m_Offset = CLASS_PROPERTY(ZHM3ItemTemplateWeapon, m_PelvisLeftRight)};
 

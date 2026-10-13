@@ -119,7 +119,7 @@ namespace Glacier
 
     ZItem* ZItemTemplate::CreateItemAndActuallyUseDestinationParameter(ZGROUP* pGroup, unsigned int iGeomResourceId, bool bOverrideVisibleForNPC, bool bVisibleForNPC)
     {
-        return CreateItem(pGroup, iGeomResourceId, bOverrideVisibleForNPC, bVisibleForNPC);
+        return ZItemTemplate::CreateItem(pGroup, iGeomResourceId, bOverrideVisibleForNPC, bVisibleForNPC);
     }
 
     uint32_t ZItemTemplate::GetItemClassId() const
@@ -135,7 +135,7 @@ namespace Glacier
         {
             if (lStates & 1)
             {
-                uint32_t* pRef = m_pStates->Add(static_cast<uint32_t>(1u << i));
+                uint32_t* pRef = m_pStates->Add(static_cast<uint32_t>(1u << (i & 31)));
                 *pRef = pGeom->GetRef();
             }
 
@@ -174,9 +174,10 @@ namespace Glacier
         }
     }
 
-    void ZItemTemplate::ModifyState(CCom* /*pCom*/)
+    // PC slot 152, shared return-true implementation 0x489C50.
+    bool ZItemTemplate::ModifyState(CCom*)
     {
-        // PC resolves this vtable slot to the shared do-nothing "return 1" stub.
+        return true;
     }
 
     void ZItemTemplate::SetStateGeometry(ZItem* pItem, ZGEOM* pGeom)
@@ -197,9 +198,9 @@ namespace Glacier
             m_pStates->RunInitNxtRef(&Run);
             for (uint32_t i = m_pStates->RunNxtRef(&Run); Run._RunPtr != nullptr; i = m_pStates->RunNxtRef(&Run))
             {
-                if (((1u << i) & lSeen) == 0)
+                if (((1u << (i & 31)) & lSeen) == 0)
                 {
-                    lSeen |= (1u << i);
+                    lSeen |= (1u << (i & 31));
                     pResult->Add(i);
                 }
             }

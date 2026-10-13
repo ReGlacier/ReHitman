@@ -4,6 +4,7 @@
 #include <Glacier/GlacierFWD.h>
 #include <Glacier/Animation/ZAnimVariationHandle.h>
 #include <Glacier/Items/EWeaponOperation.h>
+#include <Glacier/RTP/PropertyTypes.h>
 #include <BloodMoney/Game/Items/ZHM3ItemTemplateWeapon.h>
 #include <BloodMoney/Game/Items/ESilencerType.h>
 #include <BloodMoney/Game/Items/EScopeType.h>
@@ -24,6 +25,26 @@ namespace Hitman
 
         // methods
         ZHM3ItemWeaponCustomTemplate(const char* psName, Glacier::ZBaseGeom* pBaseGeom);
+        ~ZHM3ItemWeaponCustomTemplate() override;
+        bool PostLoad(Glacier::ISerializerStream& stream) override;
+        void LoadObject(Glacier::IInputSerializerStream& stream) override;
+        void SaveObject(Glacier::IOutputSerializerStream& stream) override;
+        void ClassInit() override;
+        void CopyData(const Glacier::ZGEOM* source) override;
+        uint32_t GetItemClassId() const override;
+        bool HasSniperMode() override;
+        float GetTimeBetweenShots() override;
+        float GetMuzzleVelocity() override;
+        float GetNearRange() override;
+        float GetFarRange() override;
+        float GetPrecisionDegrees() override;
+        int GetDefaultProjectilesPerMagazine() override;
+        bool GetLaserIndicator() override;
+        bool GetRedDot() override;
+        ESilencerType GetSilencerType() override;
+        Glacier::ZAnimVariationHandle Get1stPersonRecoilId() override;
+        const char* GetAnimNameActorReload(int nNumOfReloads) override;
+        void* GetClipParticleControl(bool bHasMagazine) override;
 
         // vtbl (RTTI)
         const Glacier::RTP::ZPropertyInfo& GetProperties() const override;
@@ -77,18 +98,22 @@ namespace Hitman
         virtual void* GetCustomData();
         virtual void SetMuzzleVelocity(float);
 
-        /// api (PC). Kept non-virtual so the verified vtable/layout is untouched.
 
-        // PC 0x653AF0 (declared through the PS2 spin as ZHM3ItemWeaponCustomTemplate::ApplyUpgrades,
-        // PS2 0x5E4134): walks m_pUpgrades and applies every present upgrade to pCustomGun.
-        void ApplyUpgrades(ZHM3ItemWeaponCustom* pCustomGun);
-        // PC 0x64A4B0. Restores the live weapon/template fields from m_DefaultValues.
+        void SetupDefaultValues();
         void ApplyDefaultValues();
-        // PC 0x64C2C0. Clears m_pUpgrades and restores the stored default values.
         void ClearUpgrades();
-        // PC 0x64A720. Returns the (base template) impact.
         float GetImpact() const;
         bool HasUpgrade(int upgrade) const;
+        void SetWeaponOperation(Glacier::WEAPONOPERATION operation);
+        void SetNearRange(float fRange);
+        void SetFarRange(float fRange);
+        void SetImpact(float fImpact);
+        void SetTimeBetweenShots(float fTime);
+        void ExchangeSavedGameData(Glacier::ISerializerStream& stream);
+        void GetLargeClipParticle(Glacier::ZGEOMREF& value);
+        void SetLargeClipParticle(const Glacier::ZGEOMREF& value);
+        void GetShellParticle(Glacier::ZGEOMREF& value);
+        void SetShellParticle(const Glacier::ZGEOMREF& value);
 
         /// data (total size is 0x1FC, base size is 0x1A0)
         Glacier::REFTAB* m_pUpgrades;
@@ -98,5 +123,11 @@ namespace Hitman
         SDefaultValues m_DefaultValues;
         Glacier::ZAnimVariationHandle m_CustomHBAnimHandle;
     };
-    RE_VERIFY_SIZE(ZHM3ItemWeaponCustomTemplate, 0x1FC); // Verfied
+    RE_VERIFY_SIZE(ZHM3ItemWeaponCustomTemplate, 0x1FC);
+    RE_VERIFY_OFFSET(ZHM3ItemWeaponCustomTemplate, m_pUpgrades, 0x1A0);
+    RE_VERIFY_OFFSET(ZHM3ItemWeaponCustomTemplate, m_pLargeClipParticleControl, 0x1A4);
+    RE_VERIFY_OFFSET(ZHM3ItemWeaponCustomTemplate, m_pShellParticleControl, 0x1A8);
+    RE_VERIFY_OFFSET(ZHM3ItemWeaponCustomTemplate, m_CustomData, 0x1AC);
+    RE_VERIFY_OFFSET(ZHM3ItemWeaponCustomTemplate, m_DefaultValues, 0x1C0);
+    RE_VERIFY_OFFSET(ZHM3ItemWeaponCustomTemplate, m_CustomHBAnimHandle, 0x1F8);
 }

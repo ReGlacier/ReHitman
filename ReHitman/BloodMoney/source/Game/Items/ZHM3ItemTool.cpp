@@ -23,7 +23,7 @@ namespace Hitman
 
         // PC 0x8031E0 (`g_aHM3ItemTypeNameList`): ordered by item type; maps each EHM3ItemType to
         // its script/editor name. The table is also read by HM3 routines outside this class
-        // (e.g. ZHM3ItemWeapon::GetBloodyVersionOfWeapon, sub_649C60) that are not reversed yet.
+        // (e.g. ZHM3ItemWeapon::GetBloodyVersionOfWeapon and ZHM3Item::Name).
         const SHM3ItemTypeName g_aHM3ItemTypeNameList[] =
         {
             { EHM3ItemType::eHM3NoType, "NoType" },
@@ -145,7 +145,7 @@ namespace Hitman
             { EHM3ItemType::eHM3FoodBottleBaklava, "Food_BottleBaklava_01" },
             { EHM3ItemType::eHM3FoodBottleChampagne, "Food_BottleChampagne_01" },
             { EHM3ItemType::eHM3FoodBottleCleanser, "Food_BottleCleanser_01" },
-            { EHM3ItemType::eHM3FoodBottleLiqour, "Food_BottleLiquor_01" },
+            { EHM3ItemType::eHM3FoodBottleLiqour, "Food_BottleLiqour_01" },
             { EHM3ItemType::eHM3FoodBottleMartini, "Food_BottleMartini_01" },
             { EHM3ItemType::eHM3FoodBottlePort, "Food_BottlePort_01" },
             { EHM3ItemType::eHM3FoodBottleVodka, "Food_BottleVodka_01" },
@@ -253,7 +253,7 @@ namespace Hitman
             { EHM3ItemType::eHM3ItemKeyCardHitman, "Item_KeyCard_Hitman_01" },
             { EHM3ItemType::eHM3ItemmedicineTray, "Item_medicineTray_01" },
             { EHM3ItemType::eHM3ItemVoiceRecorder, "Item_VoiceRecorder_01" },
-            { EHM3ItemType::eHM3ItemKeyCardAfrikaaner, "Item_KeyCard_Afrikaner_01" },
+            { EHM3ItemType::eHM3ItemKeyCardAfrikaaner, "Item_KeyCard_Afrikaaner_01" },
             { EHM3ItemType::eHM3ItemMicrophone, "Item_Microphone_01" },
             { EHM3ItemType::eHM3ItemPaintbrush, "Item_Paintbrush_01" },
             { EHM3ItemType::eHM3ItemBook, "Item_Book_01" },

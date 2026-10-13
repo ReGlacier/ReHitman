@@ -2,6 +2,7 @@
 
 #include <Glacier/ScriptEngine/ScriptEngine.h>
 #include <Glacier/Runtime/Macro.h>
+#include <Glacier/RTP/VirtualTables.h>
 
 
 namespace Glacier
@@ -54,5 +55,11 @@ namespace Glacier
         SendItemWatch(this, kScriptSendItemWatchPutdown, 1);
     }
 
-    DEFINE_ROUT_CLASS(ZItemWatch, ZItem, ItemWatch, 0, 0, 0x00813EB0, nullptr, ZEventBase);
+    // PC 0x813E9C, encoded +0x2C -> object +0x30; stripped name, filter 3.
+    static RTP::ZDataProperty<REFTAB> Receivers{
+        .m_Node = {.m_Next = nullptr, .m_Name = nullptr, .m_Filter = 3},
+        .m_VirtualTable = &RTP::VirtualTables::Data_REFTAB,
+        .m_Offset = CLASS_PROPERTY(ZItemWatch, m_Receivers)};
+
+    DEFINE_ROUT_CLASS(ZItemWatch, ZItem, ItemWatch, 0, 0, 0x00813EB0, Receivers, ZEventBase);
 }

@@ -4,6 +4,8 @@
 #include <Glacier/Audio/ZSoundGraph.h>
 #include <Glacier/Audio/ZSynth.h>
 #include <Glacier/Audio/ZSynthDS.h>
+#include <Glacier/Audio/ZSoundObjectControllers.h>
+#include <Glacier/Audio/ZUpdaterRegistry.h>
 #include <Tests/EngineFixture.h>
 #include <Glacier/ZSTL/ZBlockAlloc.h>
 #include <Glacier/ZUniMemory.h>
@@ -55,6 +57,120 @@ namespace
         bool m_bRendered = false;
         bool m_bStarted = false;
     };
+
+    class ScopedSoundDllBinding
+    {
+    public:
+        ScopedSoundDllBinding(ZSysInterface& sys, ZSoundDllBase* soundDll)
+            : m_Sys(sys), m_Previous(sys.m_pSoundDll)
+        {
+            m_Sys.m_pSoundDll = soundDll;
+        }
+
+        ~ScopedSoundDllBinding()
+        {
+            m_Sys.m_pSoundDll = m_Previous;
+        }
+
+    private:
+        ZSysInterface& m_Sys;
+        ZDllBase* m_Previous;
+    };
+
+    class CountedSoundUpdater final : public SoundObject::ZUpdater
+    {
+    public:
+        explicit CountedSoundUpdater(int* count, int* ended = nullptr, int* updated = nullptr)
+            : m_Count(count), m_Ended(ended), m_Updated(updated) {}
+        ~CountedSoundUpdater() override { ++*m_Count; }
+        void End() override { if (m_Ended != nullptr) ++*m_Ended; }
+        void Update() override { if (m_Updated != nullptr) ++*m_Updated; }
+
+    private:
+        int* m_Count;
+        int* m_Ended;
+        int* m_Updated;
+    };
+
+    class GrowingSoundUpdater final : public SoundObject::ZUpdater
+    {
+    public:
+        GrowingSoundUpdater(stlp::vector<SoundObject::ZUpdater*>* updaters,
+            SoundObject::ZUpdater* appended, int* ended)
+            : m_Updaters(updaters), m_Appended(appended), m_Ended(ended) {}
+        void End() override
+        {
+            ++*m_Ended;
+            m_Updaters->push_back(m_Appended);
+        }
+    private:
+        stlp::vector<SoundObject::ZUpdater*>* m_Updaters;
+        SoundObject::ZUpdater* m_Appended;
+        int* m_Ended;
+    };
+
+    class SelfDisablingSoundUpdater final : public SoundObject::ZUpdater
+    {
+    public:
+        explicit SelfDisablingSoundUpdater(int* updated) : m_Updated(updated) {}
+        void Update() override
+        {
+            ++*m_Updated;
+            SetEnabled(false);
+        }
+    private:
+        int* m_Updated;
+    };
+
+    class ObservedSoundPoolDll final : public ZDllSoundWintel
+    {
+    public:
+        explicit ObservedSoundPoolDll(int* cleanupCount) : m_CleanupCount(cleanupCount) {}
+
+        void DeleteRefChain(uint32_t chain) override
+        {
+            ++m_StopCalls;
+            m_CleanupCountAtStop = *m_CleanupCount;
+            ZDllSound::DeleteRefChain(chain);
+        }
+
+        void NotifyStopped(ZREF chain, SSndMsg* message) override
+        {
+            m_NotifiedChain = chain;
+            m_StoppedMessage = *message;
+            ++m_NotificationCalls;
+        }
+
+        void DeleteSnd(ZREF reference) override
+        {
+            m_ReleaseOrder[m_ReleaseCalls] = reference;
+            ++m_ReleaseCalls;
+            m_LastReleasedRef = reference;
+            m_CleanupCountAtRelease = *m_CleanupCount;
+            ZDllSound::DeleteSnd(reference);
+        }
+
+        int m_StopCalls = 0;
+        int m_ReleaseCalls = 0;
+        int m_CleanupCountAtStop = -1;
+        int m_CleanupCountAtRelease = -1;
+        ZREF m_LastReleasedRef = 0;
+        ZREF m_ReleaseOrder[8]{};
+        ZREF m_NotifiedChain = 0;
+        SSndMsg m_StoppedMessage{};
+        int m_NotificationCalls = 0;
+
+    private:
+        int* m_CleanupCount;
+    };
+
+    void AddCountedSoundController(ZSoundObject* object, int* count)
+    {
+        auto* owner = ZUniMemory::New<SoundObject::ZControllerOwner>();
+        owner->m_pPackedAudioObject = nullptr;
+        owner->m_Controllers.push_back(ZUniMemory::New<CountedSoundUpdater>(count));
+        object->m_pControllers->m_Controllers.push_back(owner);
+    }
 
     void PrepareStream(ZIOStream& _stream, ZBlockAlloc& _allocator, int _size)
     {
@@ -472,4 +588,403 @@ TEST_F(AudioDirectSoundTest, CreateAndFreeWhenDeviceIsAvailable)
 
     EXPECT_NE(synth.GetDS(), nullptr);
     synth.Free();
+}
+
+class AudioSoundPoolTest : public Tests::EngineFixture
+{
+};
+
+TEST_F(AudioSoundPoolTest, DestroyAndReleaseReturnsInteriorSlotAfterCleanup)
+{
+    int cleanupCount = 0;
+    ObservedSoundPoolDll soundDll(&cleanupCount);
+    ScopedSoundDllBinding binding(SysInterface(), &soundDll);
+    soundDll.m_ObjectManager.Initialize();
+    auto* pool = soundDll.m_ObjectManager.m_pObjects;
+    auto* neighbour = soundDll.AllocateObject();
+    auto* object = soundDll.AllocateObject();
+    ASSERT_NE(neighbour, nullptr);
+    ASSERT_NE(object, nullptr);
+    ASSERT_NE(object, pool); // The old heap-delete path would free an interior pool pointer.
+    const ZREF neighbourRef = neighbour->m_lKey;
+    const ZREF reference = object->m_lKey;
+    auto* controllers = object->m_pControllers;
+    AddCountedSoundController(object, &cleanupCount);
+    object->m_HookStorage.Push(ZUniMemory::Allocate(32));
+    auto* slave = soundDll.AllocateObject();
+    ASSERT_NE(slave, nullptr);
+    const ZREF slaveRef = slave->m_lKey;
+    object->m_lChainIdxSlaves = soundDll.AddToRefChain(0, slaveRef);
+    ASSERT_TRUE(soundDll.AddNewPlayBuffer(object));
+
+    ZSoundObject::DestroyAndRelease(object);
+
+    EXPECT_EQ(soundDll.m_StopCalls, 1);
+    EXPECT_EQ(soundDll.m_CleanupCountAtStop, 0);
+    EXPECT_EQ(cleanupCount, 1);
+    EXPECT_EQ(soundDll.m_CleanupCountAtRelease, 1);
+    EXPECT_EQ(soundDll.m_ReleaseCalls, 2);
+    EXPECT_EQ(soundDll.m_ReleaseOrder[0], slaveRef);
+    EXPECT_EQ(soundDll.m_ReleaseOrder[1], reference);
+    EXPECT_EQ(soundDll.m_LastReleasedRef, reference);
+    EXPECT_EQ(soundDll.SRefToPtr(slaveRef), nullptr);
+    EXPECT_TRUE(soundDll.m_AllocRef.IsEmpty());
+    EXPECT_EQ(soundDll.m_ObjectManager.GetNumAllocated(), 1);
+    EXPECT_EQ(soundDll.m_ObjectManager.m_pObjects, pool);
+    EXPECT_EQ(soundDll.SRefToPtr(reference), nullptr);
+    EXPECT_EQ(soundDll.SRefToPtr(neighbourRef), neighbour);
+    // PC pool deletion invalidates SREF; play-buffer removal is a separate operation.
+    EXPECT_TRUE(soundDll.m_RefTabB.Exists(reference));
+    EXPECT_TRUE(controllers->m_Controllers.empty());
+    EXPECT_TRUE(controllers->m_RemoveThese.empty());
+
+    ZSoundObject::DestroyAndRelease(soundDll.SRefToPtr(reference));
+    ZSoundObject::DestroyAndRelease(nullptr);
+    EXPECT_EQ(soundDll.m_ReleaseCalls, 2);
+
+    auto* reused = soundDll.AllocateObject();
+    ASSERT_EQ(reused, object);
+    EXPECT_NE(reused->m_lKey, reference);
+    EXPECT_EQ(reused->m_pControllers, controllers);
+    EXPECT_EQ(reused->m_HookStorage.Count(), 0u);
+    EXPECT_EQ(soundDll.m_ObjectManager.GetNumAllocated(), 2);
+}
+
+TEST_F(AudioSoundPoolTest, DeleteSoundPtrRemainsDeallocationOnly)
+{
+    int cleanupCount = 0;
+    ObservedSoundPoolDll soundDll(&cleanupCount);
+    ScopedSoundDllBinding binding(SysInterface(), &soundDll);
+    soundDll.m_ObjectManager.Initialize();
+    auto* object = soundDll.AllocateObject();
+    ASSERT_NE(object, nullptr);
+    const ZREF reference = object->m_lKey;
+    ASSERT_TRUE(soundDll.AddNewPlayBuffer(object));
+
+    soundDll.DeleteSoundPtr(object);
+
+    EXPECT_EQ(soundDll.m_ReleaseCalls, 1);
+    EXPECT_EQ(soundDll.m_LastReleasedRef, reference);
+    EXPECT_EQ(soundDll.m_StopCalls, 0);
+    EXPECT_EQ(soundDll.m_ObjectManager.GetNumAllocated(), 0);
+    EXPECT_EQ(soundDll.SRefToPtr(reference), nullptr);
+    EXPECT_TRUE(soundDll.m_RefTabB.Exists(reference));
+}
+
+TEST_F(AudioSoundPoolTest, MissingDllPerformsCleanupWithoutHeapOrPoolFreeFallback)
+{
+    int cleanupCount = 0;
+    ObservedSoundPoolDll soundDll(&cleanupCount);
+    ScopedSoundDllBinding binding(SysInterface(), &soundDll);
+    soundDll.m_ObjectManager.Initialize();
+    auto* object = soundDll.AllocateObject();
+    ASSERT_NE(object, nullptr);
+    const ZREF reference = object->m_lKey;
+    AddCountedSoundController(object, &cleanupCount);
+    SysInterface().m_pSoundDll = nullptr;
+
+    ZSoundObject::DestroyAndRelease(object);
+
+    EXPECT_EQ(cleanupCount, 1);
+    EXPECT_EQ(soundDll.m_ReleaseCalls, 0);
+    EXPECT_EQ(soundDll.m_ObjectManager.GetNumAllocated(), 1);
+    // The owning manager explicitly reclaims its ref after the DLL-unavailable branch.
+    soundDll.m_ObjectManager.FreeObject(reference);
+    EXPECT_EQ(soundDll.m_ObjectManager.GetNumAllocated(), 0);
+}
+
+TEST_F(AudioSoundPoolTest, FinalizeFreesChainsAndRebuildsSurvivingGroup)
+{
+    int cleanupCount = 0;
+    ObservedSoundPoolDll soundDll(&cleanupCount);
+    ScopedSoundDllBinding binding(SysInterface(), &soundDll);
+    soundDll.m_ObjectManager.Initialize();
+    auto* object = soundDll.AllocateObject();
+    auto* first = soundDll.AllocateObject();
+    auto* second = soundDll.AllocateObject();
+    auto* master = soundDll.AllocateObject();
+    ASSERT_NE(object, nullptr);
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+    ASSERT_NE(master, nullptr);
+    const ZREF reference = object->m_lKey;
+    master->m_lActiveSlaves = 0x12340001u;
+    object->m_rMaster = master->m_lKey;
+    object->m_lOrigSound = 128;
+    object->m_rSound = 128;
+    object->m_fTimeLeft = 3.0f;
+    object->m_lChainIdxCanPlayIn = soundDll.AddToRefChain(0, 1);
+    object->m_lChainIdxDontPlayIn = soundDll.AddToRefChain(0, 2);
+    object->m_lChainIdxNotifyStarted = soundDll.AddToRefChain(0, 3);
+    const uint32_t notify = soundDll.AddToRefChain(0, 4);
+    object->m_lChainIdxNotifyTab = notify;
+    uint32_t group = soundDll.AddToRefChain(0, reference);
+    group = soundDll.AddToRefChain(group, first->m_lKey);
+    group = soundDll.AddToRefChain(group, second->m_lKey);
+    object->m_lChainIdxGroup = group;
+    first->m_lChainIdxGroup = group;
+    second->m_lChainIdxGroup = group;
+
+    ZSoundObject::DestroyAndRelease(object);
+
+    EXPECT_EQ(soundDll.m_NotificationCalls, 1);
+    EXPECT_EQ(soundDll.m_NotifiedChain, notify);
+    EXPECT_EQ(soundDll.m_StoppedMessage.rObject, reference);
+    EXPECT_EQ(soundDll.m_StoppedMessage.rSound, 128u);
+    EXPECT_FALSE(soundDll.m_StoppedMessage.bPreempted); // Stop resets remaining time first.
+    EXPECT_EQ(master->m_lActiveSlaves, 0x12340000u);
+    EXPECT_NE(first->m_lChainIdxGroup, 0u);
+    EXPECT_EQ(first->m_lChainIdxGroup, second->m_lChainIdxGroup);
+    EXPECT_EQ(soundDll.m_AllocRef.GetChainLength(first->m_lChainIdxGroup), 2u);
+    EXPECT_EQ(soundDll.m_AllocRef.m_lNumLinks, 2);
+    // The shared group head must be cleared on both survivors before manager teardown.
+    soundDll.FreeRefChain(first->m_lChainIdxGroup);
+    first->m_lChainIdxGroup = 0;
+    second->m_lChainIdxGroup = 0;
+    master->m_lActiveSlaves = 0;
+}
+
+TEST_F(AudioSoundPoolTest, FinalizeClosingDllIsTheRealNoOpGate)
+{
+    int cleanupCount = 0;
+    ObservedSoundPoolDll soundDll(&cleanupCount);
+    ScopedSoundDllBinding binding(SysInterface(), &soundDll);
+    soundDll.m_ObjectManager.Initialize();
+    auto* object = soundDll.AllocateObject();
+    ASSERT_NE(object, nullptr);
+    object->m_lOrigSound = 128;
+    object->m_rSound = 128;
+    object->m_lChainIdxNotifyTab = soundDll.AddToRefChain(0, 4);
+    const auto chain = object->m_lChainIdxNotifyTab;
+    soundDll.m_bClosing = true;
+
+    object->Finalize();
+
+    EXPECT_EQ(object->m_lChainIdxNotifyTab, chain);
+    EXPECT_EQ(soundDll.m_AllocRef.m_lNumLinks, 1);
+    EXPECT_EQ(soundDll.m_NotificationCalls, 0);
+    soundDll.m_bClosing = false;
+    ZSoundObject::DestroyAndRelease(object);
+    EXPECT_TRUE(soundDll.m_AllocRef.IsEmpty());
+}
+
+TEST_F(AudioSoundPoolTest, StopRemovesPackedGroupMembership)
+{
+    int cleanupCount = 0;
+    ObservedSoundPoolDll soundDll(&cleanupCount);
+    ScopedSoundDllBinding binding(SysInterface(), &soundDll);
+    soundDll.m_ObjectManager.Initialize();
+    auto* object = soundDll.AllocateObject();
+    ASSERT_NE(object, nullptr);
+    uint32_t packed[16]{};
+    ASSERT_TRUE(soundDll.InstallSounds(reinterpret_cast<char*>(packed), sizeof(packed)));
+    packed[4] = object->m_lKey;
+    packed[5] = 0xABCD;
+    SSoundGroup group{};
+    group.m_bUseMaxChannelsPlaying = true;
+    group.m_lChannelsPlaying = 1;
+    group.m_Actives.m_lEntryOffset = 16;
+    group.m_Actives.m_lEntryCount = 2;
+    group.m_Actives.m_lEntryCapacity = 2;
+    object->m_pGroup = &group;
+
+    object->Stop();
+
+    EXPECT_EQ(group.m_lChannelsPlaying, 0);
+    EXPECT_EQ(group.m_Actives.m_lEntryCount, 1);
+    // Native removal copies one byte for a two-entry table, retaining the other original bytes.
+    EXPECT_EQ(packed[4], (object->m_lKey & 0xFFFFFF00u) | 0xCDu);
+    EXPECT_EQ(object->m_pGroup, nullptr);
+    ZSoundObject::DestroyAndRelease(object);
+}
+
+TEST(SoundControllers, RemoveExceptDefersAndCollectsNonOriginalOwners)
+{
+    SSound original{};
+    SSound other{};
+    SoundObject::ZControllers controllers;
+    auto* retained = ZUniMemory::New<SoundObject::ZControllerOwner>();
+    auto* removed = ZUniMemory::New<SoundObject::ZControllerOwner>();
+    retained->m_pPackedAudioObject = &original;
+    removed->m_pPackedAudioObject = &other;
+    controllers.m_Controllers.push_back(retained);
+    controllers.m_Controllers.push_back(removed);
+
+    controllers.RemoveExcept(original);
+
+    ASSERT_EQ(controllers.m_Controllers.size(), 2u);
+    EXPECT_EQ(controllers.m_Controllers[0], retained);
+    EXPECT_EQ(controllers.m_Controllers[1], nullptr);
+    ASSERT_EQ(controllers.m_RemoveThese.size(), 1u);
+    EXPECT_EQ(controllers.m_RemoveThese[0], removed);
+    controllers.CollectRemoved();
+    ASSERT_EQ(controllers.m_Controllers.size(), 1u);
+    EXPECT_EQ(controllers.m_Controllers[0], retained);
+    EXPECT_TRUE(controllers.m_RemoveThese.empty());
+}
+
+TEST_F(AudioSoundPoolTest, PopulatedUpdaterEndDestructionAndUnregisterPrecedePoolRelease)
+{
+    int cleanupCount = 0;
+    int ended = 0;
+    int updated = 0;
+    const int baseline = SoundObject::ZUpdater::EnabledCount();
+    auto& registry = SoundObject::ZUpdaterRegistry::Instance();
+    registry.Compact();
+    const uint32_t registeredBefore = registry.m_Calls.Count();
+    ObservedSoundPoolDll soundDll(&cleanupCount);
+    ScopedSoundDllBinding binding(SysInterface(), &soundDll);
+    soundDll.m_ObjectManager.Initialize();
+    auto* object = soundDll.AllocateObject();
+    ASSERT_NE(object, nullptr);
+    auto* owner = ZUniMemory::New<SoundObject::ZControllerOwner>();
+    owner->m_pPackedAudioObject = nullptr;
+    auto* updater = ZUniMemory::New<CountedSoundUpdater>(&cleanupCount, &ended, &updated);
+    owner->m_Controllers.push_back(updater);
+    object->m_pControllers->m_Controllers.push_back(owner);
+    EXPECT_EQ(updater->m_Values.m_pPacked, nullptr);
+    EXPECT_EQ(updater->m_Values.m_pPackedController, nullptr);
+    EXPECT_EQ(updater->m_Values.m_pSoundObject, nullptr);
+    EXPECT_EQ(updater->m_Type, 0);
+    EXPECT_TRUE(updater->m_Enabled);
+    EXPECT_TRUE(registry.Contains(updater));
+    EXPECT_EQ(SoundObject::ZUpdater::EnabledCount(), baseline + 1);
+    registry.Invoke();
+    EXPECT_EQ(updated, 1);
+
+    ZSoundObject::DestroyAndRelease(object);
+
+    EXPECT_EQ(ended, 1);
+    EXPECT_EQ(cleanupCount, 1);
+    EXPECT_EQ(soundDll.m_CleanupCountAtRelease, 1);
+    EXPECT_EQ(SoundObject::ZUpdater::EnabledCount(), baseline);
+    registry.Compact();
+    EXPECT_EQ(registry.m_Calls.Count(), registeredBefore);
+}
+
+TEST(SoundUpdater, EnabledToggleControlsRegistryAndCounterWithoutDoubleUnregister)
+{
+    int destroyed = 0;
+    int updated = 0;
+    const int baseline = SoundObject::ZUpdater::EnabledCount();
+    auto& registry = SoundObject::ZUpdaterRegistry::Instance();
+    registry.Compact();
+    const uint32_t count = registry.m_Calls.Count();
+    auto* updater = ZUniMemory::New<CountedSoundUpdater>(&destroyed, nullptr, &updated);
+    ASSERT_TRUE(registry.Contains(updater));
+    EXPECT_EQ(registry.Register(updater, &SoundObject::ZUpdater::Update), nullptr);
+    updater->SetEnabled(false);
+    EXPECT_FALSE(registry.Contains(updater));
+    EXPECT_EQ(SoundObject::ZUpdater::EnabledCount(), baseline);
+    updater->SetEnabled(false);
+    EXPECT_EQ(SoundObject::ZUpdater::EnabledCount(), baseline);
+    registry.Invoke();
+    EXPECT_EQ(updated, 0);
+    updater->SetEnabled(true);
+    EXPECT_TRUE(registry.Contains(updater));
+    registry.Invoke();
+    EXPECT_EQ(updated, 1);
+    updater->SetEnabled(false);
+    ZUniMemory::Delete(updater);
+    EXPECT_EQ(destroyed, 1);
+    EXPECT_EQ(SoundObject::ZUpdater::EnabledCount(), baseline);
+    registry.Compact();
+    EXPECT_EQ(registry.m_Calls.Count(), count);
+}
+
+TEST(SoundControllers, DisabledUpdaterSkipsEndButIsStillDestroyed)
+{
+    int destroyed = 0;
+    int ended = 0;
+    const int baseline = SoundObject::ZUpdater::EnabledCount();
+    SoundObject::ZControllers controllers;
+    auto* owner = ZUniMemory::New<SoundObject::ZControllerOwner>();
+    owner->m_pPackedAudioObject = nullptr;
+    auto* updater = ZUniMemory::New<CountedSoundUpdater>(&destroyed, &ended);
+    updater->SetEnabled(false);
+    owner->m_Controllers.push_back(updater);
+    controllers.m_Controllers.push_back(owner);
+    controllers.EndEnabled();
+    EXPECT_EQ(ended, 0);
+    controllers.Clear();
+    EXPECT_EQ(destroyed, 1);
+    EXPECT_EQ(SoundObject::ZUpdater::EnabledCount(), baseline);
+}
+
+TEST(SoundControllers, EndStopsTraversalWhenUpdaterVectorSizeChanges)
+{
+    int destroyed = 0;
+    int growingEnds = 0;
+    int otherEnds = 0;
+    const int baseline = SoundObject::ZUpdater::EnabledCount();
+    SoundObject::ZControllers controllers;
+    auto* owner = ZUniMemory::New<SoundObject::ZControllerOwner>();
+    owner->m_pPackedAudioObject = nullptr;
+    auto* appended = ZUniMemory::New<CountedSoundUpdater>(&destroyed, &otherEnds);
+    auto* second = ZUniMemory::New<CountedSoundUpdater>(&destroyed, &otherEnds);
+    auto* first = ZUniMemory::New<GrowingSoundUpdater>(&owner->m_Controllers, appended, &growingEnds);
+    owner->m_Controllers.push_back(first);
+    owner->m_Controllers.push_back(second);
+    controllers.m_Controllers.push_back(owner);
+
+    controllers.EndEnabled();
+
+    EXPECT_EQ(growingEnds, 1);
+    EXPECT_EQ(otherEnds, 0);
+    EXPECT_EQ(owner->m_Controllers.size(), 3u);
+    controllers.Clear();
+    EXPECT_EQ(destroyed, 2);
+    EXPECT_EQ(SoundObject::ZUpdater::EnabledCount(), baseline);
+}
+
+TEST(SoundUpdaterRegistry, UpdateCanUnregisterItsOwnCurrentCall)
+{
+    int updated = 0;
+    const int baseline = SoundObject::ZUpdater::EnabledCount();
+    auto& registry = SoundObject::ZUpdaterRegistry::Instance();
+    registry.Compact();
+    const uint32_t count = registry.m_Calls.Count();
+    auto* updater = ZUniMemory::New<SelfDisablingSoundUpdater>(&updated);
+
+    registry.Invoke();
+
+    EXPECT_EQ(updated, 1);
+    EXPECT_FALSE(updater->m_Enabled);
+    EXPECT_FALSE(registry.Contains(updater));
+    EXPECT_EQ(registry.m_Calls.Count(), count);
+    EXPECT_EQ(SoundObject::ZUpdater::EnabledCount(), baseline);
+    ZUniMemory::Delete(updater);
+    EXPECT_EQ(SoundObject::ZUpdater::EnabledCount(), baseline);
+}
+
+TEST(SoundUpdaterRegistry, PriorityCallCloneAndCompactionPreserveDispatch)
+{
+    int destroyed = 0;
+    int ordinaryUpdates = 0;
+    int priorityUpdates = 0;
+    CountedSoundUpdater ordinary(&destroyed, nullptr, &ordinaryUpdates);
+    CountedSoundUpdater priority(&destroyed, nullptr, &priorityUpdates);
+    SoundObject::ZUpdaterRegistry registry;
+    auto* regular = registry.Register(&ordinary, &SoundObject::ZUpdater::Update);
+    auto* first = registry.Register(&priority, &SoundObject::ZUpdater::Update, true);
+    ASSERT_NE(regular, nullptr);
+    ASSERT_NE(first, nullptr);
+    auto* clone = first->Clone();
+    ASSERT_NE(clone, nullptr);
+    EXPECT_TRUE(clone->m_Priority);
+    EXPECT_TRUE(clone->MatchesObject(&priority));
+    EXPECT_TRUE(clone->MatchesCallback(&SoundObject::ZUpdater::Update));
+    ZUniMemory::Delete(clone);
+    registry.Invoke();
+    EXPECT_EQ(ordinaryUpdates, 1);
+    EXPECT_EQ(priorityUpdates, 1);
+    EXPECT_FALSE(registry.Contains(&priority));
+    EXPECT_EQ(registry.m_Calls.Count(), 1u);
+    // PC detaches an invoked priority record; the returned record remains caller-owned.
+    ZUniMemory::Delete(first);
+    EXPECT_TRUE(registry.Unregister(&ordinary));
+    EXPECT_EQ(registry.m_Calls.Count(), 1u);
+    EXPECT_EQ(registry.m_Calls.m_Array[0], nullptr);
+    registry.Compact();
+    EXPECT_EQ(registry.m_Calls.Count(), 0u);
 }

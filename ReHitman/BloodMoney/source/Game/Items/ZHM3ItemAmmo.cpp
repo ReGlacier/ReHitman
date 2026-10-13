@@ -1,6 +1,7 @@
 #include <BloodMoney/Game/Items/ZHM3ItemAmmo.h>
 
 #include <BloodMoney/Game/Items/ZHM3ItemTemplateAmmo.h>
+#include <BloodMoney/Game/Items/ZHM3ItemTemplateAmmoCustom.h>
 
 namespace Hitman
 {
@@ -33,6 +34,27 @@ namespace Hitman
     Glacier::ZGEOMCLASSINFO* ZHM3ItemAmmo::GetOldClassInfo() const
     {
         return ZHM3ItemAmmo::m_OldClassInfo;
+    }
+
+    // PC 0x64CB70, slot 158: the fallback is ZItem, not ZItemAmmo.
+    bool ZHM3ItemAmmo::VerifyItemTemplate(const Glacier::ZItemTemplate* itemTemplate)
+    {
+        if (itemTemplate == nullptr)
+            return false;
+        return (itemTemplate->GetObjectId() & ZHM3ItemTemplateAmmo::m_Mask) == ZHM3ItemTemplateAmmo::m_Id ||
+            (itemTemplate->GetObjectId() & ZHM3ItemTemplateAmmoCustom::m_Mask) == ZHM3ItemTemplateAmmoCustom::m_Id ||
+            Glacier::ZItem::VerifyItemTemplate(itemTemplate);
+    }
+
+    // PC 0x64A950
+    void ZHM3ItemAmmo::PostClassInit()
+    {
+        Glacier::ZItem::PostClassInit();
+        if (GetMain() == nullptr && GetItemTemplate() != nullptr)
+        {
+            if (Glacier::ZGEOM* ammo = GetItemTemplate()->FindGeom("Ammo*", nullptr))
+                SetMain(ammo->GetRef());
+        }
     }
 
     // PC 0x64CBD0

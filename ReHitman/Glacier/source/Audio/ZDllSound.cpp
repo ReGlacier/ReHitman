@@ -1,12 +1,21 @@
 #include <Glacier/Audio/ZDllSound.h>
 #include <Glacier/Audio/ZSoundGraph.h>
 #include <Glacier/Audio/ZSynth.h>
+#include <Glacier/Audio/ZUpdaterRegistry.h>
 #include <Glacier/Audio/ZWintelRoomReverb.h>
 #include <Glacier/Geom/ZGEOM.h>
+#include <Glacier/Geom/ZROOM.h>
 #include <Glacier/Render/Debug/ZDrawDebugRender.h>
+#include <Glacier/System/ZSysInterface.h>
+#include <Glacier/Data/ZEngineDataBase.h>
+#include <cstring>
+#include <Glacier/ZMessageResolver.h>
 
 #include <algorithm>
 
+#ifdef GetObject
+#undef GetObject
+#endif
 
 namespace Glacier
 {
@@ -26,6 +35,10 @@ namespace Glacier
           m_bStartMemStream(false),
           m_bStopMemStream(false),
           m_lFmvVolume(100),
+          m_bEnableDiscWarning(true),
+          m_bEnvMorph(true),
+          m_bPaused(false),
+          m_fPauseTime(),
           m_bSoundInitialized(false),
           m_pSynthCmdBuffer(ZSynth::GetSharedInputFrameBuffer()),
           m_pSynthCmd(m_pSynthCmdBuffer),
@@ -75,17 +88,15 @@ namespace Glacier
 
     void ZDllSound::DeleteSnd(ZREF _soundRef)
     {
-        RemovePlayBuffer(_soundRef);
+        // PC 0x4C9B60 only returns the manager slot/ref; it does not destroy or remove a play buffer.
         m_ObjectManager.FreeObject(_soundRef);
     }
 
     void ZDllSound::DeleteSoundPtr(ZSoundObject* _object)
     {
+        // PC 0x4C9B70 is deallocation only and forwards through the virtual ref-based operation.
         if (_object)
-        {
-            RemovePlayBuffer(_object->m_lKey);
-            m_ObjectManager.FreeObject(_object->m_lKey);
-        }
+        DeleteSnd(_object->m_lKey);
     }
 
     ZSoundObject* ZDllSound::SRefToPtr(ZREF _soundRef)
@@ -108,9 +119,46 @@ namespace Glacier
         m_AllocRef.FreeChain(_chain);
     }
 
+    // PC 0x4C8320: destroy slave sounds before releasing their links.
     void ZDllSound::DeleteRefChain(uint32_t _chain)
     {
-        m_AllocRef.FreeChain(_chain);
+        if (m_AllocRef.IsEmpty())
+            return;
+        uint32_t current = _chain;
+        while (auto* link = m_AllocRef.GetLink(current))
+        {
+            const ZREF reference = link->m_rRef;
+            current = link->m_lNext;
+            ZSoundObject::DestroyAndRelease(SRefToPtr(reference));
+        }
+        FreeRefChain(_chain);
+    }
+
+    // PC 0x5A5920 -> 0x5A5520: remove membership and saturate the signed channel count at zero.
+    bool ZDllSound::ReleaseGroupChannel(SSoundGroup& group, ZREF reference)
+    {
+        if (!group.m_bUseMaxChannelsPlaying || group.m_Actives.m_lEntryCount == 0)
+            return false;
+        const size_t count = group.m_Actives.m_lEntryCount;
+        const size_t offset = group.m_Actives.m_lEntryOffset;
+        ZASSERT(m_pPackedData != nullptr);
+        ZASSERT(offset <= m_lPackedDataSize && count * sizeof(uint32_t) <= m_lPackedDataSize - offset);
+        // This is a serialized bank offset, not a guessed C++ field offset.
+        auto* entries = reinterpret_cast<uint32_t*>(m_pPackedData + offset);
+        for (size_t i = 0; i < count; ++i)
+        {
+            if (entries[i] != reference)
+                continue;
+            // PC 0x5A5520 copies count-index-1 BYTES, not uint32 elements. Preserve that behavior.
+            if (i + 1 < count)
+                std::memmove(&entries[i], &entries[i + 1], count - i - 1);
+            --group.m_Actives.m_lEntryCount;
+            --group.m_lChannelsPlaying;
+            if (group.m_lChannelsPlaying < 0)
+                group.m_lChannelsPlaying = 0;
+            return true;
+        }
+        return false;
     }
 
     void ZDllSound::EnableMultiListeners(bool _enabled)
@@ -138,12 +186,12 @@ namespace Glacier
 
     void ZDllSound::EnableDiscWarning(bool _enabled)
     {
-        *reinterpret_cast<bool*>(reinterpret_cast<char*>(this) + 0x5098) = _enabled;
+        m_bEnableDiscWarning = _enabled;
     }
 
     bool ZDllSound::IsPaused()
     {
-        return *reinterpret_cast<bool*>(reinterpret_cast<char*>(this) + 0x509A);
+        return m_bPaused;
     }
 
     void ZDllSound::SetMusicController(ZMusicControllerBase* _controller)
@@ -192,10 +240,14 @@ namespace Glacier
     }
     void ZDllSound::PushScene(const char*)
     {
+        // PC 0x4C9D30 clears the updater event records before object-manager initialization.
+        SoundObject::ZUpdaterRegistry::Instance().Clear();
         m_ObjectManager.Initialize();
     }
     void ZDllSound::PopScene()
     {
+        // PC 0x4C9E90 clears event records at this scene boundary.
+        SoundObject::ZUpdaterRegistry::Instance().Clear();
         m_ObjectManager.PopScene();
     }
     void ZDllSound::AllocSequenceStart()
@@ -297,7 +349,9 @@ namespace Glacier
             return nullptr;
         object->m_rSound = _soundIndex;
         object->m_lOrigSound = _soundIndex;
-        object->m_rGeomRef = _owner ? _owner->GetRef() : 0;
+        // PC 0x4C5D00 stores the owner at 0x74; 0x70 belongs to an owned ZSNDOBJ proxy.
+        ZGEOM* parent = _owner != nullptr ? _owner : g_pSysInterface->m_pEngineData->m_pRoot;
+        object->m_rParent = parent != nullptr ? parent->GetRef() : 0;
         object->m_fMinDist = 100.0f;
         object->m_fMinDistFactor = 1.0f;
         if (_position)
@@ -313,8 +367,23 @@ namespace Glacier
         // TODO: Finish this place after packed audio controllers will be reversed
         return object;
     }
-    void ZDllSound::NotifyStopped(ZREF, SSndMsg*)
-    { /* TODO: Finish me */
+    // PC resolver 0x73B3E0 and dispatcher 0x4C5B90.
+    static ZMessageResolver s_msgSoundNotifyStopped{"MSG_SOUNDNOTIFYSTOPPED"};
+
+    void ZDllSound::NotifyStopped(ZREF chain, SSndMsg* message)
+    {
+        if (m_AllocRef.IsEmpty())
+            return;
+        while (auto* link = m_AllocRef.GetLink(chain))
+        {
+            const ZREF reference = link->m_rRef;
+            chain = link->m_lNext;
+            if (auto* target = ZGEOM::RefToPtr(reference))
+            {
+                ZASSERT(s_msgSoundNotifyStopped);
+                target->SendCommand(static_cast<ZMSGID>(s_msgSoundNotifyStopped), message, nullptr);
+            }
+        }
     }
     void ZDllSound::NotifyStarted(ZREF, SSourceStarted*)
     { /* TODO: Finish me */
@@ -322,8 +391,38 @@ namespace Glacier
     void ZDllSound::GetRefChainObjects(uint32_t, REFTAB32*)
     { /* TODO: Finish me */
     }
-    void ZDllSound::Pause(bool, bool)
-    { /* TODO: Finish me */
+    // PC 0x4C57C0. The second parameter gates whether the pause state is changed at all.
+    void ZDllSound::Pause(bool pause, bool mute)
+    {
+        if (!mute || m_bPaused == pause)
+            return;
+        m_bPaused = pause;
+        if (pause)
+        {
+            m_fPauseTime = g_pSysInterface->m_fRealTime;
+            RefRun run;
+            m_RefTabB.RunInitNxtRef(&run);
+            for (ZREF ref = m_RefTabB.RunNxtRef(&run); run; ref = m_RefTabB.RunNxtRef(&run))
+            {
+                if (auto* object = SRefToPtr(ref); object != nullptr && object->IsPlaying())
+                    object->m_lSoundFlags |= 0x40u;
+            }
+        }
+        else
+        {
+            m_fPauseTime.secs = g_pSysInterface->m_fRealTime.secs - m_fPauseTime.secs;
+            m_ObjectManager.CorrectDelayValue(static_cast<float>(m_fPauseTime.secs) * 0.0009765625f);
+            RefRun run;
+            m_RefTabB.RunInitNxtRef(&run);
+            for (ZREF ref = m_RefTabB.RunNxtRef(&run); run; ref = m_RefTabB.RunNxtRef(&run))
+            {
+                if (auto* object = SRefToPtr(ref); object != nullptr && (object->m_lSoundFlags & 0x40u) != 0)
+                {
+                    object->m_lSoundFlags &= ~0x40u;
+                    object->m_fCreateTime.secs += m_fPauseTime.secs;
+                }
+            }
+        }
     }
     void ZDllSound::DrawSources(ZDrawDebugRender* _renderer)
     {

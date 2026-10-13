@@ -23,7 +23,7 @@ namespace Glacier
     ZItemTemplateAmmo::ZItemTemplateAmmo(const char* psName, ZBaseGeom* pBaseGeom)
         : ZItemTemplate(psName, pBaseGeom)
     {
-        m_lProjectilesPerMagazine = 0;
+
         m_lProjectilesPerShot = 1;
         m_fNearDamage = 0.0f;
         m_fFarDamage = 0.0f;
@@ -38,7 +38,11 @@ namespace Glacier
         m_lProjectileCurrent = 0;
     }
 
-    ZItemTemplateAmmo::~ZItemTemplateAmmo() = default;
+    // PC 0x50FEC0: the projectile ring owns a raw ref buffer, not its referenced geoms.
+    ZItemTemplateAmmo::~ZItemTemplateAmmo()
+    {
+        ZUniMemory::Free(m_pProjectileList);
+    }
 
     // vtbl slot 12  PC 0x50FEE0
     const RTP::ZPropertyInfo& ZItemTemplateAmmo::GetProperties() const
@@ -119,7 +123,7 @@ namespace Glacier
         {
             ZASSERT(m_pProjectileList != nullptr);
         }
-        else if (m_pProjectileList == nullptr)
+        else
         {
             m_pProjectileList = static_cast<ZREF*>(
                 ZUniMemory::Allocate(static_cast<int>(sizeof(ZREF) * m_lProjectileListSize)));
@@ -188,13 +192,13 @@ namespace Glacier
     }
 
     // PC 0x50FF20
-    void ZItemTemplateAmmo::GetMaterialEnumId(int* pRes)
+    TEnumID ZItemTemplateAmmo::GetMaterialEnumId()
     {
-        *pRes = m_MaterialEnumId;
+        return TEnumID{m_MaterialEnumId};
     }
 
     // PC 0x510020
-    float ZItemTemplateAmmo::GetSplashDamage()
+    bool ZItemTemplateAmmo::GetSplashDamage()
     {
         return m_bCanSplashDamage;
     }

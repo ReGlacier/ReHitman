@@ -22,6 +22,11 @@ namespace Glacier
         ZGEOMCLASSINFO* GetOldClassInfo() const override;
         void CopyData(const ZGEOM* Source) override;
         void CreateFromTemplate() override;
+        bool VerifyItemTemplate(const ZItemTemplate* itemTemplate) override;
+        void ClassInit2() override;
+        void PostClassInit() override;
+        void ClassFrameUpdate() override;
+        int32_t ClassCommand(ZMSGID message, void* data) override;
 
         // vftable
         virtual void InitItemContainerAction();
@@ -33,7 +38,7 @@ namespace Glacier
         // api
         void EnablePlaceRetrieve(bool enable);
         void FreePos(ZItem* item);
-        ZItem* OccupyPos(ZItem* item);
+        ZGEOM* OccupyPos(ZItem* item);
         bool IsContainerFull();
 
         //data (total size is 0xC8, ZItem size is 0x84)

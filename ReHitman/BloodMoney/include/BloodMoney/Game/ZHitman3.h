@@ -240,6 +240,9 @@ namespace Hitman
     };
     RE_VERIFY_SIZE(ZHM3SegmentedLineColi, 0x4C);
 
+    // PC 0x9B3B54, used as the accuracy denominator by PC 0x679B20.
+    extern int32_t g_iProjectilesFired;
+
     class ZHM3WeaponsControl
     {
     public:
@@ -249,6 +252,7 @@ namespace Hitman
 
         // methods
         ZHitman3* Hitman() { return m_pHitman; }
+        void OnWeaponFired(Glacier::ZItemWeapon* weapon); // PC 0x62E5D0
 
         // types
         struct FireFlags {
@@ -299,6 +303,7 @@ namespace Hitman
         DualActionFlags m_DualFlags;
     };
     RE_VERIFY_SIZE(ZHM3WeaponsControl, 0x50);
+    RE_VERIFY_OFFSET(ZHM3WeaponsControl, m_pHitman, 0x4);
 
     class ZHM3ActionControl
     {
@@ -416,6 +421,7 @@ namespace Hitman
         // PC 0x5EC270. False for the fiber wire, binoculars, remote control and unknown items,
         // true for everything else.
         bool CanDropItem(Glacier::ZItem* pItem) const;
+        bool IsDualWeapon(Glacier::ZGEOM* pItem); // PC 0x5EC4C0
 
         // PC 0x5ED450. Classifies the geom as a suitcase/briefcase; bSuitcase picks between the
         // "suitcase" group (result negated) and the "briefcase/flightcase" group (always true).
@@ -722,7 +728,7 @@ namespace Hitman
         SAccessoryGeom m_aAccessoryGeoms[3];
         int8_t m_iNumAccessoryGeoms;
         int8_t m_iOnFirstPersonModeForceThirdPersonModeCount;
-        int8_t m_DontAnimateAttachers;
+        int8_t m_DontAnimateAttachers; // PC 0xFF6, cleared by Initialize (0x5F9CF0).
         int8_t m_pad4AB;
         ZGEOM* m_pGrab;
         Glacier::SBodyGMR m_GrabData;
@@ -730,7 +736,7 @@ namespace Hitman
         ZHM3Actor* m_pEscort;
         bool m_bFireTargetCallBackWait;
         bool m_bUseItemUBAnim;
-        bool m_bOneHandReloading;
+        bool m_bOneHandReloading; // PC 0x102A: gates item reload bone animation/metakey setup.
         bool m_bReloadIng;
         Actions m_Actions;
         Enabled m_Enabled;
@@ -855,6 +861,20 @@ namespace Hitman
         uint8_t m_lostBody[44];
 	};
     RE_VERIFY_SIZE(ZHitman3, 0x1478);
+    RE_VERIFY_OFFSET(ZHitman3, m_pCameraControl, 0xB50);
+    RE_VERIFY_OFFSET(ZHitman3, m_CurrentStatusExtended, 0xB64);
+    RE_VERIFY_OFFSET(ZHitman3, m_iNumAccessoryGeoms, 0xFF4);
+    RE_VERIFY_OFFSET(ZHitman3, m_iOnFirstPersonModeForceThirdPersonModeCount, 0xFF5);
+    RE_VERIFY_OFFSET(ZHitman3, m_DontAnimateAttachers, 0xFF6);
+    RE_VERIFY_OFFSET(ZHitman3, m_pGrab, 0xFF8);
+    RE_VERIFY_OFFSET(ZHitman3, m_GrabData, 0xFFC);
+    RE_VERIFY_OFFSET(ZHitman3, m_BoneGrabIndex, 0x1020);
+    RE_VERIFY_OFFSET(ZHitman3, m_pEscort, 0x1024);
+    RE_VERIFY_OFFSET(ZHitman3, m_bFireTargetCallBackWait, 0x1028);
+    RE_VERIFY_OFFSET(ZHitman3, m_bUseItemUBAnim, 0x1029);
+    RE_VERIFY_OFFSET(ZHitman3, m_bOneHandReloading, 0x102A);
+    RE_VERIFY_OFFSET(ZHitman3, m_bReloadIng, 0x102B);
+    RE_VERIFY_OFFSET(ZHitman3, m_Actions, 0x102C);
     RE_VERIFY_OFFSET(ZHitman3, m_bFakeScopeMode, 0xB70);
     RE_VERIFY_OFFSET(ZHitman3, m_ActorAimOffset, 0x132C);
     RE_VERIFY_OFFSET(ZHitman3, m_pHumanShieldTarget, 0x1050);

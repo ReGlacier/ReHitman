@@ -5,6 +5,7 @@
 #include <Glacier/ZSTL/REFTAB.h>
 #include <Glacier/ZSTL/ZRTStringObject.h>
 #include <Glacier/Items/ZItemTemplateWeapon.h>
+#include <Glacier/RTP/PropertyTypes.h>
 
 #include <BloodMoney/Game/ZHM3ClipParticleControl.h>
 #include <BloodMoney/Game/Items/EHM3ItemType.h>
@@ -31,26 +32,32 @@ namespace Hitman
 
         //vftable
         virtual EHM3ItemType GetHM3ItemType();
-        virtual float GetRecoilRandom();
+        virtual EHM3RecoilRandom GetRecoilRandom();
         virtual float GetRecoilStrengthX();
         virtual float GetRecoilStrengthY();
-        virtual void* GetLaserIndicator();
-        virtual void* GetRedDot();
+        virtual bool GetLaserIndicator();
+        virtual bool GetRedDot();
         virtual bool CanPackIntoSuitcase();
         virtual EHM3WeaponScope GetScope();
         virtual ESilencerType GetSilencerType();
         virtual float GetWeaponStrength();
-        virtual int Get1stPersonAimId();
-        virtual int Get1stPersonRecoilId();
+        virtual Glacier::ZAnimVariationHandle Get1stPersonAimId();
+        virtual Glacier::ZAnimVariationHandle Get1stPersonRecoilId();
         virtual const char* GetAnimNameActorReload(int);
         virtual const char* GetAnimNameActorChamber();
         virtual void* GetClipParticleControl(bool);
+
+        void GetClipParticle(Glacier::ZGEOMREF& value);
+        void SetClipParticle(const Glacier::ZGEOMREF& value);
+        void GetFireShellParticle(Glacier::ZGEOMREF& value);
+        void SetFireShellParticle(const Glacier::ZGEOMREF& value);
 
         // vftable (base overrides implemented by this class; slots inherited from Glacier)
         // PC slots: 4 PostLoad, 82 ClassInit, 83 ClassInit2, 172 HasSniperMode, 149 GetItemClassId
         bool PostLoad(Glacier::ISerializerStream& stream) override;
         void ClassInit() override;
         void ClassInit2() override;
+        void CopyData(const Glacier::ZGEOM* source) override;
         bool HasSniperMode() override;
         uint32_t GetItemClassId() const override;
 

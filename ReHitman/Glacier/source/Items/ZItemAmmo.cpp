@@ -42,6 +42,13 @@ namespace Glacier
         return ZItemAmmo::m_OldClassInfo;
     }
 
+    // PC 0x512700, slot 158.
+    bool ZItemAmmo::VerifyItemTemplate(const ZItemTemplate* itemTemplate)
+    {
+        return itemTemplate != nullptr &&
+            (itemTemplate->GetObjectId() & ZItemTemplateAmmo::m_Mask) == ZItemTemplateAmmo::m_Id;
+    }
+
     // PC 0x707DD0
     int ZItemAmmo::GetNrProjectiles()
     {

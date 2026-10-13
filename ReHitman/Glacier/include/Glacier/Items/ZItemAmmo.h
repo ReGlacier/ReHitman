@@ -21,6 +21,7 @@ namespace Glacier
         void GetObjectIdAndMask(uint32_t& id, uint32_t& mask) const override;
         ZGEOMCLASSINFO* GetOldClassInfo() const override;
         void CopyData(const ZGEOM* Source) override;
+        bool VerifyItemTemplate(const ZItemTemplate* itemTemplate) override;
 
         // vftable
         virtual int GetNrProjectiles();

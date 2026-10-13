@@ -13,6 +13,8 @@
 #include <Glacier/Geom/ZGROUP.h>
 #include <Glacier/Geom/ZAllocMany.h>
 #include <Glacier/Geom/ZParticleController.h>
+#include <Glacier/Geom/ZParticleTemplate.h>
+#include <Glacier/Geom/ZLIGHT.h>
 #include <Glacier/Geom/ZROOM.h>
 #include <Glacier/IK/ZCTRLIKLNKOBJ.h>
 #include <Glacier/Items/ZItem.h>
@@ -136,6 +138,191 @@ namespace Glacier
         }
     }
 
+    // PC 0x512530 -> 0x511A50, slot 89.
+    int32_t ZItemWeapon::ClassCommand(ZMSGID message, void* data)
+    {
+        return ZItem::ClassCommand(message, data);
+    }
+
+    // PC 0x512540, slot 158.
+    bool ZItemWeapon::VerifyItemTemplate(const ZItemTemplate* itemTemplate)
+    {
+        return itemTemplate != nullptr &&
+            (itemTemplate->GetObjectId() & ZItemTemplateWeapon::m_Mask) == ZItemTemplateWeapon::m_Id;
+    }
+
+    // PC 0x514C70, slot 151. Transition flags change before the virtual callbacks.
+    bool ZItemWeapon::SetState(ITEMSTATE state, CCom* data)
+    {
+        if (state == m_lCurrentState)
+            return true;
+        switch (state)
+        {
+        case eIS_NORMAL:
+            if (m_bTriggerHeld) { m_bTriggerHeld = false; FireEnd(); }
+            if (m_bReloading) { m_bReloading = false; ReloadEnd(); }
+            if (m_bChambering) { m_bChambering = false; ChamberEnd(); }
+            break;
+        case IS_HIDE:
+        case IS_SHOW:
+            break;
+        case IS_ACTIVATE:
+            if (!m_bTriggerHeld) { m_bTriggerHeld = true; FireStart(); }
+            break;
+        case IS_EXTRA1:
+            if (!m_bReloading) { m_bReloading = true; ReloadStart(); }
+            break;
+        case IS_EXTRA2:
+            if (!m_bChambering) { m_bChambering = true; ChamberStart(); }
+            break;
+        default:
+            ZASSERT(false);
+            return ZItem::SetState(state, data);
+        }
+        const bool inactive = (m_baseGeom->m_lControl & 0x400u) != 0;
+        if (state == IS_HIDE && !inactive)
+        {
+            MakeInactive();
+            m_lCurrentState = state;
+            return true;
+        }
+        if (state != IS_HIDE && inactive)
+        {
+            MakeActive();
+            if (ZGEOM* light = ZGEOM::RefToPtr(m_rMuzzleLight))
+                light->MakeInactive();
+        }
+        m_lCurrentState = state;
+        return true;
+    }
+
+    // PC 0x5120F0, slot 147.
+    void ZItemWeapon::CreateFromTemplate()
+    {
+        ZASSERT(m_rItemTemplate != 0);
+        SetAmmoTemplate(GetWeaponTemplate()->GetAmmoTemplate(0));
+        SetWeaponOperation(GetWeaponTemplate()->SelectNextWeaponOperation(EWeaponOperation::WO_MANUAL));
+        m_bBulletInChamber = false;
+        if (m_prtWeaponParts != nullptr && m_prtWeaponParts->Count() == 0)
+        {
+            if (REFTAB* parts = GetWeaponTemplate()->GetWeaponParts())
+            {
+                RefRun run;
+                parts->RunInitNxtRef(&run);
+                for (ZREF ref = parts->RunNxtRef(&run); run._RunPtr != nullptr; ref = parts->RunNxtRef(&run))
+                {
+                    if (ZGEOM* part = ZGEOM::RefToPtr(ref))
+                    {
+                        ZGEOM* copy = CopyGeom(part, part, this, true);
+                        m_prtWeaponParts->Add(copy->GetRef());
+                    }
+                }
+            }
+        }
+        ZGEOM* main = GetWeaponTemplate()->FindGeom("PosBox_Hand", nullptr);
+        if (main == nullptr)
+            main = GetWeaponTemplate()->FindGeom("Ground*", nullptr);
+        SetMain(main != nullptr ? main->GetRef() : GetRef());
+        if (!GetWeaponTemplate()->CanFireProjectiles())
+            return;
+        SetProjectilesInMagazine(GetProjectilesPerMagazine());
+        if (m_lProjectilesInMagazine == -1 && GetWeaponTemplate() != nullptr)
+            m_lProjectilesInMagazine = GetProjectilesPerMagazine();
+        GetProjectilesPerMagazine();
+        if (auto* fire = geom_cast<ZParticleTemplate>(GetWeaponTemplate()->GetMuzzleFire()))
+            fire->GetController(&m_rParticleController, &m_lMuzzleFireIndex);
+        if (auto* smoke = geom_cast<ZParticleTemplate>(GetWeaponTemplate()->GetMuzzleSmoke()))
+            smoke->GetController(&m_rParticleController, &m_lMuzzleSmokeIndex);
+        if (auto* cartridge = geom_cast<ZParticleTemplate>(GetWeaponTemplate()->GetAmmoTemplate(0)->GetCartridge()))
+            cartridge->GetController(&m_rParticleController, &m_lCartridgeIndex);
+        if (m_rMuzzleLight == 0)
+        {
+            ZGEOM* align = GetWeaponTemplate()->FindGeom("PosBox_Light", nullptr);
+            ZGEOM* light = align != nullptr ? GetWeaponTemplate()->GetMuzzleLight() : nullptr;
+            if (light != nullptr)
+            {
+                m_vMuzzleLightAlign = align->BaseGeom()->m_vPos;
+                ZGEOM* copy = CopyGeom(light, align, g_pEngineData->m_pRoot, false);
+                m_rMuzzleLight = copy != nullptr ? copy->GetRef() : 0;
+                if (copy != nullptr)
+                {
+                    static_cast<ZLIGHT*>(copy)->m_lLightCon |= ZLIGHT::ZL_EFFECTS_LIGHT;
+                    copy->MakeDynamic(true);
+                    copy->SetAutoRoomAssign(true);
+                    if (copy->GetObjectId() != ZGROUP::m_Id)
+                        copy->BaseGeom()->SetControl(0x8000, 0);
+                    copy->BaseGeom()->SetControl(0x2000000, 0);
+                }
+            }
+        }
+        if (GetWeaponTemplate()->CanHaveMagazines())
+        {
+            if (m_rSlide == 0)
+            {
+                if (ZGEOM* slide = GetWeaponTemplate()->FindGeom("Slide", nullptr))
+                    m_rSlide = CopyGeom(slide, slide, this, true)->GetRef();
+            }
+            if (m_rClip == 0)
+            {
+                if (ZGEOM* clip = GetWeaponTemplate()->FindGeom("Clip", nullptr))
+                    m_rClip = CopyGeom(clip, clip, this, true)->GetRef();
+            }
+        }
+    }
+
+    // PC 0x514A90, slot 87: the non-player budget is shared by all weapons per frame.
+    void ZItemWeapon::ClassFrameUpdate()
+    {
+        if (m_bReloading)
+            return;
+        static uint32_t frame = 0;
+        static uint32_t shots = 0;
+        if (frame != g_pSysInterface->m_lFrameCount)
+        {
+            frame = g_pSysInterface->m_lFrameCount;
+            shots = 0;
+        }
+        const bool playerOwned = geom_cast<ZPlayer>(GetItemOwner()) != nullptr;
+        if (shots > 2 && !playerOwned)
+            return;
+        if (m_lBurstCount != 0 && m_bBulletInChamber)
+        {
+            const int nextShot = static_cast<int>((static_cast<double>(GetWeaponTemplate()->GetTimeBetweenShots()) + m_fTimeLastShot) * 1024.0);
+            if (nextShot <= g_pSysInterface->FrameTime.secs)
+            {
+                FireRound();
+                if (m_useBulletsFromMagazine)
+                {
+                    --m_lProjectilesInMagazine;
+                    if (m_eWeaponOperation == EWeaponOperation::WO_MANUAL)
+                        m_bBulletInChamber = false;
+                }
+                ++shots;
+                --m_lBurstCount;
+                m_fTimeLastShot = static_cast<float>(g_pSysInterface->FrameTime.secs) / 1024.0f;
+            }
+        }
+        else if (GetProjectilesInMagazine() == 0)
+            m_bBulletInChamber = false;
+        if (static_cast<int>(m_fTimeLastShot * 1024.0) < g_pSysInterface->PreFrameTime.secs)
+        {
+            if (ZGEOM* light = ZGEOM::RefToPtr(m_rMuzzleLight))
+            {
+                if ((light->BaseGeom()->m_lControl & 0x400u) == 0)
+                    light->MakeInactive();
+            }
+            if (m_lBurstCount == 0)
+                DisableClassCall(16);
+        }
+        if (m_bRequestFireRelease)
+        {
+            m_lBurstCount = 0;
+            if (GetProjectilesInMagazine() == 0)
+                m_bBulletInChamber = false;
+            m_bRequestFireRelease = false;
+        }
+    }
+
     // vtbl slot 173  PC 0x50F830
     void ZItemWeapon::DestroyItem()
     {
@@ -192,9 +379,10 @@ namespace Glacier
     }
 
     // vtbl slot 181  PC 0x50FB50
-    void ZItemWeapon::SelectNextWeaponOperation()
+    WEAPONOPERATION ZItemWeapon::SelectNextWeaponOperation()
     {
         m_eWeaponOperation = GetWeaponTemplate()->SelectNextWeaponOperation(m_eWeaponOperation);
+        return m_eWeaponOperation;
     }
 
     // vtbl slot 182  PC 0x50F350
@@ -210,9 +398,9 @@ namespace Glacier
     }
 
     // vtbl slot 184  PC 0x50F370
-    void ZItemWeapon::GetRootMuzzleExitPos(const Glacier::ZVector3* result)
+    void ZItemWeapon::GetRootMuzzleExitPos(Glacier::ZVector3& result)
     {
-        ZVector3* pPosition = const_cast<ZVector3*>(result);
+        ZVector3* pPosition = &result;
 
         GetWeaponTemplate()->m_pProjectileAlign->GetPos(*pPosition);
 
@@ -242,7 +430,7 @@ namespace Glacier
     // vtbl slot 187  PC 0x50FAE0
     void ZItemWeapon::SetBulletInChamber(bool value)
     {
-        m_bBulletInChamber = value;
+        m_bBulletInChamber = GetProjectilesInMagazine() != 0 && value;
     }
 
     // vtbl slot 188  PC 0x50FA00
@@ -283,7 +471,7 @@ namespace Glacier
             return false;
 
         // PC: trunc((GetTimeBetweenShots() + m_fTimeLastShot) * 1024) <= g_pSysInterface->FrameTime
-        const float fNextShot = GetWeaponTemplate()->GetTimeBetweenShots() + m_fTimeLastShot;
+        const double fNextShot = static_cast<double>(GetWeaponTemplate()->GetTimeBetweenShots()) + m_fTimeLastShot;
         const int lNextShot = static_cast<int>(fNextShot * 1024.0f);
         return lNextShot <= static_cast<int>(g_pSysInterface->FrameTime);
     }
@@ -303,7 +491,7 @@ namespace Glacier
     // vtbl slot 194  PC 0x514150
     void ZItemWeapon::ReloadStart()
     {
-        SetState(IS_EXTRA1, nullptr);
+        ZItem::SetState(IS_EXTRA1, nullptr);
         ReloadStartActivateAnimation();
     }
 
@@ -358,16 +546,16 @@ namespace Glacier
     // vtbl slot 197  PC 0x5142A0
     void ZItemWeapon::ChamberStart()
     {
-        if (GetOldClassInfo() != nullptr)
-            SetState(IS_EXTRA2, nullptr);
+        if (GetProjectilesInMagazine() != 0)
+            ZItem::SetState(IS_EXTRA2, nullptr);
     }
 
     // vtbl slot 198  PC 0x5142C0
     void ZItemWeapon::ChamberEnd()
     {
-        if (GetOldClassInfo() != nullptr)
+        if (GetProjectilesInMagazine() != 0)
         {
-            SetState(eIS_NORMAL, nullptr);
+            ZItem::SetState(eIS_NORMAL, nullptr);
             m_bBulletInChamber = true;
         }
     }
@@ -456,7 +644,7 @@ namespace Glacier
         if (pOwner == nullptr)
             return;
 
-        const bool bInHand = (pOwner->BaseGeom()->m_lControl & 0x1000) != 0;
+        bool bInHand = (pOwner->BaseGeom()->m_lControl & 0x1000) != 0;
 
         ZMat3x3 mat;
         ZVector3 pos;
@@ -480,6 +668,7 @@ namespace Glacier
         const int lProjectilesPerShot = pAmmo->GetProjectilesPerShot();
         ZItemTemplateWeapon* pWeaponTemplate = GetWeaponTemplate();
         ZGEOM* pProjectileAlign = pWeaponTemplate->m_pProjectileAlign;
+        float muzzleDirection[3];
 
         if (pProjectileAlign != nullptr)
         {
@@ -494,6 +683,8 @@ namespace Glacier
                 pProjectileAlign->GetMatPos(alignMat, alignPos);
 
                 mmmul(alignMat.data, mat.data);
+                for (int axis = 0; axis < 3; ++axis)
+                    muzzleDirection[axis] = alignMat.data[6 + axis];
                 TransformRootVector(alignPos, mat);
                 vadd(alignPos.Get(), pos.Get());
 
@@ -503,21 +694,18 @@ namespace Glacier
             // CProjectileActivate (PC ctor 0x510BB0) carries owner/weapon refs, muzzle velocity,
             // far range, explode-on-impact (WT_MOLOTOV == 12), can-penetrate, the weapon target,
             // precision, the ammo material id and the weapon template. The PC ctor leaves the
-            // canPenetrateBody/sendUnderFireWarning flags unwritten, so the aggregate is
-            // zero-initialised here.
-            CProjectileActivate activate{};
+            // canPenetrateBody/sendUnderFireWarning flags unwritten; do not invent defaults.
+            CProjectileActivate activate;
             activate.m_rOwner = pOwner->GetRef();
             activate.m_rWeapon = GetRef();
             activate.m_fSpeed = pWeaponTemplate->GetMuzzleVelocity();
             activate.m_fRange = pWeaponTemplate->GetFarRange();
             activate.m_bExplodeOnImpact = pWeaponTemplate->GetWeaponType() == 12;
-            activate.m_bCanPenetrate = pAmmo->GetCanPenetrate();
+            activate.m_bCanPenetrate = GetWeaponTemplate()->GetAmmoTemplate(0)->GetCanPenetrate();
             activate.m_vTarget = *static_cast<const ZVector3*>(Target());
             activate.m_fPrecision = pWeaponTemplate->GetPrecisionDegrees();
 
-            int lMaterialEnumId = 0;
-            pAmmo->GetMaterialEnumId(&lMaterialEnumId);
-            activate.m_eAmmoMaterialEnumId = static_cast<uint32_t>(lMaterialEnumId);
+            activate.m_eAmmoMaterialEnumId = static_cast<uint32_t>(pAmmo->GetMaterialEnumId().m_Value);
 
             activate.m_pWeaponTemplate = pWeaponTemplate;
 
@@ -534,6 +722,7 @@ namespace Glacier
                     auto* pHitman = static_cast<Hitman::ZHitman3*>(pOwner);
                     if (pHitman->IsInScopeMode())
                     {
+                        bInHand = false;
                         vProjectilePos = ZVector3(0.0f, 0.0f, 0.0f);
                         pHitman->m_pCameraControl->GetGeom()->GetRootPoint(vProjectilePos);
                     }
@@ -582,21 +771,17 @@ namespace Glacier
                 // FRand-scaled direction.
                 if (m_lMuzzleSmokeIndex != 0 && pWeaponTemplate->m_pMuzzleSmokeAlign != nullptr)
                 {
-                    ZMat3x3 smokeMat;
                     ZVector3 smokePos;
-                    pWeaponTemplate->m_pMuzzleSmokeAlign->GetMatPos(smokeMat, smokePos);
-                    mmmul(smokeMat.data, mat.data);
+                    pWeaponTemplate->m_pMuzzleSmokeAlign->GetPos(smokePos);
                     TransformRootVector(smokePos, mat);
                     vadd(smokePos.Get(), pos.Get());
-
-                    smokePos.y += g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__) * 30.0f - 15.0f;
+                    // PC 0x514768 reuses the transformed muzzle matrix's third row.
+                    // It is unwritten only when no projectile alignment was available.
+                    float smokeDir[3] = {muzzleDirection[0], muzzleDirection[1], muzzleDirection[2]};
+                    vscalar(smokeDir, (1.0f - g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__) * 0.5f) * -1000.0f);
                     smokePos.z += g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__) * 30.0f - 15.0f;
-
-                    ZVector3 smokeDir;
-                    pWeaponTemplate->m_pMuzzleSmokeAlign->GetRootVect(smokeDir);
-                    vscalar(smokeDir.Get(), (1.0f - g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__) * 0.5f) * -1000.0f);
-
-                    pParticleController->CreateParticle(m_lMuzzleSmokeIndex, smokePos.Get(), smokeDir.Get(), fireTime);
+                    smokePos.y += g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__) * 30.0f - 15.0f;
+                    pParticleController->CreateParticle(m_lMuzzleSmokeIndex, smokePos.Get(), smokeDir, fireTime);
                 }
 
                 // Muzzle fire: five spawns starting at m_pMuzzleFlashAlign, spread +8 each step.
@@ -605,7 +790,6 @@ namespace Glacier
                     ZMat3x3 flashMat;
                     ZVector3 flashPos;
                     pWeaponTemplate->m_pMuzzleFlashAlign->GetMatPos(flashMat, flashPos);
-                    mmmul(flashMat.data, mat.data);
 
                     ZVector3 fireDir;
                     vreset(fireDir.Get());
@@ -613,7 +797,7 @@ namespace Glacier
                     for (int i = 0; i < 5; ++i)
                     {
                         ZVector3 firePos;
-                        vmmul(firePos.Get(), flashPos.Get(), flashMat.data);
+                        vmmul(firePos.Get(), flashPos.Get(), mat.data);
                         vadd(firePos.Get(), pos.Get());
 
                         pParticleController->CreateParticle(m_lMuzzleFireIndex, firePos.Get(), fireDir.Get(), fireTime);
@@ -622,23 +806,26 @@ namespace Glacier
                     }
                 }
 
-                // Cartridge: direction taken from m_pCartridgeAlign and scaled by the weapon
-                // template's cartridge speed.
-                if (m_lCartridgeIndex != 0 && pWeaponTemplate->m_pCartridgeAlign != nullptr)
-                {
-                    ZMat3x3 cartMat;
-                    ZVector3 cartPos;
-                    pWeaponTemplate->m_pCartridgeAlign->GetMatPos(cartMat, cartPos);
-                    mmmul(cartMat.data, mat.data);
-                    TransformRootVector(cartPos, mat);
-                    vadd(cartPos.Get(), pos.Get());
+            }
 
-                    ZVector3 cartDir(cartMat.data[6], cartMat.data[7], cartMat.data[8]);
-                    vscalar(cartDir.Get(), pWeaponTemplate->GetCartridgeSpeed()
-                        * (1.0f - g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__) * 0.1f));
+            // The PC spawns cartridges even on the ZAllocMany muzzle-effect path.
+            if (m_lCartridgeIndex != 0 && pWeaponTemplate->m_pCartridgeAlign != nullptr)
+            {
+                auto* pParticleController = static_cast<ZParticleController*>(ZGEOM::RefToPtr(m_rParticleController));
+                const TIMETYPE fireTime = g_pSysInterface->FrameTime;
+                // Cartridge direction is the transformed alignment's third row.
+                ZMat3x3 cartMat;
+                ZVector3 cartPos;
+                pWeaponTemplate->m_pCartridgeAlign->GetMatPos(cartMat, cartPos);
+                mmmul(cartMat.data, mat.data);
+                TransformRootVector(cartPos, mat);
+                vadd(cartPos.Get(), pos.Get());
 
-                    pParticleController->CreateParticle(m_lCartridgeIndex, cartPos.Get(), cartDir.Get(), fireTime);
-                }
+                ZVector3 cartDir(cartMat.data[6], cartMat.data[7], cartMat.data[8]);
+                vscalar(cartDir.Get(), pWeaponTemplate->GetCartridgeSpeed()
+                    * (1.0f - g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__) * 0.1f));
+
+                pParticleController->CreateParticle(m_lCartridgeIndex, cartPos.Get(), cartDir.Get(), fireTime);
             }
         }
 
@@ -657,7 +844,7 @@ namespace Glacier
             }
         }
 
-        CopyExData(this);
+        FireRoundActivateAnimation();
 
         if (ZGEOM* pOwnerMsg = GetItemOwner())
             pOwnerMsg->SendCommand(g_MSG_WeaponFired, nullptr, nullptr);
@@ -690,14 +877,14 @@ namespace Glacier
     }
 
     // vtbl slot 205  PC 0x50F950
-    void ZItemWeapon::CopyGeom(ZGEOM* from, ZGEOM* /*unused*/, ZGROUP* inGroup, bool makeActive)
+    ZGEOM* ZItemWeapon::CopyGeom(ZGEOM* from, ZGEOM* /*unused*/, ZGROUP* inGroup, bool makeActive)
     {
         ZASSERT(from != nullptr);
         ZASSERT(inGroup != nullptr);
 
         ZGEOM* pCopy = from->DuplicateToResource(inGroup, 'ITEM', nullptr, true);
         if (pCopy == nullptr)
-            return;
+            return nullptr;
 
         if (makeActive)
             pCopy->MakeActive();
@@ -712,7 +899,7 @@ namespace Glacier
         ZVector3 pos;
         inGroup->GetMatPos(mat, pos);
         pCopy->SetMatPos(mat, pos);
-        pCopy->DoInit();
+        return pCopy->DoInit() ? pCopy : nullptr;
     }
 
 #   pragma region " --- RTTI --- "

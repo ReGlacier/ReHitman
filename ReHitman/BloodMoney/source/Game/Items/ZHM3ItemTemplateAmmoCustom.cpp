@@ -1,6 +1,8 @@
 #include <BloodMoney/Game/Items/ZHM3ItemTemplateAmmoCustom.h>
 
 #include <Glacier/RTP/VirtualTables.h>
+#include <Glacier/Serializer/ISerializerStream.h>
+#include <Glacier/Serializer/IOutputSerializerStream.h>
 
 namespace Hitman
 {
@@ -34,6 +36,47 @@ namespace Hitman
     Glacier::ZGEOMCLASSINFO* ZHM3ItemTemplateAmmoCustom::GetOldClassInfo() const
     {
         return ZHM3ItemTemplateAmmoCustom::m_OldClassInfo;
+    }
+
+    // PC 0x64CC30: snapshot only the four numeric defaults; +0xB8 is left untouched.
+    void ZHM3ItemTemplateAmmoCustom::ClassInit()
+    {
+        Glacier::ZItemTemplateAmmo::ClassInit();
+        m_DefaultValues.m_lProjectilesPerMagazine = m_lProjectilesPerMagazine;
+        m_DefaultValues.m_lProjectilesPerShot = m_lProjectilesPerShot;
+        m_DefaultValues.m_fNearDamage = m_fNearDamage;
+        m_DefaultValues.m_fFarDamage = m_fFarDamage;
+        m_bCanPenetrate = false;
+    }
+
+    // PC 0x64F510
+    void ZHM3ItemTemplateAmmoCustom::LoadObject(Glacier::IInputSerializerStream& stream)
+    {
+        Glacier::ZGEOM::LoadObject(stream);
+        if (stream.TestStreamFilter(1u << Glacier::ISerializerStream::CONTENT_SavedGame))
+        {
+            stream.ExchangeRaw(stream.GetToken("m_DefaultValues"), &m_DefaultValues, sizeof(m_DefaultValues));
+            stream.Exchange("m_lProjectilesPerMagazine", m_lProjectilesPerMagazine);
+            stream.Exchange("m_lProjectilesPerShot", m_lProjectilesPerShot);
+            stream.Exchange("m_fNearDamage", m_fNearDamage);
+            stream.Exchange("m_fFarDamage", m_fFarDamage);
+            stream.Exchange("m_bCanPenetrate", m_bCanPenetrate);
+        }
+    }
+
+    // PC 0x64F660
+    void ZHM3ItemTemplateAmmoCustom::SaveObject(Glacier::IOutputSerializerStream& stream)
+    {
+        Glacier::ZGEOM::SaveObject(stream);
+        if (stream.TestStreamFilter(1u << Glacier::ISerializerStream::CONTENT_SavedGame))
+        {
+            stream.ExchangeRaw(stream.GetToken("m_DefaultValues"), &m_DefaultValues, sizeof(m_DefaultValues));
+            stream.Exchange("m_lProjectilesPerMagazine", m_lProjectilesPerMagazine);
+            stream.Exchange("m_lProjectilesPerShot", m_lProjectilesPerShot);
+            stream.Exchange("m_fNearDamage", m_fNearDamage);
+            stream.Exchange("m_fFarDamage", m_fFarDamage);
+            stream.Exchange("m_bCanPenetrate", m_bCanPenetrate);
+        }
     }
 
     // PC 0x64A9D0. Overrides ZItemTemplateAmmo::GetCanPenetrate; the custom variant stores its

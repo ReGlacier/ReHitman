@@ -1,12 +1,27 @@
 #include <BloodMoney/Game/Items/ZHM3ItemTemplate.h>
 
+#include <BloodMoney/Game/Items/ZHM3ItemTool.h>
+#include <BloodMoney/Game/ZHM3GameData.h>
+#include <Glacier/Geom/ZBaseGeom.h>
+#include <Glacier/Items/ZItem.h>
 #include <Glacier/RTP/VirtualTables.h>
+#include <Glacier/ZUniAssert.h>
 
 namespace Hitman
 {
+    // PC 0x650120 / initialization body 0x64D210
     ZHM3ItemTemplate::ZHM3ItemTemplate(const char* psName, Glacier::ZBaseGeom* pBaseGeom)
         : Glacier::ZItemTemplate(psName, pBaseGeom)
+        , m_eHM3ItemType(ZHM3ItemTool::GetHM3Type(psName))
+        , m_nHM3NormalHoldAnimIdx(-1)
+        , m_nHM3RunHoldAnimIdx(-1)
+        , m_nActorHoldAnimIdx(-1)
+        , m_iNumBites(1)
     {
+        m_szActorHoldAnim = static_cast<const char*>(nullptr);
+        m_szHM3RunHoldAnim = m_szActorHoldAnim;
+        m_szHM3NormalHoldAnim = m_szHM3RunHoldAnim;
+        static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_ItemTemplates.Add(GetRef());
     }
 
     // vtbl slot 12 (RTTI)  PC 0x64D410
@@ -32,6 +47,51 @@ namespace Hitman
     Glacier::ZGEOMCLASSINFO* ZHM3ItemTemplate::GetOldClassInfo() const
     {
         return ZHM3ItemTemplate::m_OldClassInfo;
+    }
+
+    // PC vtable slot 104 uses the shared no-op 0x6F7550, not ZItemTemplate::CopyData.
+    void ZHM3ItemTemplate::CopyData(const Glacier::ZGEOM*)
+    {
+    }
+
+    // PC 0x64D430
+    uint32_t ZHM3ItemTemplate::GetItemClassId() const
+    {
+        return 0x10042Au;
+    }
+
+    // PC 0x649BE0: the visibility flags are not used.
+    Glacier::ZItem* ZHM3ItemTemplate::CreateItem(Glacier::ZGROUP* group, unsigned int resourceId, bool, bool)
+    {
+        auto* item = static_cast<Glacier::ZItem*>(
+            group->CreateResourceGeom(Glacier::ZGEOM::Name(), resourceId, GetItemClassId(), true));
+        ZASSERT(item != nullptr);
+        if (item != nullptr)
+        {
+            item->SetItemTemplate(GetRef());
+            item->DoInit();
+        }
+        return item;
+    }
+
+    // PC 0x64B790: direct lookup, then a lookup in each immediate child group.
+    Glacier::ZItemTemplate* ZHM3ItemTemplate::FindInGroup(Glacier::ZGROUP* group, const char* name)
+    {
+        if (group == nullptr)
+            return nullptr;
+        ZASSERT(name != nullptr);
+        Glacier::ZGEOM* geom = group->FindGeom(name, nullptr);
+        if (geom != nullptr && (geom->GetObjectId() & Glacier::ZItemTemplate::m_Mask) == Glacier::ZItemTemplate::m_Id)
+            return static_cast<Glacier::ZItemTemplate*>(geom);
+        for (Glacier::ZBaseGeom* child = group->FirstChild(); child != nullptr; child = child->Next())
+        {
+            if (!Glacier::ForGroupsCheck(child))
+                continue;
+            geom = static_cast<Glacier::ZGROUP*>(child->GetGeom())->FindGeom(name, nullptr);
+            if (geom != nullptr && (geom->GetObjectId() & Glacier::ZItemTemplate::m_Mask) == Glacier::ZItemTemplate::m_Id)
+                return static_cast<Glacier::ZItemTemplate*>(geom);
+        }
+        return nullptr;
     }
 
     // PC 0x510010

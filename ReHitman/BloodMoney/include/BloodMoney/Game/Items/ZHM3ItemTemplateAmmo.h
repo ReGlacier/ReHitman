@@ -20,6 +20,8 @@ namespace Hitman
         void GetObjectIdAndMask(uint32_t& id, uint32_t& mask) const override;
         Glacier::ZGEOMCLASSINFO* GetOldClassInfo() const override;
 
+        uint32_t GetItemClassId() const override;
+
         //vftable
         virtual EHM3ItemType GetHM3ItemType();
 

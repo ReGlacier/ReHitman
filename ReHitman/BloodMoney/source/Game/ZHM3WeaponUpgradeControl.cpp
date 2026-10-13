@@ -14,6 +14,19 @@ namespace Hitman
 {
     namespace
     {
+        Glacier::ZGEOM* GetUpgradeWeapon(const ZHM3WeaponUpgradeControl& control, EWeaponType type)
+        {
+            switch (type)
+            {
+            case EWeaponType::EW_UNKNOWN: return control.m_pCustomRifleSniperUpgradeWeapon;
+            case EWeaponType::EW_PISTOL: return control.m_pCustomGunHardballerUpgradeWeapon;
+            case EWeaponType::EW_ASSAULT_RIFLE: return control.m_pCustomRifleAssaultUpgradeWeapon;
+            case EWeaponType::EW_SUB_MACHINE_GUN: return control.m_pCusomSmgUpgradeWeapon;
+            case EWeaponType::EW_SHOTGUN: return control.m_pCustomRifleShotgunUpgradeWeapon;
+            }
+            ZASSERT(false);
+            return nullptr;
+        }
 
         // PC 0x64CAC0 -> 0x64A5D0. True when the weapon's custom template lists eUpgradeType.
         bool HasUpgrade(ZHM3ItemWeaponCustom* pWeapon, EUpgradeType eUpgradeType)
@@ -79,13 +92,14 @@ namespace Hitman
     // PC 0x653820. The five upgrade weapons live contiguously and are indexed by EWeaponType.
     void ZHM3WeaponUpgradeControl::InitWeaponReferences()
     {
-        Glacier::ZGEOM** apUpgradeWeapons = &m_pCustomRifleSniperUpgradeWeapon;
-
-        apUpgradeWeapons[0] = FindGeom("CustomRifleSniper", nullptr);
-        apUpgradeWeapons[1] = FindGeom("CustomGunHardballer", nullptr);
-        apUpgradeWeapons[2] = FindGeom("CustomRifleAssault", nullptr);
-        apUpgradeWeapons[3] = FindGeom("CustomSmg", nullptr);
-        apUpgradeWeapons[4] = FindGeom("CustomRifleShotgun", nullptr);
+        m_pCustomRifleSniperUpgradeWeapon = FindGeom("CustomRifleSniper", nullptr);
+        m_pCustomGunHardballerUpgradeWeapon = FindGeom("CustomGunHardballer", nullptr);
+        m_pCustomRifleAssaultUpgradeWeapon = FindGeom("CustomRifleAssault", nullptr);
+        m_pCusomSmgUpgradeWeapon = FindGeom("CustomSmg", nullptr);
+        m_pCustomRifleShotgunUpgradeWeapon = FindGeom("CustomRifleShotgun", nullptr);
+        Glacier::ZGEOM* apUpgradeWeapons[] = {
+            m_pCustomRifleSniperUpgradeWeapon, m_pCustomGunHardballerUpgradeWeapon,
+            m_pCustomRifleAssaultUpgradeWeapon, m_pCusomSmgUpgradeWeapon, m_pCustomRifleShotgunUpgradeWeapon};
 
         for (int i = 0; i < 5; ++i)
         {
@@ -97,8 +111,7 @@ namespace Hitman
     // PC 0x653350.
     ZHM3WeaponUpgrade* ZHM3WeaponUpgradeControl::GetUpgrade(EWeaponType weaponType, EUpgradeType upgradeType)
     {
-        auto* pGroup = static_cast<Glacier::ZGROUP*>(
-            (&m_pCustomRifleSniperUpgradeWeapon)[static_cast<int>(weaponType)]);
+        auto* pGroup = static_cast<Glacier::ZGROUP*>(GetUpgradeWeapon(*this, weaponType));
 
         for (Glacier::ZBaseGeom* pBaseGeom = pGroup->m_pGroupFirst; pBaseGeom != nullptr;
              pBaseGeom = pBaseGeom->Next())
@@ -121,7 +134,7 @@ namespace Hitman
     // PC 0x653A00.
     void ZHM3WeaponUpgradeControl::ApplyDefaultUpgrades(EWeaponType weaponType, ZHM3ItemWeaponCustom *pCustomGun)
     {
-        Glacier::ZGEOM* pWeapon = (&m_pCustomRifleSniperUpgradeWeapon)[static_cast<int>(weaponType)];
+        Glacier::ZGEOM* pWeapon = GetUpgradeWeapon(*this, weaponType);
 
         ZASSERT(pWeapon != nullptr);
         ZASSERT((pWeapon->GetObjectId() & ZHM3WeaponUpgradeWeapon::m_Mask) == ZHM3WeaponUpgradeWeapon::m_Id);
@@ -129,16 +142,17 @@ namespace Hitman
         static_cast<ZHM3WeaponUpgradeWeapon*>(pWeapon)->ApplyDefaultBones(pCustomGun);
     }
 
-    // Inlined by PC ZHM3ItemWeaponCustomTemplate::ApplyUpgrades at 0x653AF0. Every entry that
-    // resolves to a ZHM3WeaponUpgrade is applied; unresolved entries are erased.
+    // PC 0x653AF0 is a controller method, despite its misattributed IDA template symbol.
+    // Caller 0x650694 supplies this controller in ECX and all four arguments.
     void ZHM3WeaponUpgradeControl::ApplyUpgrades(EWeaponType weaponType, ZHM3ItemWeaponCustom *pCustomGun, Glacier::REFTAB *pUpgrades, bool bApply)
     {
         if (pUpgrades == nullptr)
             return;
 
-        for (auto it = pUpgrades->begin(); it != pUpgrades->end(); )
+        Glacier::RefRun run;
+        pUpgrades->RunInitNxtRef(&run);
+        for (uint32_t lUpgradeType = pUpgrades->RunNxtRef(&run); run; lUpgradeType = pUpgrades->RunNxtRef(&run))
         {
-            const uint32_t lUpgradeType = *it;
             ZHM3WeaponUpgrade* pUpgrade = GetUpgrade(weaponType, static_cast<EUpgradeType>(lUpgradeType));
 
             if (pUpgrade != nullptr)
@@ -150,13 +164,9 @@ namespace Hitman
                 if (weaponType == EWeaponType::EW_SUB_MACHINE_GUN)
                     FixCustomSMGBones(weaponType, pCustomGun, static_cast<EUpgradeType>(lUpgradeType));
 
-                ++it;
             }
             else
-            {
-                // Erase() leaves the iterator on the element that back-filled the hole.
-                it.Erase();
-            }
+                pUpgrades->RunDelRef(&run);
         }
     }
 
@@ -250,7 +260,7 @@ namespace Hitman
     // PC 0x653A50. Appends the ZGEOM of every ZHM3WeaponUpgrade child of the upgrade pool weapon.
     void ZHM3WeaponUpgradeControl::GetUpgradeList(EWeaponType weaponType, Glacier::REFTAB* pOut)
     {
-        Glacier::ZGEOM* pUpgradeWeapon = (&m_pCustomRifleSniperUpgradeWeapon)[static_cast<int>(weaponType)];
+        Glacier::ZGEOM* pUpgradeWeapon = GetUpgradeWeapon(*this, weaponType);
         Glacier::ZGROUP* pGroup = static_cast<Glacier::ZGROUP*>(pUpgradeWeapon);
 
         for (Glacier::ZBaseGeom* pBaseGeom = pGroup->m_pGroupFirst; pBaseGeom != nullptr; pBaseGeom = pBaseGeom->Next())

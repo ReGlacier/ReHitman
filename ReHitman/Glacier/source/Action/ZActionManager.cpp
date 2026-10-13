@@ -120,21 +120,16 @@ namespace Glacier
         return m_EventHorizonDelay;
     }
 
-    void ZActionManager::DisableInputTimer(double deltaTime)
+    void ZActionManager::DisableInputTimer(float deltaTime)
     {
-        const TIMETYPE sEmptyTime{};
+        // PC 0x44A1B0 compares addresses, not time values; the update is unconditional.
+        if (deltaTime == -1.0f)
+            m_EventHorizonDelay.secs = 0;
 
-        if (deltaTime == -1.f && m_EventHorizonDelay != sEmptyTime)
-        {
-            m_EventHorizonDelay = TIMETYPE();
-        }
-
-        if (m_EventHorizonDelay != sEmptyTime)
-        {
-            // I'm not sure about next line, better to do it directly in TIMETYPE
-            const auto iConvertedTime = static_cast<int32_t>(deltaTime * -1024.0);
-            m_EventHorizonDelay.secs = g_pSysInterface->m_fRealTime.secs - iConvertedTime;
-        }
+        const auto iConvertedTime = static_cast<int64_t>(deltaTime * -1024.0);
+        const uint32_t iDeadline = static_cast<uint32_t>(g_pSysInterface->m_fRealTime.secs)
+            - static_cast<uint32_t>(iConvertedTime);
+        m_EventHorizonDelay.secs = static_cast<int32_t>(iDeadline);
     }
 
     void ZActionManager::RevertToDefault()

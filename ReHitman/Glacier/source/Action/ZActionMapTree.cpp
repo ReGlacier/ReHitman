@@ -867,8 +867,8 @@ namespace Glacier
             case ePRESS:
             case eANALOG:
             case eRELATIVE:
-                m_iDeviceId = *pDeviceId;
-                m_iControlId = *pControlId;
+                m_iDeviceId = static_cast<uint16_t>(*pDeviceId);
+                m_iControlId = static_cast<uint16_t>(*pControlId);
                 m_eMods |= eOVERRIDDEN;
                 return 1;
 

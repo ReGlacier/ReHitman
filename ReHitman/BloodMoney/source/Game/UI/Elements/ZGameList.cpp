@@ -11,10 +11,7 @@
 
 namespace Hitman
 {
-    ZGameList::ZGameList()
-        : m_pSaveInterface(nullptr)
-    {
-    }
+    ZGameList::ZGameList() = default;
 
     ZGameList::~ZGameList() = default;
 
@@ -34,11 +31,11 @@ namespace Hitman
         if (pInfo->bEmpty)
         {
             if (iColumn == 0)
-                rText = Glacier::g_pEngineData->m_pLocaleResources->GetResourceText("AllLevels/Interface", "SaveLoad/EmptySaveSlot");
+                rText = Glacier::g_pSysInterface->m_pEngineData->m_pLocaleResources->GetResourceText("AllLevels/Interface", "SaveLoad/EmptySaveSlot");
             return;
         }
 
-        Glacier::SSystemTime time{};
+        Glacier::SSystemTime time;
         Glacier::g_pSysFile->FileTimeToSysTime(pInfo->iFileTime, &time);
         char timeText[9];
         timeText[0] = static_cast<char>('0' + time.wHour / 10);
@@ -51,8 +48,8 @@ namespace Hitman
         timeText[7] = static_cast<char>('0' + time.wSecond % 10);
         timeText[8] = 0;
 
-        const char* pLevelName = ZLevelLinking::LevelNumToName(pInfo->iLevelNum);
-        const char* pLocalizedLevel = Glacier::g_pEngineData->m_pLocaleResources->GetResourceText("AllLevels/Interface/LevelNames", pLevelName);
+        const char* pLevelName = static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_LevelLinking.GetCurrentLevelName();
+        const char* pLocalizedLevel = Glacier::g_pSysInterface->m_pEngineData->m_pLocaleResources->GetResourceText("AllLevels/Interface/LevelNames", pLevelName);
         rText.format("%s - %s", pLocalizedLevel, timeText);
     }
 }

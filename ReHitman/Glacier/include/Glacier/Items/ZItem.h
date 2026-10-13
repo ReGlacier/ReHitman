@@ -39,6 +39,7 @@ namespace Glacier
         void ClassInit2() override;
         void PostClassInit2() override;
         void ClassFrameUpdate() override;
+        int32_t ClassCommand(ZMSGID message, void* data) override;
         void CorrectOwnerDrawMatrix(ZMat3x3& mMat, ZVector3& vPos, ZBaseGeom* pOwnerBaseGeom, uint32_t lBoneId) override;
 
         // vtbl (ZItem-own virtuals, slots [147, 173))
@@ -53,11 +54,11 @@ namespace Glacier
         virtual void GetMainMatPos(float *,float *,uint32_t);
         virtual void SetItemTemplate(Glacier::ZREF itemTemplateRef);
         virtual ZItemTemplate* GetItemTemplate();
-        virtual void VerifyItemTemplate(ZItemTemplate const*);
+        virtual bool VerifyItemTemplate(const ZItemTemplate* itemTemplate);
         virtual void SetItemOwner(uint32_t,ZGROUP *,bool,bool);
         virtual ZGEOM* GetItemOwner() const;
         virtual ZAction* GetAction(uint32_t);
-        virtual void* InitPickup();
+        virtual void InitPickup();
         virtual void EnablePickup(bool);
         virtual void OnMoved();
         virtual void OnMoving();

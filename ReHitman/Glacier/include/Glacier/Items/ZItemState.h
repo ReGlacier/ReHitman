@@ -21,6 +21,14 @@ namespace Glacier
     class ZItemState : public CBaseEvent<ZGEOM>
     {
     public:
+        DECLARE_ROUT_CLASS(ZItemState, ZGEOM, ItemState, 0x2A0, 0);
+        ZItemState();
+        ~ZItemState() override;
+        const RTP::ZPropertyInfo& GetProperties() const override;
+        bool PostLoad(ISerializerStream& stream) override;
+        void Init() override;
+        int32_t Command(ZMSGID message, void* data) override;
+
         // vftable
         virtual void SetItemGeometry(ZItemTemplate* itemTemplate, ZItem* item);
         virtual void GetItemSettings(CCom* ccom);

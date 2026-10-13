@@ -2,6 +2,8 @@
 
 #include <BloodMoney/Game/Items/ZHM3ItemWeapon.h>
 #include <BloodMoney/Game/Items/ESilencerType.h>
+#include <BloodMoney/Game/Items/EScopeType.h>
+#include <BloodMoney/Game/Items/EUpgradeType.h>
 #include <Glacier/ZSTL/ZStackArray.h>
 
 namespace Hitman
@@ -13,46 +15,67 @@ namespace Hitman
     class ZHM3ItemWeaponCustom : public ZHM3ItemWeapon
     {
     public:
-        // vftable
-        virtual void GetAnims(); //Load anims inside
-        virtual void* GetMuzzleVelocity(float);
+        DECLARE_GEOM_CLASS(ZHM3ItemWeaponCustom, 0x10042Du);
 
-        // vftable override (base ZItemWeapon slot 180, PC 0x64A850): keeps the custom template's
-        // m_CustomData.m_eWeaponOperation in sync with the item's own operation.
+        ZHM3ItemWeaponCustom(const char* psName, Glacier::ZBaseGeom* pBaseGeom);
+        ~ZHM3ItemWeaponCustom() override;
+
+        void LoadObject(Glacier::IInputSerializerStream& stream) override;
+        void SaveObject(Glacier::IOutputSerializerStream& stream) override;
+        const Glacier::RTP::ZPropertyInfo& GetProperties() const override;
+        uint32_t GetObjectId() const override;
+        void GetObjectIdAndMask(uint32_t& id, uint32_t& mask) const override;
+        Glacier::ZGEOMCLASSINFO* GetOldClassInfo() const override;
+        void ClassInit2() override;
+        void CopyData(const Glacier::ZGEOM* source) override;
+        void ReloadStartActivateAnimation() override;
+        bool WantDrawBufferControl() const override;
+        Glacier::WEAPONOPERATION GetWeaponOperation() override;
         void SetWeaponOperation(Glacier::WEAPONOPERATION weaponOperation) override;
+        int GetNumOfBulletsPerReloadCycle() override;
 
-        // api
-        void ApplyUpgrades(char a1);
+        // PC slots 218 and 219.
+        virtual void GetAnims();
+        virtual void SetMuzzleVelocity(float fVelocity);
+
+        void AddUpgrade(EUpgradeType upgrade);
+        void ApplyUpgrades(bool bApply);
         void UpdateWeaponPartDrawStatus();
         void ClearUpgrades();
         void SetSilencerType(ESilencerType type);
-
-        // PC 0x64C500 / 0x64F210. Bones are addressed through the ground link object
-        // (ZHM3ItemWeapon::m_pGround); GetBoneIdFromBoneName looks a bone up in its definitions.
-        int32_t GetBoneIdFromBoneName(const char* psBoneName) const;
-        void AddVisibleBone(const char* psBoneName);
-
-        // helpers (PC). Kept non-virtual so the verified vtable/layout is untouched.
-
-        // PC 0x64F190. Hides (or shows) the bone on the ground link object; the custom hardballer
-        // pickup additionally toggles it on the Ground01/Ground02 sub-geoms.
-        void HideBone(uint32_t lBoneId, bool bHide);
-        // PC 0x64C480 / 0x64F260.
-        void RemoveVisibleBone(uint32_t lBoneId);
-        void RemoveVisibleBone(const char* psBoneName);
-        // PC 0x64C9D0 / 0x64CA20 / 0x64CA70, forwarded to the weapon/ammo template.
+        void SetScopeType(EScopeType type);
+        void SetBiPod(bool bEnabled);
+        void SetLightWeightFrame(bool bEnabled);
+        void SetCanPenetrate(bool bCanPenetrate);
+        void SetProjectilesPerMagazine(int32_t lCount);
+        void SetNearDamage(float fDamage);
+        void SetFarDamage(float fDamage);
+        void SetRecoilStrengthX(float fStrength);
+        void SetRecoilStrengthY(float fStrength);
+        void SetPrecisionDegrees(float fDegrees);
+        float GetRecoilStrengthY();
         float GetPrecisionDegrees();
         float GetNearDamage();
         float GetFarDamage();
-        // PC symbol `ZHM3ItemWeaponCustom::GetHM3WeaponTemplate`; this item's own template.
+        bool HasUpgrade(int upgrade) const;
+
+        int32_t GetBoneIdFromBoneName(const char* psBoneName) const;
+        void AddVisibleBone(const char* psBoneName);
+        void HideBone(uint32_t lBoneId, bool bHide);
+        void RemoveVisibleBone(uint32_t lBoneId);
+        void RemoveVisibleBone(const char* psBoneName);
         ZHM3ItemWeaponCustomTemplate* GetHM3WeaponTemplate();
 
-        // data (new size is 0x1C0)
         ZStackArrayVisibleBones m_VisibleBones;
         Glacier::Animation::Header* m_pAnimReloadBoltAction;
         Glacier::Animation::Header* m_pAnimReloadDoubleCapMag;
         Glacier::Animation::Header* m_pAnimReloadBeltFeeding;
         int32_t m_nNumOfReloads;
     };
-    RE_VERIFY_SIZE(ZHM3ItemWeaponCustom, 0x1C0); // Verified
+    RE_VERIFY_SIZE(ZHM3ItemWeaponCustom, 0x1C0);
+    RE_VERIFY_OFFSET(ZHM3ItemWeaponCustom, m_VisibleBones, 0x15C);
+    RE_VERIFY_OFFSET(ZHM3ItemWeaponCustom, m_pAnimReloadBoltAction, 0x1B0);
+    RE_VERIFY_OFFSET(ZHM3ItemWeaponCustom, m_pAnimReloadDoubleCapMag, 0x1B4);
+    RE_VERIFY_OFFSET(ZHM3ItemWeaponCustom, m_pAnimReloadBeltFeeding, 0x1B8);
+    RE_VERIFY_OFFSET(ZHM3ItemWeaponCustom, m_nNumOfReloads, 0x1BC);
 }

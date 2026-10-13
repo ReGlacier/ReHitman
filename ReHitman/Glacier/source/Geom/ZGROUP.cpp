@@ -569,7 +569,7 @@ namespace Glacier
 
         m_OverRideNearFar[0] = pSource->m_OverRideNearFar[0];
         m_OverRideNearFar[1] = pSource->m_OverRideNearFar[1];
-        m_lGroupCon = pSource->m_lGroupCon & 0x800u; // Weird, I know
+        m_lGroupCon &= 0x800u;
         m_lGroupCon |= (pSource->m_lGroupCon & 0xFFFFF7FFu);
         ZGEOM::CopyData(Source);
     }

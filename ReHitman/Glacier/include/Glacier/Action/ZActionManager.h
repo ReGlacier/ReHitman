@@ -27,7 +27,7 @@ namespace Glacier
         const char* GetKeyName(const char* pKey) override;
         const char* GetSystemKeyName(const char* szAction, bool firstKey) override;
         const TIMETYPE& GetDisableInputTimes() override;
-        void DisableInputTimer(double deltaTime) override;
+        void DisableInputTimer(float deltaTime) override;
         void RevertToDefault() override;
         void SetDebugKeys(bool bDebugKeys) override;
         bool GetDebugKeys() const override;

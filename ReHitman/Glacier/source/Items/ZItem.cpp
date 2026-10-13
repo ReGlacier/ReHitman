@@ -11,6 +11,14 @@
 #include <Glacier/ZAction.h>
 #include <Glacier/Com/CCom.h>
 #include <Glacier/Geom/ZGROUP.h>
+#include <Glacier/Geom/ZCAMERA.h>
+#include <Glacier/Items/ZItemWeapon.h>
+#include <Glacier/Items/ZItemAmmo.h>
+#include <Glacier/Items/ZItemTemplateWeapon.h>
+#include <Glacier/ResourceCollection.h>
+#include <Glacier/ZSTL/zstring.h>
+#include <Glacier/ZMessageResolver.h>
+#include <cstring>
 #include <Glacier/GameBase/ZCheckVisible.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/Data/ZEngineDataBase.h>
@@ -32,6 +40,10 @@ namespace Glacier
     static char s_ZItemPoolBuffer[0x18000];
     static ZPoolAllocator s_ZItemPool(s_ZItemPoolBuffer, sizeof(s_ZItemPoolBuffer), "ZItem::s_ItemMemoryAllocator", false);
 
+    // PC resolver initializers 0x73CE10 / 0x73CE30.
+    static ZMessageResolver s_RemoveFromInventory("MSG_REMOVEITEMFROMINVENTORY");
+    static ZMessageResolver s_AddToInventory("MSG_ADDITEMTOINVENTORY");
+
     // vtbl slot - (constructor)  PC 0x50EAD0
     ZItem::ZItem(const char* psName, ZBaseGeom* pBaseGeom)
         : ZGROUP(psName, pBaseGeom)
@@ -45,13 +57,13 @@ namespace Glacier
 
         // Pool-backed ref tables: two REFTAB-style and two linksort-style, all from the shared
         // ZItem pool allocator.
-        m_pStateRemove = s_ZItemPool.Alloc<ZPoolAllocRefTab>(&s_ZItemPool, 8, 0);
-        m_pStateReuse = s_ZItemPool.Alloc<ZPoolAllocRefTab>(&s_ZItemPool, 8, 0);
         m_pDeactivateStates = s_ZItemPool.Alloc<ZPoolAllocLinkSortRefTab>(&s_ZItemPool, 8, 0);
         m_pActivateStates = s_ZItemPool.Alloc<ZPoolAllocLinkSortRefTab>(&s_ZItemPool, 8, 0);
+        m_pStateRemove = s_ZItemPool.Alloc<ZPoolAllocRefTab>(&s_ZItemPool, 8, 0);
+        m_pStateReuse = s_ZItemPool.Alloc<ZPoolAllocRefTab>(&s_ZItemPool, 8, 0);
 
         m_msgSetItemState = g_pEngineData->RegisterZMsg("MSG_ITEMSETSTATE", 0, __FILE__, __LINE__);
-        m_msgGetAvailableStates = g_pEngineData->RegisterZMsg("MSG_GETAVAILABLEITEMSTATES", 0, __FILE__, __LINE__);
+        m_msgGetAvailableStates = g_pEngineData->RegisterZMsg("MSG_GETAVAILABLESTATES", 0, __FILE__, __LINE__);
         m_msgSetItem = g_pEngineData->RegisterZMsg("MSG_SetItem", 0, __FILE__, __LINE__);
 
         g_pGameData->AddItemOnGround(this);
@@ -141,7 +153,7 @@ namespace Glacier
             return;
         }
 
-        VerifyItemTemplate(pTemplate);
+        ZASSERT(VerifyItemTemplate(pTemplate));
 
         CCom ccomLocal;
         ccomLocal.SetVal("lState", static_cast<int>(m_lCurrentState));
@@ -213,7 +225,6 @@ namespace Glacier
             return;
 
         REFTAB* states = m_pActivateStates;
-        ZGEOM* main = GetMain();
         if (states != nullptr && ZEventBuffer::m_Instance != nullptr)
         {
             RefRun run;
@@ -225,22 +236,18 @@ namespace Glacier
                 if (stateEvent == nullptr || stateEvent->m_pBaseGeom == nullptr)
                     continue;
 
-                if (main != nullptr)
-                    itemTemplate->SetStateGeometry(this, stateEvent->m_pBaseGeom);
+                ZGEOM* stateGeom = stateEvent->m_pBaseGeom;
+                states->RunDelRef(&run);
+                itemTemplate->SetStateGeometry(this, stateGeom);
             }
         }
 
-        if (main == nullptr)
+        if (ZGEOM* ground = GetItemTemplate()->FindGeom("Ground*", nullptr))
+            SetMain(ground->GetRef());
+        else if (ZGEOM* handPosition = GetItemTemplate()->FindGeom("PosBox_Hand", nullptr))
         {
-            ZGEOM* ground = FindGeom("Ground*", nullptr);
-            if (ground != nullptr)
-                SetMain(ground->GetRef());
-            else
-            {
-                ZGEOM* handPosition = FindGeom("PosBox_Hand", nullptr);
-                if (handPosition != nullptr)
-                    SetMain(handPosition->GetRef());
-            }
+            if (GetMain() == nullptr)
+                SetMain(handPosition->GetRef());
         }
     }
 
@@ -263,18 +270,15 @@ namespace Glacier
                 ZBaseGeom* pMainBaseGeom = pBaseGeom;
                 if (pMain->IsDerivedFrom<ZItemContainer>())
                 {
+                    pMainBaseGeom = pMain->BaseGeom();
                     pMain = static_cast<ZItemContainer*>(pMain)->GetMain();
-                    pMainBaseGeom = pMain != nullptr ? pMain->BaseGeom() : pBaseGeom;
                 }
 
                 const ZLNKOBJ* pLinkObject = geom_cast<ZLNKOBJ>(pMain);
                 ZASSERT(pLinkObject != nullptr);
                 if (pLinkObject != nullptr)
                 {
-                    ZMat3x3 mBounds;
-                    ZVector3 vCenter;
-                    ZVector3 vSize;
-                    pMain->ExpandBounds(mBounds, vCenter, vSize, pMainBaseGeom);
+                    pLinkObject->GetAttachedGeomMatPos(pMainBaseGeom, mat, pos);
                     pLinkObject->GetRootMatPos(*reinterpret_cast<ZMat3x3*>(mat),
                                                 *reinterpret_cast<ZVector3*>(pos));
                 }
@@ -285,8 +289,7 @@ namespace Glacier
             ZGROUP* pParentGroup = pBaseGeom->ParentGroup();
             if (pParentGroup != nullptr && pParentGroup->IsDerivedFrom<ZItemContainer>())
             {
-                pParentGroup->GetRootTM(*reinterpret_cast<ZMat3x3*>(mat),
-                                        *reinterpret_cast<ZVector3*>(pos));
+                static_cast<ZItemContainer*>(pParentGroup)->GetMainItemRootTM(mat, pos);
             }
             else
             {
@@ -473,13 +476,10 @@ namespace Glacier
     }
 
     // vtbl slot 158  PC 0x511730
-    void ZItem::VerifyItemTemplate(ZItemTemplate const* pTemplate)
+    bool ZItem::VerifyItemTemplate(const ZItemTemplate* pTemplate)
     {
-        ZASSERT(pTemplate != nullptr);
-        if (pTemplate == nullptr)
-            return;
-
-        ZASSERT((pTemplate->GetObjectId() & ZItemTemplate::m_Mask) == ZItemTemplate::m_Id);
+        return pTemplate != nullptr &&
+            (pTemplate->GetObjectId() & ZItemTemplate::m_Mask) == ZItemTemplate::m_Id;
     }
 
     // vtbl slot 159  PC 0x5113E0
@@ -493,9 +493,23 @@ namespace Glacier
         if (rOwner != 0 && newOwnerGeom == nullptr)
             newOwner = 0;
 
-        if (oldOwner == newOwner)
+        if (oldOwner != 0 && oldOwner == rOwner)
             return;
 
+        if (b3 && oldOwnerGeom != newOwnerGeom)
+        {
+            if (oldOwnerGeom != nullptr)
+                oldOwnerGeom->SendCommand(static_cast<ZMSGID>(s_RemoveFromInventory),
+                    reinterpret_cast<void*>(static_cast<uintptr_t>(GetRef())), nullptr);
+            if (newOwnerGeom != nullptr)
+            {
+                const ZREF ref = GetRef();
+                newOwnerGeom->SendCommand(static_cast<ZMSGID>(s_AddToInventory),
+                    reinterpret_cast<void*>(static_cast<uintptr_t>(ref)), nullptr);
+                if (ZGEOM::RefToPtr(ref) == nullptr)
+                    return;
+            }
+        }
         m_rItemOwner = newOwner;
         if (g_pSysInterface == nullptr || g_pSysInterface->m_pEngineData == nullptr ||
             !g_pSysInterface->m_pEngineData->m_LoadingGame)
@@ -530,12 +544,11 @@ namespace Glacier
             }
         }
 
-        if (b3 && oldOwnerGeom != nullptr)
-            oldOwnerGeom->SendCommand(m_msgSetItem, nullptr, this);
-        if (b3 && newOwnerGeom != nullptr)
-            newOwnerGeom->SendCommand(m_msgSetItem, nullptr, this);
-
-        EnablePickup(newOwner == 0);
+        ZItemTemplate* itemTemplate = GetItemTemplate();
+        const bool enable = GetItemOwner() == nullptr && itemTemplate != nullptr && itemTemplate->GetItemHands() != IH_NONE;
+        EnablePickup(enable);
+        if (auto* container = geom_cast<ZItemContainer>(this))
+            container->EnablePlaceRetrieve(enable);
     }
 
     // vtbl slot 160  PC 0x50F040
@@ -556,17 +569,50 @@ namespace Glacier
     }
 
     // vtbl slot 162  PC 0x5157B0
-    void* ZItem::InitPickup()
+    void ZItem::InitPickup()
     {
         if (m_rItemTemplate == 0)
-            return nullptr;
-
-        ZAction* action = GetAction(0);
-        if (action == nullptr)
-            return nullptr;
-
+            return;
+        ZItemTemplate* itemTemplate = GetItemTemplate();
+        zstring localePath("AllLevels/Items/");
+        localePath.append(itemTemplate->Name(), static_cast<uint32_t>(std::strlen(itemTemplate->Name())));
+        ResourceCollection* locale = g_pEngineData->m_pLocaleResources;
+        const char* shortName = locale->GetResourceText(localePath.c_str(), "Shortname");
+        char name[256];
+        g_pSysInterface->BeforeFormat()->SPrintF(name,
+            locale->GetResourceText("AllLevels/Actions", "Pickup"), shortName);
+        ZASSERT(std::strlen(name) < sizeof(name));
+        ZAction* action = GetAction(AT_PICKUP);
+        if (action != nullptr)
+        {
+            // PC SetNames only releases/assigns these two public strings; ChangeNames also notifies.
+            action->m_szActionName.Cleanup();
+            action->m_szActionName = name;
+            action->m_szOriginalString = name;
+        }
+        else
+        {
+            action = GetAction(AT_PICKUP_NOINIT);
+            if (action == nullptr)
+                action = static_cast<ZAction*>(AddEvent("ZGEOM_Action"));
+            ZASSERT(action != nullptr);
+            int priority = 200;
+            if (geom_cast<ZItemWeapon>(this) != nullptr)
+                priority = 215 - static_cast<ZItemTemplateWeapon*>(GetItemTemplate())->GetWeaponType();
+            else
+            {
+                if (geom_cast<ZItemAmmo>(this) != nullptr)
+                    priority = 205;
+                itemTemplate = GetItemTemplate();
+                if (itemTemplate->GetItemHands() == IH_TWOHANDED)
+                    priority -= 5;
+                if (itemTemplate->GetItemSize() == ITEMSIZE_LARGE)
+                    priority -= 5;
+            }
+            action->Initialize(name, name, AT_PICKUP, 0, 0, priority, 0, 0);
+        }
+        EnablePickup(true);
         action->Hide();
-        return action;
     }
 
     // vtbl slot 163  PC 0x50EF90
@@ -673,8 +719,8 @@ namespace Glacier
     // vtbl slot 169  PC 0x50F170
     void ZItem::AddActivate(ZItemState* pItemState, float fDelay)
     {
-        m_pActivateStates->AddSort(pItemState->GetRef(), fDelay, 0);
         EnableClassCall(16);
+        m_pActivateStates->AddSort(pItemState->GetRef(), fDelay, 0);
     }
 
     // vtbl slot 170  PC 0x50F140
@@ -688,30 +734,26 @@ namespace Glacier
     void ZItem::UpdateActivate()
     {
         const float now = static_cast<float>(g_pSysInterface->FrameTime.secs) * (1.0f / 1024.0f);
-        ZGEOM* main = ZGEOM::RefToPtr(m_rMain);
+        auto* itemTemplate = static_cast<ZItemTemplate*>(ZGEOM::RefToPtr(m_rItemTemplate));
         if (m_pActivateStates == nullptr)
             return;
 
         RefRun run;
         m_pActivateStates->RunInitNxtRef(&run);
-        char eventData[4]{};
-        char nextEventData[4]{};
+
         for (uint32_t* entry = m_pActivateStates->RunNxtRefPtr(&run); entry != nullptr;
              entry = m_pActivateStates->RunNxtRefPtr(&run))
         {
-            ZGEOM* state = ZGEOM::RefToPtr(*entry);
-            if (m_pActivateStates->GetSort(entry) > now)
+            ZASSERT(ZEventBuffer::m_Instance != nullptr);
+            ZEventBase* event = ZEventBuffer::m_Instance->ConvEventRefToPtr(*entry);
+            ZASSERT(event != nullptr && event->m_pBaseGeom != nullptr);
+            ZGEOM* stateGeom = event->m_pBaseGeom;
+            // The PC calls the shared GetSort implementation through the deactivate table.
+            if (m_pDeactivateStates->GetSort(entry) > now)
                 break;
-            if (state != nullptr)
-            {
-                ZEventBase* event = ZEventBase::RefToPtr(*entry);
-                ZGEOM* base = event != nullptr ? event->m_pBaseGeom : nullptr;
-                m_pActivateStates->RunDelRef(&run);
-                if (main != nullptr && base != nullptr)
-                    main->SetMatPos(ZMat3x3(), ZVector3());
-                (void)eventData;
-                (void)nextEventData;
-            }
+            m_pActivateStates->RunDelRef(&run);
+            if (itemTemplate != nullptr)
+                itemTemplate->SetStateGeometry(this, stateGeom);
         }
     }
 
@@ -724,27 +766,23 @@ namespace Glacier
 
         RefRun run;
         m_pDeactivateStates->RunInitNxtRef(&run);
-        char eventData[4]{};
-        char nextEventData[8]{};
+
         for (uint32_t* entry = m_pDeactivateStates->RunNxtRefPtr(&run); entry != nullptr;
              entry = m_pDeactivateStates->RunNxtRefPtr(&run))
         {
-            if (m_pDeactivateStates->GetSort(entry) > now)
-                break;
-            ZGEOM* geom = ZGEOM::RefToPtr(*entry);
+            const ZREF ref = *entry;
+            ZGEOM* geom = ZGEOM::RefToPtr(ref);
             if (geom != nullptr)
             {
+                if (m_pDeactivateStates->GetSort(entry) > now)
+                    break;
+                m_pStateReuse->RemoveIfExists(ref);
+                m_pStateRemove->RemoveIfExists(ref);
                 m_pDeactivateStates->RunDelRef(&run);
-                m_pStateRemove->Add(*entry);
-                m_pStateReuse->Add(*entry);
                 geom->Delete();
             }
             else
-            {
                 m_pDeactivateStates->RunDelRef(&run);
-            }
-            (void)eventData;
-            (void)nextEventData;
         }
     }
 
@@ -799,6 +837,50 @@ namespace Glacier
         }
 
         return true;
+    }
+
+    // PC 0x511A50; weapon slot 89 points to the forwarding thunk 0x512530.
+    int32_t ZItem::ClassCommand(ZMSGID message, void* data)
+    {
+        if (m_rItemTemplate == 0)
+            return 0;
+        auto* com = static_cast<CCom*>(data);
+        auto* itemTemplate = static_cast<ZItemTemplate*>(ZGEOM::RefToPtr(m_rItemTemplate));
+        if (message == m_msgGetAvailableStates)
+        {
+            if (itemTemplate != nullptr)
+                com->SetVal("grftAvailableStates", itemTemplate->GetAvailableStates() != nullptr);
+            return 0;
+        }
+        if (message != m_msgSetItemState)
+            return 0;
+
+        com->SetVal("rItem", static_cast<int>(GetRef()));
+        if (itemTemplate == nullptr || !itemTemplate->ModifyState(com))
+            return 0;
+        int state = static_cast<int>(m_lCurrentState);
+        com->GetVal("lState", &state);
+        m_lCurrentState = static_cast<ITEMSTATE>(state);
+        if (m_pStateRemove != nullptr)
+        {
+            RefRun run;
+            m_pStateRemove->RunInitNxtRef(&run);
+            for (uint32_t* entry = m_pStateRemove->RunNxtRefPtr(&run); entry != nullptr;
+                 entry = m_pStateRemove->RunNxtRefPtr(&run))
+            {
+                ZGEOM* geom = ZGEOM::RefToPtr(*entry);
+                if (geom != nullptr && !itemTemplate->CheckStateExists(m_lCurrentState, geom->Name()) &&
+                    !(geom_cast<ZCAMERA>(geom) != nullptr && m_lCurrentState == IS_ACTIVATE))
+                {
+                    m_pStateReuse->RemoveIfExists(*entry);
+                    geom->Delete();
+                    m_pStateRemove->RunDelRef(&run);
+                }
+            }
+        }
+        itemTemplate->SetStates(com);
+        UpdateActivate();
+        return 0;
     }
 
     // PC 0x510EF0 (slot 17); the +0x240 call is the template's CalcCenSizeRecur.

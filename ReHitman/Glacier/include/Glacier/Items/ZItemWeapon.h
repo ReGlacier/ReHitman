@@ -30,6 +30,11 @@ namespace Glacier
         void GetObjectIdAndMask(uint32_t& id, uint32_t& mask) const override;
         ZGEOMCLASSINFO* GetOldClassInfo() const override;
         void CopyData(const ZGEOM* Source) override;
+        bool VerifyItemTemplate(const ZItemTemplate* itemTemplate) override;
+        bool SetState(ITEMSTATE state, CCom* data) override;
+        void CreateFromTemplate() override;
+        void ClassFrameUpdate() override;
+        int32_t ClassCommand(ZMSGID message, void* data) override;
 
         //vftable
         virtual void DestroyItem();
@@ -40,10 +45,10 @@ namespace Glacier
         virtual void* Target();
         virtual WEAPONOPERATION GetWeaponOperation();
         virtual void SetWeaponOperation(WEAPONOPERATION weaponOperation);
-        virtual void SelectNextWeaponOperation();
+        virtual WEAPONOPERATION SelectNextWeaponOperation();
         virtual void GetFirePosition(ZMat3x3* mat, ZVector3* pos);
         virtual ZGEOM* GetMuzzleExitPos();
-        virtual void GetRootMuzzleExitPos(const Glacier::ZVector3* result);
+        virtual void GetRootMuzzleExitPos(Glacier::ZVector3& result);
         virtual ZItemTemplateWeapon* GetWeaponTemplate();
         virtual bool GetBulletInChamber();
         virtual void SetBulletInChamber(bool value);
@@ -64,7 +69,7 @@ namespace Glacier
         virtual void EmptyFire();
         virtual void FireRoundActivateAnimation();
         virtual void OnActivateProjectile(ZGEOM*);
-        virtual void CopyGeom(ZGEOM* from, ZGEOM* unused, ZGROUP* inGroup, bool makeActive);
+        virtual ZGEOM* CopyGeom(ZGEOM* from, ZGEOM* unused, ZGROUP* inGroup, bool makeActive);
 
         //data (total size is 0xDC, ZItem size is 0x84)
         Glacier::ZVector3 m_vTarget;
@@ -83,10 +88,10 @@ namespace Glacier
         float m_fTimeLastShot;
         EWeaponOperation m_eWeaponOperation;
         REFTAB* m_prtWeaponParts;
-        int m_rParticleController;
-        int m_lMuzzleFireIndex;
-        int m_lMuzzleSmokeIndex;
-        int m_lCartridgeIndex;
+        ZREF m_rParticleController;
+        uint32_t m_lMuzzleFireIndex;
+        uint32_t m_lMuzzleSmokeIndex;
+        uint32_t m_lCartridgeIndex;
         Glacier::ZREF m_rMuzzleLight;
         Glacier::ZVector3 m_vMuzzleLightAlign;
         Glacier::ZREF m_rSlide;

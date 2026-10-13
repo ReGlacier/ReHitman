@@ -159,7 +159,7 @@ namespace Glacier
     }
 
     // vtbl slot 152  PC 0x50F3D0
-    void ZItemTemplateWeapon::ModifyState(CCom* pCom)
+    bool ZItemTemplateWeapon::ModifyState(CCom* pCom)
     {
         int lState = 0;
         int rItem = 0;
@@ -169,12 +169,14 @@ namespace Glacier
         pCom->GetVal("rItem", &rItem);
         ZGEOM::RefToPtr(static_cast<uint32_t>(rItem));
         pCom->GetVal("lAmmoLeft", &lAmmoLeft);
+        CCom local;
+        return true;
     }
 
     // vtbl slot 166  PC 0x514120
-    void ZItemTemplateWeapon::CreateItemAndActuallyUseDestinationParameter(ZGROUP* pGroup, unsigned int iGeomResourceId)
+    ZItem* ZItemTemplateWeapon::CreateItemAndActuallyUseDestinationParameter(ZGROUP* pGroup, unsigned int iGeomResourceId)
     {
-        ZItemTemplate::CreateItem(pGroup, iGeomResourceId, false, false);
+        return ZItemTemplate::CreateItem(pGroup, iGeomResourceId, false, false);
     }
 
     // vtbl slot 167  PC 0x50F340

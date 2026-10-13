@@ -40,8 +40,8 @@ namespace Hitman {
         void InitWeaponReferences();
         void ApplyDefaultUpgrades(EWeaponType weaponType, ZHM3ItemWeaponCustom* pCustomGun);
         ZHM3WeaponUpgrade* GetUpgrade(EWeaponType weaponType, EUpgradeType upgradeType);
-        // PC inlined into ZHM3ItemWeaponCustomTemplate::ApplyUpgrades at 0x653AF0.
-        // Walks the weapon's upgrade REFTAB and applies every present upgrade geom.
+        // PC 0x653AF0 (misattributed to the custom template in IDA): controller in ECX,
+        // followed by weapon type, custom item, upgrade table and apply flag.
         void ApplyUpgrades(EWeaponType weaponType, ZHM3ItemWeaponCustom* pCustomGun, Glacier::REFTAB* pUpgrades, bool bApply);
         // PC 0x653A50. Appends every ZHM3WeaponUpgrade child of the upgrade weapon to pOut.
         void GetUpgradeList(EWeaponType weaponType, Glacier::REFTAB* pOut);

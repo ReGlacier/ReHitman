@@ -5,6 +5,7 @@
 #include <Glacier/ZREF.h>
 #include <Glacier/ZSTL/TIMETYPE.h>
 #include <Glacier/ZSTL/ZMath.h>
+#include <Glacier/ZSTL/ZStackArray.h>
 
 namespace Glacier
 {
@@ -54,6 +55,8 @@ namespace Glacier
         // methods
         ZSoundObject();
         ~ZSoundObject();
+        // Pooled sound objects require destructor cleanup followed by DLL/manager release, not heap deletion.
+        static void DestroyAndRelease(ZSoundObject* object);
         void Initalize();
         void Finalize();
 
@@ -132,7 +135,8 @@ namespace Glacier
         void AddNotifyStarted(ZREF rTarget);
 
         // members
-        RE_ADD_PADDING(0x24);
+        // PC ctor clears count at 0; dtor frees count pointers from 4, ending before controllers at 0x24.
+        ZStackArray<8, void*> m_HookStorage;
         SoundObject::ZControllers* m_pControllers;
         ZVector4 m_vBFormat;
         ZVector3 m_vLocalPos;
@@ -190,9 +194,14 @@ namespace Glacier
         int8_t m_lLowpassPct;
     };
 
+    RE_VERIFY_OFFSET(ZSoundObject, m_HookStorage, 0x0);
     RE_VERIFY_OFFSET(ZSoundObject, m_pControllers, 0x24);
     RE_VERIFY_OFFSET(ZSoundObject, m_vBFormat, 0x28);
+    RE_VERIFY_OFFSET(ZSoundObject, m_rGeomRef, 0x70);
+    RE_VERIFY_OFFSET(ZSoundObject, m_rParent, 0x74);
+    RE_VERIFY_OFFSET(ZSoundObject, m_rMaster, 0x78);
     RE_VERIFY_OFFSET(ZSoundObject, m_lKey, 0x7C);
+    RE_VERIFY_OFFSET(ZSoundObject, m_lActiveSlaves, 0x80);
     RE_VERIFY_OFFSET(ZSoundObject, m_lSoundFlags, 0x84);
     RE_VERIFY_OFFSET(ZSoundObject, m_fFadeDestination, 0xD0);
     RE_VERIFY_OFFSET(ZSoundObject, m_PathIndices, 0xF8);

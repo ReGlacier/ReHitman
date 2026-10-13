@@ -2,6 +2,8 @@
 
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/Geom/ZGEOM.h>
+#include <Glacier/Geom/ZBaseGeom.h>
+#include <Glacier/ZSTL/StringUtils.h>
 #include <Glacier/Geom/ZROOM.h>
 #include <Glacier/IK/ZLNKWHANDS.h>
 #include <Glacier/Items/ITEMSTATE.h>
@@ -14,7 +16,7 @@
 #include <Glacier/ZAction.h>
 #include <Glacier/ZUniMemory.h>
 
-#include <cstdio>
+
 
 
 namespace Glacier
@@ -66,6 +68,60 @@ namespace Glacier
         return ZItemContainer::m_OldClassInfo;
     }
 
+    // PC 0x512D70, slot 158.
+    bool ZItemContainer::VerifyItemTemplate(const ZItemTemplate* itemTemplate)
+    {
+        return itemTemplate != nullptr &&
+            (itemTemplate->GetObjectId() & ZItemTemplateContainer::m_Mask) == ZItemTemplateContainer::m_Id;
+    }
+
+    // PC 0x512B70, slot 84.
+    void ZItemContainer::PostClassInit()
+    {
+        InitItemContainerAction();
+        ZItem::PostClassInit();
+        if (m_prtContainedItems == nullptr)
+            m_prtContainedItems = ZUniMemory::New<REFTAB>(32, 0);
+    }
+
+    // PC 0x512B30, slot 83.
+    void ZItemContainer::ClassInit2()
+    {
+        ZItem::ClassInit2();
+        if (ZItemTemplate* itemTemplate = GetItemTemplate())
+        {
+            for (ZBaseGeom* child = itemTemplate->FirstChild(); child != nullptr; child = child->Next())
+            {
+                if (striwcmp(child->Name(), "*Pos_Place*") == 0)
+                {
+                    uint32_t* occupied = m_rPlacePoses.Add(child->GetRef());
+                    ZASSERT(occupied != nullptr);
+                    *occupied = 0;
+                }
+            }
+        }
+    }
+
+    // PC 0x510540, slot 87.
+    void ZItemContainer::ClassFrameUpdate()
+    {
+        ZItem::ClassFrameUpdate();
+        RefRun run;
+        m_rDelayedInsertItem.RunInitNxtRef(&run);
+        for (ZREF ref = m_rDelayedInsertItem.RunNxtRef(&run); run._RunPtr != nullptr;
+             ref = m_rDelayedInsertItem.RunNxtRef(&run))
+            InsertItem(ref, false);
+        m_rDelayedInsertItem.Clear();
+    }
+
+    // PC 0x512D40, slot 89. The message payload carries an item ref as its pointer value.
+    int32_t ZItemContainer::ClassCommand(ZMSGID message, void* data)
+    {
+        if (message == m_msgRemoveItemFromInventory)
+            RemoveItem(static_cast<ZREF>(reinterpret_cast<uintptr_t>(data)));
+        return ZItem::ClassCommand(message, data);
+    }
+
     // vtbl slot 104  PS2 0x27B4F4
     void ZItemContainer::CopyData(const ZGEOM* Source)
     {
@@ -79,7 +135,7 @@ namespace Glacier
         m_msgRemoveItemFromInventory = pSource->m_msgRemoveItemFromInventory;
 
         if (m_pActionPlaceItem != nullptr && pSource->m_pActionPlaceItem != nullptr)
-            m_pActionPlaceItem = pSource->m_pActionPlaceItem;
+            m_pActionPlaceItem->CopyData(pSource->m_pActionPlaceItem);
 
         ZASSERT(pSource->m_prtContainedItems != nullptr);
         if (m_prtContainedItems == nullptr || pSource->m_prtContainedItems == nullptr)
@@ -119,7 +175,7 @@ namespace Glacier
             if (pGeom->IsDerivedFrom<ZItemTemplate>())
             {
                 ZItemTemplate* pItemTemplate = static_cast<ZItemTemplate*>(pGeom);
-                pGeom = pItemTemplate->CreateItem(
+                pGeom = pItemTemplate->CreateItemAndActuallyUseDestinationParameter(
                     g_pEngineData->m_pRoot, ZItemTemplate::kItemGroupId, false, false);
 
                 if (pGeom == nullptr)
@@ -127,12 +183,6 @@ namespace Glacier
             }
             else if (!pGeom->IsDerivedFrom<ZItem>())
             {
-                const char* pszName = pGeom->Name();
-                const char* pszOwnerName = Name();
-
-                printf("WARNING: Object %s in ZItemContainer %s is not an ZItem or ZItemTemplate\n",
-                    pszName != nullptr ? pszName : "<NONAME>",
-                    pszOwnerName != nullptr ? pszOwnerName : "<NONAME>");
                 continue;
             }
 
@@ -200,30 +250,32 @@ namespace Glacier
         ZItem* pItem = static_cast<ZItem*>(pGeom);
 
         // a2 forces the insert past the container's valid-item check.
-        if (!a2 && !CanContainItem(pItem))
+        if (!a2 && !static_cast<ZItemTemplateContainer*>(GetItemTemplate())->CanContainItem(pItem))
             return;
 
-        if (IsContainerFull())
+        if (pItem->GetMain() == nullptr)
         {
-            // Remember the item so it can be inserted once a slot is freed.
             m_rDelayedInsertItem.Add(itemRef);
             return;
         }
-
-        pItem->Hide(true);
+        if (IsContainerFull())
+            return;
+        ZGEOM* previousItemOwner = pItem->GetItemOwner();
+        ZGEOM* containerOwner = GetItemOwner();
+        bool wasInRightHand = false;
 
         // Container hand-off. If the container is currently held in an actor's hand, detach it
         // from that hand and re-home it to the scene root; the item being inserted is likewise
         // detached from its own owner's hand. PC 0x512E5C..0x512F1E calls ZLNKWHANDS::
         // GetRHandItem/GetLHandItem and, on a ref match, AttachRHandItem(0)/AttachLHandItem(0).
-        if (ZGEOM* pOwner = GetItemOwner(); pOwner != nullptr && geom_cast<ZLNKWHANDS>(pOwner) != nullptr)
+        if (auto* pHands = geom_cast<ZLNKWHANDS>(containerOwner))
         {
-            auto* pHands = static_cast<ZLNKWHANDS*>(pOwner);
 
             if (ZItem* pRHandItem = pHands->GetRHandItem(); pRHandItem != nullptr && pRHandItem->GetRef() == GetRef())
             {
                 pHands->AttachRHandItem(0);
                 SetItemOwner(0, g_pEngineData->m_pRoot, true, true);
+                wasInRightHand = true;
             }
             else if (ZItem* pLHandItem = pHands->GetLHandItem(); pLHandItem != nullptr && pLHandItem->GetRef() == GetRef())
             {
@@ -235,9 +287,8 @@ namespace Glacier
             SetAutoRoomAssign(true);
         }
 
-        if (ZGEOM* pItemOwner = pItem->GetItemOwner(); pItemOwner != nullptr && geom_cast<ZLNKWHANDS>(pItemOwner) != nullptr)
+        if (auto* pItemHands = geom_cast<ZLNKWHANDS>(previousItemOwner))
         {
-            auto* pItemHands = static_cast<ZLNKWHANDS*>(pItemOwner);
 
             if (ZItem* pRHandItem = pItemHands->GetRHandItem(); pRHandItem != nullptr && pRHandItem->GetRef() == itemRef)
             {
@@ -253,7 +304,7 @@ namespace Glacier
 
         ZMat3x3 mat;
         ZVector3 pos;
-        ZItem* pPrevious = OccupyPos(pItem);
+        ZGEOM* pPrevious = OccupyPos(pItem);
         if (pPrevious != nullptr)
         {
             pPrevious->GetMatPos(mat, pos);
@@ -275,9 +326,17 @@ namespace Glacier
             pItem->SetRootTM(rootMat, rootPos);
         }
 
-        pItem->Freeze(false);
-
+        pItem->EnablePickup(false);
+        if (static_cast<ZItemTemplateContainer*>(GetItemTemplate())->m_bHideItem)
+            pItem->SetState(IS_HIDE, nullptr);
         m_prtContainedItems->Add(itemRef);
+        if (auto* hands = geom_cast<ZLNKWHANDS>(containerOwner))
+        {
+            if (wasInRightHand)
+                hands->ForceRHandItem(this, true);
+            else
+                hands->ForceLHandItem(this, true);
+        }
     }
 
     // vtbl slot 176  PC 0x5130C0 / PS2 0x27D1A4
@@ -302,7 +361,7 @@ namespace Glacier
         pItem->GetMainItemRootTM(mat.data, pos.Get());
 
         if ((m_baseGeom->m_lControl & 0x200000u) != 0)
-            m_baseGeom->SetOwnerDraw(false);
+            pItem->BaseGeom()->SetOwnerDraw(false);
 
         pItem->SetItemOwner(0, GetOwner(true), false, true);
 
@@ -332,7 +391,7 @@ namespace Glacier
         }
     }
 
-    ZItem* ZItemContainer::OccupyPos(ZItem* item)
+    ZGEOM* ZItemContainer::OccupyPos(ZItem* item)
     {
         if (item == nullptr || m_rPlacePoses.Count() == 0)
             return nullptr;
@@ -346,7 +405,7 @@ namespace Glacier
             {
                 const uint32_t previousRef = entry[0];
                 entry[1] = item->GetRef();
-                return static_cast<ZItem*>(ZGEOM::RefToPtr(previousRef));
+                return ZGEOM::RefToPtr(previousRef);
             }
         }
 

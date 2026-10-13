@@ -1975,7 +1975,7 @@ namespace Glacier
         const int lSupFileSize = g_pSysFile->GetSize(sSupFile, false);
         if (lSupFileSize < 0)
         {
-            ZERROR("ZEngineDataBase::DoLoadScene: Somebody trying to load scene '%s' but it does not exists or badly compiled\n", static_cast<const char*>(m_FileName));
+            ZWARN2("ZEngineDataBase::DoLoadScene: Somebody trying to load scene '%s' but it does not exists or badly compiled\n", static_cast<const char*>(m_FileName));
             ZASSERT(lSupFileSize >= 0);
             return;
         }

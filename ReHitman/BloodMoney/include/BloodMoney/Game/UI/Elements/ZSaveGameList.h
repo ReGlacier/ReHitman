@@ -8,6 +8,7 @@ namespace Hitman
     {
     public:
         ZSaveGameList();
+        ~ZSaveGameList() override;
         void Activate(int iIndex) override;
         void SetWindow(Glacier::zstring sWindow) override;
         int GetMaxNumOfButtons() override;

@@ -63,7 +63,7 @@ namespace Glacier
             virtual const char* GetKeyName(const char* pKey) = 0;
             virtual const char* GetSystemKeyName(const char* szAction, bool firstKey) = 0;
             virtual const TIMETYPE& GetDisableInputTimes() = 0;
-            virtual void DisableInputTimer(double deltaTime) = 0;
+            virtual void DisableInputTimer(float deltaTime) = 0;
             virtual void RevertToDefault() = 0;
             virtual void SetDebugKeys(bool bDebugKeys) = 0;
             virtual bool GetDebugKeys() const = 0;
