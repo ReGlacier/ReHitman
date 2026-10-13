@@ -197,7 +197,4 @@ namespace Glacier
         return ZUniMemory::New<ZRenderObjectInstanceScatterD3D>(this, pBaseGeom);
     }
 
-    void ZRenderObjectScatterD3D::Update()
-    {
-    }
 }

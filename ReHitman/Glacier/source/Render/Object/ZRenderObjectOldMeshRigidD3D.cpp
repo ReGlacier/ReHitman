@@ -1,5 +1,6 @@
 #include <Glacier/Render/Object/ZRenderObjectOldMeshRigidD3D.h>
 #include <Glacier/Render/Object/ZRenderObjectInstanceOldMeshRigidD3D.h>
+#include <Glacier/Render/Prim/EPrimType.h>
 #include <Glacier/Render/Prim/SPrimMesh.h>
 #include <Glacier/Render/Prim/SPrimSubMesh.h>
 #include <Glacier/Render/Prim/SVertexWintel.h>
@@ -16,8 +17,10 @@ namespace Glacier
         : ZRenderObjectD3D(hPrim, pMaterialInstance)
     {
         const SPrimMesh* pMesh = hPrim;
+        ZASSERT(pMesh->lType == EPrimType::PTMESH);
+        ZASSERT(pMesh->lSubMeshTable);
+
         const uint32_t* pSubMeshTable = ZPrimHandle{pMesh->lSubMeshTable};
-        ZASSERT(pSubMeshTable[0]);
         const SPrimSubMesh* pSubMesh = ZPrimHandle{pSubMeshTable[0]};
         const SVertexWintel* pVertices = ZPrimHandle{pSubMesh->lVertices};
 

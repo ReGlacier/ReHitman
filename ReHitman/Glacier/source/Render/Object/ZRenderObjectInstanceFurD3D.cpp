@@ -4,6 +4,7 @@
 #include <Glacier/Render/Material/ZRenderMaterialSubClass.h>
 #include <Glacier/Render/Prim/SVertexW4Wintel.h>
 #include <Glacier/Render/ZDirect3DDevice.h>
+#include <Glacier/Render/ZRD3DStaticIB.h>
 #include <Glacier/Render/ZRD3DStaticVB.h>
 #include <Glacier/Render/ZRenderContext.h>
 #include <Glacier/Render/ZSharedResourcesD3D.h>
@@ -49,8 +50,9 @@ namespace Glacier
             return;
         }
 
-        auto* pVertexBuffer = ZSharedResourcesD3D::g_pInstance->m_pSVB->Interface();
-        g_pd3dDevice->SetStreamSource(0u, pVertexBuffer, pVertexContainer->m_lVertexOffset, sizeof(SVertexW4Wintel));
+        auto* pSharedResources = ZSharedResourcesD3D::g_pInstance;
+        g_pd3dDevice->SetStreamSource(0u, pSharedResources->m_pSVB->Interface(), pVertexContainer->m_lVertexOffset, sizeof(SVertexW4Wintel));
+        g_pd3dDevice->SetIndices(pSharedResources->m_pSIB->Interface());
         DrawIndexedTriangles(
             pIndexContainer,
             pVertexContainer->m_lNumVertices,

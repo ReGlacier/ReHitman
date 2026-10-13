@@ -18,7 +18,7 @@ namespace Glacier
         ~ZRenderEntrySprite() override;
         RENDERENTRY_BASETYPE GetType() const override;
         void Notify(const SRenderEntryNotifyInfo* pEntry) override;
-        void SetRenderContext(ZRenderContext* pContext, const ZRenderObjectInstance* pObjInstance) override;
+        void SetRenderContext(ZRenderContext* pContext, const ZRenderObjectInstance* pObjInstance) const override;
 
         // methods
         ZRenderEntrySprite(ZRenderEntryGeomCreateInfo* pInfo);

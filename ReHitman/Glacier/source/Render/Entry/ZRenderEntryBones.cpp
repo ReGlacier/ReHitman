@@ -9,6 +9,7 @@
 #include <Glacier/Render/Prim/SPropertyBones.h>
 #include <Glacier/Render/Prim/SPrimObjectHeader.h>
 #include <Glacier/Render/Prim/SPrimObject.h>
+#include <Glacier/Render/Prim/SPrimObjectWeighted.h>
 #include <Glacier/Render/Prim/ZPrimAccess.h>
 #include <Glacier/Render/Prim/ZPrimAccessMesh.h>
 #include <Glacier/Render/Prim/ZPrimControlBase.h>
@@ -363,10 +364,9 @@ namespace Glacier
                                 pHeader->lPackType = pSourceObject->lLODMask;
                                 pHeader->lDrawDestination = pSourceObject->lDrawDestination;
                                 auto* pWeighted = reinterpret_cast<SPrimMeshWeighted*>(pHeader);
-                                pWeighted->lNumCopyBones = *reinterpret_cast<const uint32_t*>(
-                                    reinterpret_cast<const char*>(pSourceObject) + 0x38);
-                                pWeighted->lCopyBones = *reinterpret_cast<const uint32_t*>(
-                                    reinterpret_cast<const char*>(pSourceObject) + 0x3C);
+                                const auto* pSourceWeighted = static_cast<const SPrimObjectWeighted*>(pSourceObject);
+                                pWeighted->lNumCopyBones = pSourceWeighted->lNumCopyBones;
+                                pWeighted->lCopyBones = pSourceWeighted->lCopyBones;
                                 pMesh->Lock(ZPrimAccess::LF_WRITEONLY);
                                 const float fUVScale = 0.5f / (pDecal->m_fRadius < 7.5f ? 7.5f : pDecal->m_fRadius);
                                 for (uint32_t triangle = 0; triangle < lOutputTriangles; ++triangle)
@@ -435,13 +435,13 @@ namespace Glacier
         m_lControl &= ~RE_ATTACH_UPDATE;
     }
 
-    uint32_t ZRenderEntryBones::GetInstanceRepeat(const ZRenderObjectInstance* pObjInstance)
+    uint32_t ZRenderEntryBones::GetInstanceRepeat(const ZRenderObjectInstance* pObjInstance) const
     {
         (void)pObjInstance;
         return m_pDrawArray ? *reinterpret_cast<const uint32_t*>(m_pDrawArray) : 1u;
     }
 
-    void ZRenderEntryBones::SetRenderContext(ZRenderContext* pContext, const ZRenderObjectInstance* pObjInstance)
+    void ZRenderEntryBones::SetRenderContext(ZRenderContext* pContext, const ZRenderObjectInstance* pObjInstance) const
     {
         (void)pObjInstance;
         if (m_pDrawArray)
@@ -468,6 +468,25 @@ namespace Glacier
     void ZRenderEntryBones::EndFrame()
     {
         m_fMinDistanceToObservers = 9.9999997e37f;
+
+        uint32_t lIndex = 0;
+        while (lIndex < m_unk14)
+        {
+            if (m_lAttachedRenderStateSource[lIndex] == 0.0f)
+            {
+                for (uint32_t lMoveIndex = lIndex; lMoveIndex + 1 < m_unk14; ++lMoveIndex)
+                {
+                    m_lAttachedRenderState[lMoveIndex] = m_lAttachedRenderState[lMoveIndex + 1];
+                    m_lAttachedRenderStateSource[lMoveIndex] = m_lAttachedRenderStateSource[lMoveIndex + 1];
+                }
+                --m_unk14;
+            }
+            else
+            {
+                ++lIndex;
+            }
+        }
+
         ZRenderEntry::EndFrame();
     }
 

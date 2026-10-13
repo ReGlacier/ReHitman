@@ -1,5 +1,6 @@
 #include <Glacier/Render/Entry/ZRenderEntryBonesRigid.h>
 #include <Glacier/Render/Prim/SPrimObject.h>
+#include <Glacier/Render/Prim/SPrimObjectRigid.h>
 #include <Glacier/Render/Object/ZRenderObjectInstance.h>
 #include <Glacier/Render/Object/ZRenderObject.h>
 #include <Glacier/Geom/ZGEOM.h>
@@ -44,24 +45,32 @@ namespace Glacier
         m_lHiddenBoneIndices = ReadHiddenBoneIndices(m_pBaseGeom);
     }
 
-    void ZRenderEntryBonesRigid::SetRenderContext(ZRenderContext* pContext, const ZRenderObjectInstance* pObjInstance)
+    void ZRenderEntryBonesRigid::SetRenderContext(ZRenderContext* pContext, const ZRenderObjectInstance* pObjInstance) const
     {
         ZASSERT(pContext != nullptr);
         ZASSERT(pObjInstance != nullptr);
         if (!pContext || !pObjInstance || !pObjInstance->m_pRenderObject || !m_pBoneData)
             return;
 
-        const auto* pPrim = pObjInstance->m_pRenderObject->m_hPrim.Get<const uint8_t>();
-        if (!pPrim)
+        const auto* pPrimObject = pObjInstance->m_pRenderObject->m_hPrim.Get<SPrimObject>();
+        if (!pPrimObject)
             return;
 
-        const uint32_t lTransformIndex = *reinterpret_cast<const uint32_t*>(pPrim + 0x3C);
+        const auto* pRigidObject = static_cast<const SPrimObjectRigid*>(pPrimObject);
+        const uint32_t lTransformIndex = pRigidObject->lBoneIndex;
         const auto* pTransform = reinterpret_cast<const float*>(
             m_pBoneData + 48u * (lTransformIndex + 3u));
 
         ZMat3x3 mBone;
-        for (uint32_t i = 0; i < 9; ++i)
-            mBone.data[i] = pTransform[i];
+        mBone.data[0] = pTransform[0];
+        mBone.data[1] = pTransform[1];
+        mBone.data[2] = pTransform[2];
+        mBone.data[3] = pTransform[4];
+        mBone.data[4] = pTransform[5];
+        mBone.data[5] = pTransform[6];
+        mBone.data[6] = pTransform[8];
+        mBone.data[7] = pTransform[9];
+        mBone.data[8] = pTransform[10];
 
         ZMat3x3 mRotation;
         tmat(mRotation.Get(), mBone.Get());
@@ -95,11 +104,8 @@ namespace Glacier
         if (!pPrimObject)
             return 0u;
 
-        // PC receives the larger primitive-info record here and reads its
-        // bone index at +0x3C; SPrimObject is only the compact public view.
-        const auto lBoneIndex = *reinterpret_cast<const uint32_t*>(
-            reinterpret_cast<const char*>(pPrimObject) + 0x3C);
-        return 1u << lBoneIndex;
+        const auto* pRigidObject = static_cast<const SPrimObjectRigid*>(pPrimObject);
+        return 1u << pRigidObject->lBoneIndex;
     }
 
     ZRenderEntryBonesRigid* ZRenderEntryBonesRigid::Create(const ZRenderEntryGeomCreateInfo& sInfo)

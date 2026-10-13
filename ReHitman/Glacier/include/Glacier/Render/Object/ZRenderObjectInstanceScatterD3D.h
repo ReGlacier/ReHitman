@@ -14,7 +14,7 @@ namespace Glacier
         void Draw(ZRenderContext* pCtx) override;
 
         // methods
-        using ZRenderObjectInstanceD3D::ZRenderObjectInstanceD3D;
+        ZRenderObjectInstanceScatterD3D(ZRenderObject* pRenderObject, ZBaseGeom* pBaseGeom);
 
         // members
         uint32_t m_Unk18;

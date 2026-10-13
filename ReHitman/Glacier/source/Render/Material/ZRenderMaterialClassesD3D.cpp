@@ -2,12 +2,25 @@
 #include <Glacier/Render/Material/ZRenderMaterialSubClassesD3D.h>
 #include <Glacier/Render/Globals.h>
 #include <Glacier/Render/ZDirect3DDevice.h>
+#include <Glacier/Render/ZRD3DStaticIB.h>
+#include <Glacier/Render/ZSharedResourcesD3D.h>
 
 
 namespace Glacier
 {
     namespace
     {
+        const D3DVERTEXELEMENT9 s_aOldMeshWeightedDecl[] =
+        {
+            { 0, 0,  D3DDECLTYPE_FLOAT3,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0 },
+            { 0, 12, D3DDECLTYPE_FLOAT3,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_BLENDWEIGHT, 0 },
+            { 0, 24, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_BLENDINDICES, 0 },
+            { 0, 28, D3DDECLTYPE_FLOAT3,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_NORMAL, 0 },
+            { 0, 40, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 0 },
+            { 0, 44, D3DDECLTYPE_FLOAT2,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 0 },
+            D3DDECL_END()
+        };
+
         const D3DVERTEXELEMENT9 s_aSpritesArrayDecl[] =
         {
             { 0, 0,  D3DDECLTYPE_FLOAT3,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0 },
@@ -129,6 +142,30 @@ namespace Glacier
         }
     }
 
+    ZRenderMaterialSubClassOldMeshWeightedD3D::ZRenderMaterialSubClassOldMeshWeightedD3D(
+        const char* pszName, ZRenderMaterialClass* pMaterialClass,
+        uint16_t lObjectType, uint16_t lObjectSubType, uint32_t lMaterialFlags)
+        : ZRenderMaterialSubClassOldMeshD3D(pszName, pMaterialClass, lObjectType, lObjectSubType, lMaterialFlags)
+    {
+        g_pd3dDevice->CreateVertexDeclaration(s_aOldMeshWeightedDecl, &m_pVertexDeclaration);
+    }
+
+    ZRenderMaterialSubClassOldMeshWeightedD3D::~ZRenderMaterialSubClassOldMeshWeightedD3D()
+    {
+        m_pVertexDeclaration->Release();
+    }
+
+    uint32_t ZRenderMaterialSubClassOldMeshWeightedD3D::Begin(uint32_t lLayerIndex, const ZRenderContext* pCtx)
+    {
+        const uint32_t lPasses = ZRenderMaterialSubClassD3D::Begin(lLayerIndex, pCtx);
+        if (lPasses)
+        {
+            g_pd3dDevice->SetIndices(ZSharedResourcesD3D::g_pInstance->m_pSIB->Interface());
+            g_pd3dDevice->SetVertexDeclaration(m_pVertexDeclaration);
+        }
+        return lPasses;
+    }
+
     // -------------------------------------------------------------- Sprites
 
     ZRenderMaterialClassSpritesD3D::ZRenderMaterialClassSpritesD3D()
@@ -222,6 +259,76 @@ namespace Glacier
         default:
             return nullptr;
         }
+    }
+
+    ZRenderMaterialSubClassStandardMeshD3D::ZRenderMaterialSubClassStandardMeshD3D(
+        const char* pszName, ZRenderMaterialClass* pMaterialClass,
+        uint16_t lObjectType, uint16_t lObjectSubType, uint32_t lMaterialFlags)
+        : ZRenderMaterialSubClassD3D(pszName, pMaterialClass, lObjectType, lObjectSubType, lMaterialFlags)
+        , m_bVertexDeclarationSet(false)
+    {
+    }
+
+    uint32_t ZRenderMaterialSubClassStandardMeshD3D::Begin(uint32_t lLayerIndex, const ZRenderContext* pCtx)
+    {
+        const uint32_t lPasses = ZRenderMaterialSubClassD3D::Begin(lLayerIndex, pCtx);
+        if (lPasses && !m_bVertexDeclarationSet)
+        {
+            auto* pMaterialClass = static_cast<ZRenderMaterialClassStandardD3D*>(m_pMaterialClass);
+            IDirect3DVertexDeclaration9* pVertexDeclaration = nullptr;
+            switch (m_lObjectSubType)
+            {
+            case 0u:
+            case 2u:
+                pVertexDeclaration = static_cast<IDirect3DVertexDeclaration9*>(
+                    pMaterialClass->m_pVertexDeclarations[0]);
+                break;
+            case 1u:
+                pVertexDeclaration = static_cast<IDirect3DVertexDeclaration9*>(
+                    pMaterialClass->m_pVertexDeclarations[3]);
+                break;
+            default:
+                ZASSERT(false);
+                break;
+            }
+
+            g_pd3dDevice->SetIndices(ZSharedResourcesD3D::g_pInstance->m_pSIB->Interface());
+            g_pd3dDevice->SetVertexDeclaration(pVertexDeclaration);
+            m_bVertexDeclarationSet = true;
+        }
+        return lPasses;
+    }
+
+    void ZRenderMaterialSubClassStandardMeshD3D::End()
+    {
+        ZRenderMaterialSubClass::End();
+        m_bVertexDeclarationSet = false;
+    }
+
+    uint32_t ZRenderMaterialSubClassStandardMeshRigidD3D::Begin(uint32_t lLayerIndex, const ZRenderContext* pCtx)
+    {
+        const uint32_t lPasses = ZRenderMaterialSubClassD3D::Begin(lLayerIndex, pCtx);
+        if (lPasses)
+        {
+            auto* pMaterialClass = static_cast<ZRenderMaterialClassStandardD3D*>(m_pMaterialClass);
+            g_pd3dDevice->SetIndices(ZSharedResourcesD3D::g_pInstance->m_pSIB->Interface());
+            g_pd3dDevice->SetVertexDeclaration(
+                static_cast<IDirect3DVertexDeclaration9*>(pMaterialClass->m_pVertexDeclarations[2]));
+        }
+        return lPasses;
+    }
+
+    uint32_t ZRenderMaterialSubClassStandardMeshWeightedD3D::Begin(uint32_t lLayerIndex, const ZRenderContext* pCtx)
+    {
+        const uint32_t lPasses = ZRenderMaterialSubClassD3D::Begin(lLayerIndex, pCtx);
+        if (lPasses)
+        {
+            auto* pMaterialClass = static_cast<ZRenderMaterialClassStandardD3D*>(m_pMaterialClass);
+            g_pd3dDevice->SetIndices(ZSharedResourcesD3D::g_pInstance->m_pSIB->Interface());
+            g_pd3dDevice->SetVertexDeclaration(
+                static_cast<IDirect3DVertexDeclaration9*>(pMaterialClass->m_pVertexDeclarations[4]));
+        }
+        return lPasses;
     }
 
     // ------------------------------------------------------------------ Fur

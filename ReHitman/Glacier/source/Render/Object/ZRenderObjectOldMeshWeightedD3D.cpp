@@ -1,5 +1,6 @@
 #include <Glacier/Render/Object/ZRenderObjectOldMeshWeightedD3D.h>
 #include <Glacier/Render/Object/ZRenderObjectInstanceOldMeshWeightedD3D.h>
+#include <Glacier/Render/Prim/EPrimType.h>
 #include <Glacier/Render/Prim/SVertexW4Wintel.h>
 #include <Glacier/Render/Prim/SPrimSubMesh.h>
 #include <Glacier/Render/Prim/SPrimMesh.h>
@@ -15,11 +16,12 @@ namespace Glacier
         : ZRenderObjectD3D(hPrim, pMaterialInstance)
     {
         const SPrimMesh* pMesh = hPrim;
+        ZASSERT(pMesh->lType == EPrimType::PTMESH);
+        ZASSERT(pMesh->lSubMeshTable);
+
         const uint32_t lSubMeshTable = pMesh->lSubMeshTable;
         const uint32_t* pSubMeshTable = ZPrimHandle{lSubMeshTable};
         const uint32_t lFirstMesh = pSubMeshTable[0];
-        ZASSERT(lFirstMesh);
-        
         const SPrimSubMesh* pSubMesh = ZPrimHandle{lFirstMesh};
 
         // Init vertices storage

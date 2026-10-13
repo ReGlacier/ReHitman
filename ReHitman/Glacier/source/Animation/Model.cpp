@@ -210,8 +210,6 @@ namespace Glacier::Animation
 
     void Model::Init(ZLNKOBJ* pLnkObj, ZBone* pBones, uint32_t poseIdx, uint32_t id2IndexIdx, uint32_t index2IdIdx, uint32_t id2PosIdx, uint32_t parentIdx, bool stateModel, char* buffer, int boneCount)
     {
-        ZASSERT((reinterpret_cast<uintptr_t>(buffer) & 0xF) == 0);
-
         m_Valid = true;
         m_AimDir.x = -2.0f;
 

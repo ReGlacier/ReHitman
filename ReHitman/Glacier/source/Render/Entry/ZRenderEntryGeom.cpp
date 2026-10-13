@@ -45,7 +45,7 @@ namespace Glacier
         m_lRenderFlags = 0;
         m_pBaseGeom = nullptr;
         m_lPrimId = 0;
-        m_lUnknown94 = 0;
+        m_pPlanes = nullptr;
         m_lUnknown98 = 0;
 
         if (sInfo.m_pBaseGeom)
@@ -102,7 +102,7 @@ namespace Glacier
                 const SPrimObjectHeader* pHeader = ZPrimHandle{ m_lPrimId }.Get<SPrimObjectHeader>();
                 if (pHeader && pHeader->lType == EPrimType::PTOBJECTHEADER && pHeader->lPlanes)
                 {
-                    m_lUnknown94 = reinterpret_cast<uint32_t>(ZPrimHandle{ pHeader->lPlanes }.Get<void>());
+                    m_pPlanes = const_cast<float*>(ZPrimHandle{ pHeader->lPlanes }.Get<float>());
                 }
             }
         }
@@ -284,7 +284,7 @@ namespace Glacier
         auto** pRenderEntryInstance = m_pRenderEntryInstances;
         if (pRenderEntryInstance && pRenderEntryInstance != m_RenderEntryInstanceTable)
         {
-            ZUniMemory::Delete(pRenderEntryInstance);
+            ZUniMemory::Free(pRenderEntryInstance);
         }
 
         m_pRenderEntryInstances = nullptr;
@@ -298,7 +298,7 @@ namespace Glacier
         m_lControl &= ~RE_ADDTOREUSE;
     }
 
-    void ZRenderEntryGeom::SetRenderContext(ZRenderContext* pContext, const ZRenderObjectInstance* pObjInstance)
+    void ZRenderEntryGeom::SetRenderContext(ZRenderContext* pContext, const ZRenderObjectInstance* pObjInstance) const
     {
         ZPrimHandle hMesh = pObjInstance->m_pRenderObject->m_hPrim;
         const SPrimMesh* pMesh = hMesh;
@@ -397,6 +397,11 @@ namespace Glacier
     uint32_t ZRenderEntryGeom::GetPrim() const
     {
         return m_lPrimId;
+    }
+
+    float* ZRenderEntryGeom::GetPlanes() const
+    {
+        return m_pPlanes;
     }
 
     void ZRenderEntryGeom::CalcLODMask(SRenderEntryNotifyInfo* pEntry)

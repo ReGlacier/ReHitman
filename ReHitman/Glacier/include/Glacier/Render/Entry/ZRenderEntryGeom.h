@@ -16,10 +16,11 @@ namespace Glacier
         void Notify(const SRenderEntryNotifyInfo* pEntry) override;
         void Update() override;
         void AttachUpdate() override;
-        void SetRenderContext(ZRenderContext* pContext, const ZRenderObjectInstance* pObjInstance) override;
+        void SetRenderContext(ZRenderContext* pContext, const ZRenderObjectInstance* pObjInstance) const override;
         RENDERENTRY_BASETYPE GetType() const override;
         ZBaseGeom* GetBaseGeom() const override;
         uint32_t GetPrim() const override;
+        float* GetPlanes() const override;
         void CalcLODMask(SRenderEntryNotifyInfo* pEntry) override;
 
         // methods
@@ -31,7 +32,7 @@ namespace Glacier
         uint32_t m_lRenderFlags;                        // 0x88 - I'm not sure about this! Need R&D later
         ZBaseGeom* m_pBaseGeom;                         // 0x8C
         uint32_t m_lPrimId;                             // 0x90
-        uint32_t m_lUnknown94;                          // 0x94
+        float* m_pPlanes;                               // 0x94
         uint32_t m_lUnknown98;                          // 0x98
     };
     RE_VERIFY_SIZE(ZRenderEntryGeom, 0x9C); // Verifued by ZRenderEntryGeomD3D ctor

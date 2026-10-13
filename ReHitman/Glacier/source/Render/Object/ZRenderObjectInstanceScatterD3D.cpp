@@ -10,6 +10,16 @@
 
 namespace Glacier
 {
+    ZRenderObjectInstanceScatterD3D::ZRenderObjectInstanceScatterD3D(ZRenderObject* pRenderObject, ZBaseGeom* pBaseGeom)
+        : ZRenderObjectInstanceD3D(pRenderObject, pBaseGeom)
+        , m_Unk18(0)
+        , m_Unk1C(0)
+        , m_Unk24(0)
+        , m_Unk28(0)
+        , m_Unk2C(0)
+    {
+    }
+
     void ZRenderObjectInstanceScatterD3D::Draw(ZRenderContext* pCtx)
     {
         auto* pObject = RenderObject<ZRenderObjectScatterD3D>();

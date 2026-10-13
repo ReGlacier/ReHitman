@@ -30,8 +30,8 @@ namespace Glacier
         ~ZRenderEntryBones() override;
         void Notify(const SRenderEntryNotifyInfo* pEntry) override;
         void AttachUpdate() override;
-        uint32_t GetInstanceRepeat(const ZRenderObjectInstance* pObjInstance) override;
-        void SetRenderContext(ZRenderContext* pContext, const ZRenderObjectInstance* pObjInstance) override;
+        uint32_t GetInstanceRepeat(const ZRenderObjectInstance* pObjInstance) const override;
+        void SetRenderContext(ZRenderContext* pContext, const ZRenderObjectInstance* pObjInstance) const override;
         void EndFrame() override;
         void CalcLODMask(SRenderEntryNotifyInfo* pEntry) override;
         void GetAttachedBaseGeoms(ZStackArray<1024, ZRenderEntry::ZAttachedBaseGeom>* pArray) override;

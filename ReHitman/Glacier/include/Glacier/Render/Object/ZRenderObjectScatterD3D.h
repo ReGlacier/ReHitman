@@ -14,7 +14,6 @@ namespace Glacier
         // vtbl
         ~ZRenderObjectScatterD3D() override;
         ZRenderObjectInstance* CreateInstance(ZBaseGeom* pBaseGeom) override;
-        void Update() override;
 
         // methods
         ZRenderObjectScatterD3D(const ZPrimHandle& hPrim, ZRenderMaterialInstance* pMaterialInstance);

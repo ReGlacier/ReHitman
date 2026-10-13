@@ -50,10 +50,17 @@ namespace Glacier
     class ZRenderMaterialSubClassOldMeshWeightedD3D : public ZRenderMaterialSubClassOldMeshD3D
     {
     public:
-        using ZRenderMaterialSubClassOldMeshD3D::ZRenderMaterialSubClassOldMeshD3D;
+        ZRenderMaterialSubClassOldMeshWeightedD3D(const char* pszName, ZRenderMaterialClass* pMaterialClass,
+            uint16_t lObjectType, uint16_t lObjectSubType, uint32_t lMaterialFlags);
+        ~ZRenderMaterialSubClassOldMeshWeightedD3D() override;
+        uint32_t Begin(uint32_t lLayerIndex, const ZRenderContext* pCtx) override;
 
         GLACIER_MATERIAL_SUB_CLASS_CREATOR(ZRenderObjectOldMeshWeightedD3D)
+
+        IDirect3DVertexDeclaration9* m_pVertexDeclaration;
     };
+    RE_VERIFY_OFFSET(ZRenderMaterialSubClassOldMeshWeightedD3D, m_pVertexDeclaration, 0xE4);
+    RE_VERIFY_SIZE(ZRenderMaterialSubClassOldMeshWeightedD3D, 0xE8);
 
     // -------------------------------------------------------------- Sprites
 
@@ -93,26 +100,40 @@ namespace Glacier
     class ZRenderMaterialSubClassStandardMeshD3D : public ZRenderMaterialSubClassD3D
     {
     public:
-        using ZRenderMaterialSubClassD3D::ZRenderMaterialSubClassD3D;
+        ZRenderMaterialSubClassStandardMeshD3D(const char* pszName, ZRenderMaterialClass* pMaterialClass,
+            uint16_t lObjectType, uint16_t lObjectSubType, uint32_t lMaterialFlags);
+        uint32_t Begin(uint32_t lLayerIndex, const ZRenderContext* pCtx) override;
+        void End() override;
 
         GLACIER_MATERIAL_SUB_CLASS_CREATOR(ZRenderObjectStandardMeshD3D)
-    };
 
-    class ZRenderMaterialSubClassStandardMeshRigidD3D : public ZRenderMaterialSubClassStandardMeshD3D
+        bool m_bVertexDeclarationSet;
+        RE_ADD_PADDING(3);
+    };
+    RE_VERIFY_OFFSET(ZRenderMaterialSubClassStandardMeshD3D, m_bVertexDeclarationSet, 0xE4);
+    RE_VERIFY_SIZE(ZRenderMaterialSubClassStandardMeshD3D, 0xE8);
+
+    class ZRenderMaterialSubClassStandardMeshRigidD3D : public ZRenderMaterialSubClassD3D
     {
     public:
-        using ZRenderMaterialSubClassStandardMeshD3D::ZRenderMaterialSubClassStandardMeshD3D;
+        using ZRenderMaterialSubClassD3D::ZRenderMaterialSubClassD3D;
+
+        uint32_t Begin(uint32_t lLayerIndex, const ZRenderContext* pCtx) override;
 
         GLACIER_MATERIAL_SUB_CLASS_CREATOR(ZRenderObjectStandardMeshRigidD3D)
     };
+    RE_VERIFY_SIZE(ZRenderMaterialSubClassStandardMeshRigidD3D, 0xE4);
 
-    class ZRenderMaterialSubClassStandardMeshWeightedD3D : public ZRenderMaterialSubClassStandardMeshD3D
+    class ZRenderMaterialSubClassStandardMeshWeightedD3D : public ZRenderMaterialSubClassD3D
     {
     public:
-        using ZRenderMaterialSubClassStandardMeshD3D::ZRenderMaterialSubClassStandardMeshD3D;
+        using ZRenderMaterialSubClassD3D::ZRenderMaterialSubClassD3D;
+
+        uint32_t Begin(uint32_t lLayerIndex, const ZRenderContext* pCtx) override;
 
         GLACIER_MATERIAL_SUB_CLASS_CREATOR(ZRenderObjectStandardMeshWeightedD3D)
     };
+    RE_VERIFY_SIZE(ZRenderMaterialSubClassStandardMeshWeightedD3D, 0xE4);
 
     // ---------------------------------------------- StaticShadow / Scatter
 

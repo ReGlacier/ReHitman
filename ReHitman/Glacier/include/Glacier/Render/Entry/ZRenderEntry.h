@@ -61,8 +61,8 @@ namespace Glacier
         virtual void Update();
         virtual void AttachUpdate();
         virtual void GetVisible(ZCmdList* pCmdList, ZRenderEntryGeom* pGeomEntry, ZViewSpace* pViewSpace, ZRenderView* pView, ZRenderEntryLists* pEntryList);
-        virtual uint32_t GetInstanceRepeat(const ZRenderObjectInstance* pObjInstance);
-        virtual void SetRenderContext(ZRenderContext* pContext, const ZRenderObjectInstance* pObjInstance);
+        virtual uint32_t GetInstanceRepeat(const ZRenderObjectInstance* pObjInstance) const;
+        virtual void SetRenderContext(ZRenderContext* pContext, const ZRenderObjectInstance* pObjInstance) const;
         virtual void EndFrame();
         virtual void GetDrawInstances(SRenderEntryInstance** ppEntries, SRenderEntryNotifyInfo* pEntry);
         virtual RENDERENTRY_BASETYPE GetType() const = 0;
@@ -86,7 +86,7 @@ namespace Glacier
         // members
         uint32_t m_lAttachedRenderState[4];             // 0x04 - 0x14. Destination of PC sub_473BE0
         uint32_t m_unk14;                               // 0x14. Source count copied by PC sub_473BE0
-        uint32_t m_lAttachedRenderStateSource[4];       // 0x18 - 0x28. Source of PC sub_473BE0
+        float m_lAttachedRenderStateSource[4];          // 0x18 - 0x28. Source weights copied by PC sub_473BE0
         uint8_t m_lLODLevelsActive;                     // 0x28. Verified by ZRenderEntry::EndFrame & ZRenderEntryGeom::Notify (PC). Name from XBox MiniNinjas PDB
         uint8_t m_lLODLevelsWanted;                     // 0x29. Verified by ZRenderEntry::EndFrame & ZRenderEntrySprite::Notify (PC)
         uint8_t m_lVariantId;                           // 0x2A. Verified by ZRenderEntryGeom::Notify & ZRenderEntryBones ctor (PC). Name from XBox MiniNinjas PDB

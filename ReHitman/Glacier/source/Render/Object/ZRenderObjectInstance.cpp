@@ -12,7 +12,6 @@ namespace Glacier
         , m_pBaseGeom(pBaseGeom)
         , m_pRenderEntry(nullptr)
         , m_lSortValue(0)
-        , m_lFlags(0)
     {
         ++pRenderObject->m_lNumActiveInstances;
 

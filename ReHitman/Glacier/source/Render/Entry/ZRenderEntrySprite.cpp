@@ -64,7 +64,7 @@ namespace Glacier
         m_lLODLevelsWanted = 0xFF;
     }
 
-    void ZRenderEntrySprite::SetRenderContext(ZRenderContext* pContext, const ZRenderObjectInstance* pObjInstance)
+    void ZRenderEntrySprite::SetRenderContext(ZRenderContext* pContext, const ZRenderObjectInstance* pObjInstance) const
     {
         // PC 0x00476DC0
         if (m_bLocal)

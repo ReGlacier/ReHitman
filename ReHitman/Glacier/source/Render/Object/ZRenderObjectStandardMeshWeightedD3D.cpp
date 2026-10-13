@@ -14,16 +14,21 @@ namespace Glacier
 {
     ZRenderObjectStandardMeshWeightedD3D::ZRenderObjectStandardMeshWeightedD3D(const ZPrimHandle& hPrim, ZRenderMaterialInstance* pMaterialInstance)
         : ZRenderObjectD3D(hPrim, pMaterialInstance)
-        , m_lVertices(0)
-        , m_bVerticesUploaded(false)
     {
         const SPrimMesh* pMesh = hPrim;
         const uint32_t* pSubMeshTable = ZPrimHandle{pMesh->lSubMeshTable};
-        ZASSERT(pSubMeshTable[0]);
         const SPrimSubMesh* pSubMesh = ZPrimHandle{pSubMeshTable[0]};
-        m_lVertices = pSubMesh->lVertices;
+        const SVertexW4WintelDP3* pVertices = ZPrimHandle{pSubMesh->lVertices};
 
         m_VertexContainer.Create(pSubMesh->lNumVertices, sizeof(SVertexW4WintelDP3), ZSharedResourcesD3D::g_pInstance->m_pVertexAllocator, 0u);
+        if (m_VertexContainer.m_lNumVertices)
+        {
+            auto* pBuffer = static_cast<uint8_t*>(ZSharedResourcesD3D::g_pInstance->m_pSVB->LockedData());
+            memcpy(
+                pBuffer + m_VertexContainer.m_lVertexOffset,
+                pVertices,
+                sizeof(SVertexW4WintelDP3) * pSubMesh->lNumVertices);
+        }
         const uint16_t* pIndices = ZPrimHandle{pSubMesh->lIndices};
         m_IndexContainer.Create(pIndices, ZSharedResourcesD3D::g_pInstance->m_pIndexAllocator, pSubMesh->lNumIndices);
         if (m_IndexContainer.m_pSubRanges)
@@ -39,7 +44,6 @@ namespace Glacier
                 pStream += lIndexCount + 1;
             }
         }
-        Update();
     }
 
     ZRenderObjectStandardMeshWeightedD3D::~ZRenderObjectStandardMeshWeightedD3D()
@@ -55,17 +59,22 @@ namespace Glacier
 
     void ZRenderObjectStandardMeshWeightedD3D::Update()
     {
-        if (!m_VertexContainer.m_lNumVertices)
+        const SPrimMesh* pMesh = m_hPrim;
+        if ((pMesh->lPackType & 8u) == 0)
         {
             return;
         }
 
-        const SVertexW4WintelDP3* pVertices = ZPrimHandle{m_lVertices};
-        auto* pBuffer = static_cast<uint8_t*>(ZSharedResourcesD3D::g_pInstance->m_pSVB->LockedData());
-        if (pBuffer)
+        const uint32_t* pSubMeshTable = ZPrimHandle{pMesh->lSubMeshTable};
+        const SPrimSubMesh* pSubMesh = ZPrimHandle{pSubMeshTable[0]};
+        if (m_VertexContainer.m_lNumVertices)
         {
-            memcpy(pBuffer + m_VertexContainer.m_lVertexOffset, pVertices, m_VertexContainer.m_lNumVertices * sizeof(SVertexW4WintelDP3));
-            m_bVerticesUploaded = true;
+            const SVertexW4WintelDP3* pVertices = ZPrimHandle{pSubMesh->lVertices};
+            auto* pBuffer = static_cast<uint8_t*>(ZSharedResourcesD3D::g_pInstance->m_pSVB->LockedData());
+            memcpy(
+                pBuffer + m_VertexContainer.m_lVertexOffset,
+                pVertices,
+                sizeof(SVertexW4WintelDP3) * pSubMesh->lNumVertices);
         }
     }
 }

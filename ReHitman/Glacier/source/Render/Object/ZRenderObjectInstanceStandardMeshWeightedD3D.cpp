@@ -3,6 +3,7 @@
 #include <Glacier/Render/Prim/SPrimObject.h>
 #include <Glacier/Render/Prim/SVertexW4WintelDP3.h>
 #include <Glacier/Render/ZDirect3DDevice.h>
+#include <Glacier/Render/ZRD3DStaticIB.h>
 #include <Glacier/Render/ZRD3DStaticVB.h>
 #include <Glacier/Render/ZRenderContext.h>
 #include <Glacier/Render/ZSharedResourcesD3D.h>
@@ -11,12 +12,6 @@
 
 namespace Glacier
 {
-    ZRenderObjectInstanceStandardMeshWeightedD3D::ZRenderObjectInstanceStandardMeshWeightedD3D(ZRenderObject* pRenderObject, ZBaseGeom* pBaseGeom)
-        : ZRenderObjectInstanceD3D(pRenderObject, pBaseGeom)
-    {
-    }
-
-    ZRenderObjectInstanceStandardMeshWeightedD3D::~ZRenderObjectInstanceStandardMeshWeightedD3D() = default;
 
     void ZRenderObjectInstanceStandardMeshWeightedD3D::Draw(ZRenderContext* pCtx)
     {
@@ -28,6 +23,7 @@ namespace Glacier
 
         auto* pVertexBuffer = ZSharedResourcesD3D::g_pInstance->m_pSVB->Interface();
         g_pd3dDevice->SetStreamSource(0u, pVertexBuffer, pObject->m_VertexContainer.m_lVertexOffset, sizeof(SVertexW4WintelDP3));
+        g_pd3dDevice->SetIndices(ZSharedResourcesD3D::g_pInstance->m_pSIB->Interface());
         DrawIndexedTriangles(
             &pObject->m_IndexContainer,
             pObject->m_VertexContainer.m_lNumVertices,

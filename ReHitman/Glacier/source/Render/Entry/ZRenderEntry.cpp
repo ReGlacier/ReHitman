@@ -74,12 +74,12 @@ namespace Glacier
     {
     }
 
-    uint32_t ZRenderEntry::GetInstanceRepeat(const ZRenderObjectInstance* pObjInstance)
+    uint32_t ZRenderEntry::GetInstanceRepeat(const ZRenderObjectInstance* pObjInstance) const
     {
         return 1u;
     }
 
-    void ZRenderEntry::SetRenderContext(ZRenderContext* pContext, const ZRenderObjectInstance* pObjInstance)
+    void ZRenderEntry::SetRenderContext(ZRenderContext* pContext, const ZRenderObjectInstance* pObjInstance) const
     {
         pContext->m_ObjectToWorldMatrix = m_ObjectToWorldMatrix;
     }

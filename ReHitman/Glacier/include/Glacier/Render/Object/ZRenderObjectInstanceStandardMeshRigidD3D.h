@@ -10,11 +10,10 @@ namespace Glacier
     {
     public:
         // vtbl
-        ~ZRenderObjectInstanceStandardMeshRigidD3D() override;
         void Draw(ZRenderContext* pCtx) override;
 
         // methods
-        ZRenderObjectInstanceStandardMeshRigidD3D(ZRenderObject* pRenderObject, ZBaseGeom* pBaseGeom);
+        using ZRenderObjectInstanceD3D::ZRenderObjectInstanceD3D;
     };
     RE_VERIFY_SIZE(ZRenderObjectInstanceStandardMeshRigidD3D, 0x18);
 }

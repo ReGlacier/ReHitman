@@ -1,5 +1,4 @@
 #include <Glacier/Render/Material/ZRenderMaterialSubClassD3D.h>
-#include <Glacier/Render/Material/ZRenderMaterialClassesD3D.h>
 #include <Glacier/Render/Material/ZRenderMaterialInstanceD3D.h>
 #include <Glacier/Render/Material/ZRenderMaterialBinderList.h>
 #include <Glacier/Render/Material/ZRenderMaterialLayer.h>
@@ -9,10 +8,6 @@
 #include <Glacier/Render/ZRPropertyReader.h>
 #include <Glacier/Render/ZRenderContext.h>
 #include <Glacier/Render/ZRenderBaseDll.h>
-#include <Glacier/Render/ZDirect3DDevice.h>
-#include <Glacier/Render/ZRD3DStaticIB.h>
-#include <Glacier/Render/ZSharedResourcesD3D.h>
-#include <Glacier/Render/Globals.h>
 #include <Glacier/Filesystem/IBuffer.h>
 
 
@@ -28,22 +23,6 @@ namespace Glacier
 
     void ZRenderMaterialSubClassD3D::Draw(const ZRenderMaterialInstance* pMaterial, ZRenderObjectInstance** ppObjects, uint32_t lObjectsNr, ZRenderContext* pCtx)
     {
-        if (m_pMaterialClass && m_pMaterialClass->m_pszName
-            && strcmp(m_pMaterialClass->m_pszName, "Standard") == 0)
-        {
-            auto* pStandardClass = static_cast<ZRenderMaterialClassStandardD3D*>(m_pMaterialClass);
-            uint32_t lDeclaration = 0;
-            if (m_lObjectSubType == 1)
-                lDeclaration = 3;
-            else if (m_lObjectSubType == 2)
-                lDeclaration = 1;
-            else if (m_lObjectSubType == 3)
-                lDeclaration = 4;
-            g_pd3dDevice->SetVertexDeclaration(
-                static_cast<IDirect3DVertexDeclaration9*>(pStandardClass->m_pVertexDeclarations[lDeclaration]));
-            g_pd3dDevice->SetIndices(ZSharedResourcesD3D::g_pInstance->m_pSIB->Interface());
-        }
-
         auto* pCurrentLayer = m_pLayers[m_lLayer];
         auto* pBinderList = pMaterial->m_pMaterialBinderList[m_lLayer];
 

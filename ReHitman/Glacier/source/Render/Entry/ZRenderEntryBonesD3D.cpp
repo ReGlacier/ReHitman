@@ -44,14 +44,14 @@ namespace Glacier
             if (!bLinkObject)
                 return nullptr;
 
-            const auto* pHeader = ZPrimHandle{ sInfo.m_pBaseGeom->Prim() }.Get<SPrimHeader>();
-            if (!pHeader || (pHeader->lDrawDestination & 0x8u) == 0)
+            const auto* pHeader = ZPrimHandle{ sInfo.m_pBaseGeom->Prim() }.Get<SPrimObjectHeader>();
+            if (!pHeader || (pHeader->lPropertyFlags & SPrimObjectHeader::IS_WEIGHTED_OBJECT) == 0)
                 return nullptr;
         }
         else
         {
-            const auto* pHeader = ZPrimHandle{ sInfo.m_lPrim }.Get<SPrimHeader>();
-            if (!pHeader || (pHeader->lDrawDestination & 0x8u) == 0)
+            const auto* pHeader = ZPrimHandle{ sInfo.m_lPrim }.Get<SPrimObjectHeader>();
+            if (!pHeader || (pHeader->lPropertyFlags & SPrimObjectHeader::IS_WEIGHTED_OBJECT) == 0)
                 return nullptr;
         }
 

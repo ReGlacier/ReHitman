@@ -10,7 +10,7 @@ namespace Glacier
     public:
         ~ZRenderEntryBonesRigid() override;
         void __thiscall Update() override;
-        void SetRenderContext(ZRenderContext* pContext, const ZRenderObjectInstance* pObjInstance) override;
+        void SetRenderContext(ZRenderContext* pContext, const ZRenderObjectInstance* pObjInstance) const override;
         uint32_t GetHiddenBoneIndices() const override;
         uint32_t GetBoneIndexMask(const SPrimObject* pPrimObject) override;
 

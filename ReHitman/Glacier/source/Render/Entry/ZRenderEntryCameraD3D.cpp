@@ -677,8 +677,6 @@ namespace Glacier
         const float fIntensity = pLightPrim->fFarRange * fDist;
 
         ZVector3 vToLight;
-        vToLight = vVect;
-        const_cast<ZBaseGeom*>(pLight)->GetLocalPointVect(vCaster, vToLight);
         const float fRadialBottleneck = (std::max)(0.0f, vnorm(vToLight.Get(), vCaster.Get()) - pCaster->m_fRadius);
         const float fAttenuation = clamp(fIntensity + fRadialBottleneck * fInvDist, 0.0f, 1.0f);
 
