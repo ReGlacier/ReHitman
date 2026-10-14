@@ -433,7 +433,7 @@ namespace Glacier
         return false;
     }
 
-    bool ZGROUP::CheckBoxInside(const ZMat3x3& mMat, const ZVector3& vPos, const float* vHalfSize)
+    bool ZGROUP::CheckBoxInside(const ZMat3x3& mMat, const ZVector3& vPos, const float* vHalfSize) const
     {
         ZMat3x3 mIdent;
         mreset(mIdent.data);
@@ -450,7 +450,7 @@ namespace Glacier
             for (auto it = m_pZBounds->As<ZREF>().begin(); it != m_pZBounds->As<ZREF>().end();)
             {
                 auto rGeom = *it;
-                auto* pGeom = ZGEOM::RefToPtr(rGeom);
+                ZGEOM* pGeom = ZGEOM::RefToPtr(rGeom);
                 if (!pGeom)
                 {
                     it.Erase();
@@ -461,6 +461,7 @@ namespace Glacier
                     vmtmul(vLocalPos, pGeom->Mat());
                     mmtmul(mLocalMat, mMat, pGeom->Mat());
 
+                    // PC dispatches through ZGEOM slot 94, not the const group API.
                     if (pGeom->CheckBoxInside(mLocalMat, vLocalPos, vHalfSize))
                         return true;
 

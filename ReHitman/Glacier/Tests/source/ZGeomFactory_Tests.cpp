@@ -1,4 +1,6 @@
 #include <Glacier/Geom/ZGEOM.h>
+#include <Glacier/Geom/ZGROUP.h>
+#include <Glacier/Geom/ZBoxPrimitive.h>
 #include <Glacier/Geom/ZSNDOBJ.h>
 #include <Glacier/Geom/ZSTDOBJ.h>
 #include <Glacier/Geom/ZCAMERA.h>
@@ -21,6 +23,20 @@
 #include <cstring>
 #include <type_traits>
 #include <vector>
+
+TEST(ZGeomFactory, GroupBoxCheckIsSeparateFromInheritedNonConstApi)
+{
+    using namespace Glacier;
+    using GroupCheck = bool (ZGROUP::*)(const ZMat3x3&, const ZVector3&, const float*) const;
+    using GeomCheck = bool (ZGEOM::*)(const ZMat3x3&, const ZVector3&, const float*);
+    using ObjectCheck = bool (ZSTDOBJ::*)(const ZMat3x3&, const ZVector3&, const float*);
+    using BoxCheck = bool (ZBoxPrimitive::*)(const ZMat3x3&, const ZVector3&, const float*);
+
+    EXPECT_TRUE((std::is_same_v<decltype(&ZGROUP::CheckBoxInside), GroupCheck>));
+    EXPECT_TRUE((std::is_same_v<decltype(&ZGEOM::CheckBoxInside), GeomCheck>));
+    EXPECT_TRUE((std::is_same_v<decltype(&ZSTDOBJ::CheckBoxInside), ObjectCheck>));
+    EXPECT_TRUE((std::is_same_v<decltype(&ZBoxPrimitive::CheckBoxInside), BoxCheck>));
+}
 
 // Regression harness for file-scope ZFactoryProducer registration.
 TEST(ZGeomFactory, ReferencedClassesAreRegistered)

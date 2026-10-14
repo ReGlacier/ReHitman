@@ -16,8 +16,22 @@ namespace Glacier
     class ZROOM;
     class ZSoundGraph;
     class ZSoundObject;
-    struct SAudioEvent;
-    struct SAudioEventNoiseLevel;
+    struct SAudioEvent
+    {
+        uint32_t lEvent;
+        const char* m_pszEventName;
+        float fAudiableDistance;
+        uint32_t lFlags;
+        uint32_t lPriority;
+    };
+    RE_VERIFY_SIZE(SAudioEvent, 0x14);
+    struct SAudioEventNoiseLevel
+    {
+        uint8_t lNoiseLevel;
+        RE_ADD_PADDING(3);
+        float fMultiplier;
+    };
+    RE_VERIFY_SIZE(SAudioEventNoiseLevel, 0x8);
     struct SExit;
     // PC 0x4F9690 constructs these fields at stack offsets 0/4/8; XBOX_KL1 confirms their names.
     struct SSndMsg

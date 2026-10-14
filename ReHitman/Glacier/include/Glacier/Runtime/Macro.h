@@ -96,12 +96,17 @@
     DECLARE_ID_AND_MASK_IMPL(ClassName, IDAddr, MaskAddr);                                                                                               \
     REGISTER_GLACIER_GEOM_PURE_CLASS(ClassName, BaseClass, ClassName::m_TypeId, OldClassInfoAddr);
 
-#define DECLARE_ROUT_CLASS(Class, BaseClass, _FactoryName, RoutCases, Prio) \
+// Legacy metadata arguments remain accepted; only DEFINE_ROUT_CLASS registers producers.
+#define DECLARE_ROUT_CLASS(Class, ...) \
     static Glacier::ZFactoryProducer<Glacier::ZBaseConRout, Class> Class##_Producer; \
     static Glacier::ZFactoryProducer<Glacier::ZBaseConRout, Class> Class##_Producer2; \
-    STATIC_CLASS_VAR(ClassName, Glacier::RTP::ZPropertyInfo, Info);
+    STATIC_CLASS_VAR(Class, Glacier::RTP::ZPropertyInfo, Info);
 
 #define DEFINE_ROUT_CLASS(Class, BaseClass, _FactoryName, RoutCases, Prio, PropertiesAddr, FirstProperty, SuperClass) \
+    DEFINE_ROUT_CLASS_NAMED(Class, BaseClass, _FactoryName, RoutCases, Prio, PropertiesAddr, FirstProperty, SuperClass, #_FactoryName)
+
+// Some PC event property tables are anonymous even though their factories have names.
+#define DEFINE_ROUT_CLASS_NAMED(Class, BaseClass, _FactoryName, RoutCases, Prio, PropertiesAddr, FirstProperty, SuperClass, PropertyName) \
     GLACIER_API Glacier::ZROUTCLASSINFO BaseClass##_##_FactoryName##_ClassInfo(\
         #BaseClass "_" #_FactoryName, \
         sizeof(Class), \
@@ -121,5 +126,5 @@
     STATIC_CLASS_VAR_IMPL(Class, Glacier::RTP::ZPropertyInfo, Info, PropertiesAddr, (Glacier::RTP::ZPropertyInfo { \
         .First = FirstProperty, \
         .Super = &SuperClass::Info, \
-        .Name = #_FactoryName \
+        .Name = PropertyName \
     }));

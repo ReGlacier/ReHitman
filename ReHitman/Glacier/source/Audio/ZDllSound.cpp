@@ -1,4 +1,5 @@
 #include <Glacier/Audio/ZDllSound.h>
+#include <Glacier/Audio/SSoundDataInfo.h>
 #include <Glacier/Audio/ZSoundGraph.h>
 #include <Glacier/Audio/ZSynth.h>
 #include <Glacier/Audio/ZUpdaterRegistry.h>
@@ -159,6 +160,115 @@ namespace Glacier
             return true;
         }
         return false;
+    }
+
+    // PC 0x4FA480 reads the bank-info offset at the start of the installed bank.
+    SSoundGroup* ZDllSound::GetDefaultGroup()
+    {
+        const auto infoOffset = *reinterpret_cast<const uint32_t*>(m_pPackedData);
+        const auto* info = reinterpret_cast<const SSoundDataInfo*>(m_pPackedData + infoOffset);
+        return static_cast<SSoundGroup*>(GetPackedObject(info->m_DefaultGroup));
+    }
+
+    // PC 0x5A5640, including the native capacity/preemption/crossfade policy.
+    bool ZDllSound::RegisterGroupSound(SSoundGroup& group, ZSoundObject& object)
+    {
+        if (!group.m_bUseMaxChannelsPlaying)
+            return true;
+        auto* entries = reinterpret_cast<ZREF*>(m_pPackedData + group.m_Actives.m_lEntryOffset);
+        const ZREF reference = SPtrToRef(&object);
+        for (uint8_t i = 0; i < group.m_Actives.m_lEntryCount; ++i)
+        {
+            if (entries[i] == reference)
+                return false;
+        }
+        if (group.m_lChannelsPlaying + 1 <= group.m_Values.m_lMaxChannels)
+        {
+            if (group.m_Actives.m_lEntryCount < group.m_Actives.m_lEntryCapacity)
+            {
+                entries[group.m_Actives.m_lEntryCount++] = reference;
+                ++group.m_lChannelsPlaying;
+            }
+            return true;
+        }
+
+        auto* candidate = SRefToPtr(group.m_Actives.m_lEntryCount ? entries[0] : 0);
+        ZREF staleReference = 0;
+        for (uint8_t i = 0; i < group.m_Actives.m_lEntryCount; ++i)
+        {
+            auto* active = SRefToPtr(entries[i]);
+            if (!active)
+            {
+                candidate = nullptr;
+                staleReference = entries[i];
+                break;
+            }
+            if (!candidate || active->m_fPrio < candidate->m_fPrio || !candidate->IsPlaying())
+                candidate = active;
+        }
+        if (!candidate)
+        {
+            if (!staleReference)
+                return false;
+            for (uint8_t i = 0; i < group.m_Actives.m_lEntryCount; ++i)
+            {
+                if (entries[i] == staleReference)
+                {
+                    entries[i] = reference;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        ZREF candidateRef = SPtrToRef(candidate);
+        if (object.m_fPrio <= candidate->m_fPrio && candidate->IsPlaying())
+        {
+            if (!(candidate->m_lSoundFlags & 0x100000u) || !group.m_bUseFade)
+            {
+                if (object.HasAutoDelete() && !object.IsLooping())
+                    ZSoundObject::DestroyAndRelease(&object);
+                else
+                    object.Stop();
+                return false;
+            }
+            if (group.m_bCrossFade)
+                object.SetFadeIn(1.0f, 0.0f, 1.0f);
+            else
+                object.SetFadeIn(0.9f, 1.0f, 1.0f);
+        }
+        else if (group.m_bUseFade)
+        {
+            if (group.m_bCrossFade)
+            {
+                candidate->SetFadeOut(3.2f, 0.0f, 0.0f);
+                object.SetFadeIn(2.0f, 0.0f, 1.0f);
+            }
+            else
+            {
+                candidate->SetFadeOut(1.2f, 0.0f, 0.0f);
+                object.SetFadeIn(1.3f, 2.0f, 1.0f);
+            }
+        }
+        else if (candidate->HasAutoDelete() && !candidate->IsLooping())
+        {
+            ZSoundObject::DestroyAndRelease(candidate);
+            // PC reads SPtrToRef after pool release; FreeObject has cleared the key by then.
+            candidateRef = 0;
+        }
+        else
+            candidate->Stop();
+
+        // Stop/destruction may have changed the list. PC ignores ReplaceEntry's result here.
+        for (uint8_t i = 0; i < group.m_Actives.m_lEntryCount; ++i)
+        {
+            if (entries[i] == candidateRef)
+            {
+                entries[i] = reference;
+                break;
+            }
+        }
+        return true;
     }
 
     void ZDllSound::EnableMultiListeners(bool _enabled)

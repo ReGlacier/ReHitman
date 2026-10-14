@@ -5,6 +5,11 @@
 #include <string>
 #include <cassert>
 
+namespace Hitman
+{
+    class CInventory;
+}
+
 namespace Glacier
 {
     using uchar = unsigned char;
@@ -69,7 +74,7 @@ namespace Glacier
     class ZGeomBufferPoolEntity;
     class ZQElemsBuffer;
     class ZBaseGeomLists;
-    class CInventory;
+    using CInventory = Hitman::CInventory;
     class ZParticleEmitter;
     struct ZAllocMany;
     class ZHumanBoid;

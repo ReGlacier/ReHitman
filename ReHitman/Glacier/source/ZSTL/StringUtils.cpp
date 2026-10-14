@@ -4,6 +4,16 @@
 
 namespace Glacier
 {
+    const char* cstrcmp(const char* text, const char* substring)
+    {
+        const size_t length = std::strlen(text);
+        const size_t needleLength = std::strlen(substring);
+        if (length < needleLength) return nullptr;
+        for (size_t i = 0; i <= length - needleLength; ++i)
+            if (memicmp(text + i, substring, needleLength) == 0) return text + i;
+        return nullptr;
+    }
+
     uint32_t striwcmp(const char* str, const char* wildcard)
     {
         const char* s = str;

@@ -1,5 +1,6 @@
 #include <BloodMoney/Game/UI/ZHM3MenuFactory.h>
 #include <BloodMoney/Game/UI/Elements/ZBackgroundCameraClear.h>
+#include <BloodMoney/Game/UI/Elements/ZGeneralTextBlock.h>
 #include <BloodMoney/Game/UI/Elements/ZButtonConfigurationList.h>
 #include <BloodMoney/Game/UI/Elements/ZLoadGameList.h>
 #include <BloodMoney/Game/UI/Elements/ZOnlineLevelStats.h>
@@ -79,6 +80,9 @@ namespace Hitman
 
     Glacier::IGUIElement* ZHM3MenuFactory::GUIElementFactory(const char* pszName)
     {
+        // PC 0x692AA8: the real XML type used by MissionFailedReason.
+        if (std::strcmp(pszName, "GeneralTextBlock") == 0)
+            return ZUniMemory::New<ZGeneralTextBlock>();
         if (std::strcmp(pszName, "BackgroundCameraClear") == 0)
             return ZUniMemory::New<ZBackgroundCameraClear>();
         if (std::strcmp(pszName, "CreateProfile") == 0)

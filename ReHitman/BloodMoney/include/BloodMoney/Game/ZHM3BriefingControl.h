@@ -17,18 +17,30 @@ namespace Hitman
     class ZHM3BriefingControl
     {
     public:
-        virtual ~ZHM3BriefingControl();
+        ZHM3BriefingControl();
+        ~ZHM3BriefingControl();
+        virtual void LoadSave(Glacier::ISerializerStream& stream, bool saving);
 
     public: //api
-        void CompleteObjective(unsigned int iObjectiveId, bool bShowOSDNotification);
+        void CompleteObjective(int iObjectiveId, bool bShowOSDNotification);
+        void UnCompleteObjective(int objectiveId);
+        void HideObjective(int objectiveId);
+        void UnHideObjective(int objectiveId);
+        bool ObjectiveExists(int objectiveId, bool includeHidden);
+        bool ObjectiveExists(int objectiveId, int level, bool includeHidden);
+        bool IsObjectiveCompleted(int objectiveId);
+        void ChangeObjectiveText(int objectiveId, const char* text);
+        void ClearChangedObjectiveText(int objectiveId);
+        void ChangeObjectivePath(int objectiveId, const char* path);
+        void ClearChangedObjectivePath(int objectiveId);
         void PlaySpeech(bool bRegisterSpeechAsSpoken);
         void StopSpeech();
 
     public: // members
-        uint8_t m_aszChangedObjectiveTexts[24]; //0x0004
-        uint8_t m_aszChangedObjectivePaths[24]; //0x001C
-        int32_t m_aiSoundRefs[12]; //0x0034
-        bool m_iSpeaking; //0x0064
+        char* m_aszChangedObjectiveTexts[6]; //0x0004
+        char* m_aszChangedObjectivePaths[6]; //0x001C
+        uint32_t m_aiSoundRefs[12]; //0x0034
+        int8_t m_iSpeaking; //0x0064
         int8_t m_iCurrentSpeechIdx; //0x0065
         int8_t m_iCurrentHint; //0x0066
         int8_t m_PAD67; //0x0067

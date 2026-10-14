@@ -1,23 +1,13 @@
 #include <BloodMoney/Game/UI/ZOSD.h>
+#include <BloodMoney/Game/UI/ZInfoDisplay.h>
+#include <BloodMoney/Game/UI/ZWeaponDisplay.h>
 
 namespace Hitman
 {
-    void ZActionMenuFade::Disable()
-    {
-        // PC 0x6692F0.
-        ActivateFrameUpdate(false);
-        m_bEnabled = false;
-    }
 
-    void ZActionMenuFade::Enable()
+    void ZOSD::AddInfo(const char* message, bool shouldPlayNotificationSound)
     {
-        // PC 0x669300.
-        DeactivateFrameUpdate();
-        m_bEnabled = true;
-    }
-    void ZOSD::AddInfo(const char* message, bool shouldPlayNotificationSound) 
-    {
-        // TODO: Finish me
+        m_pInfoDisplay->AddInfo(message, 10.0f, shouldPlayNotificationSound);
     }
 
     void ZOSD::AddWarning(const char* message, bool shouldPlayNotificationSound)
@@ -28,6 +18,25 @@ namespace Hitman
     void ZOSD::AddHint(const char* message, bool a2, bool shouldPlayNotificationSound, int osdElement, bool a6, const char* tutorialId)
     {
         // TODO: Finish me
+    }
+
+    void ZOSD::DrawOSD(bool draw, bool lockDrawing, bool force)
+    {
+        if (!draw || !field_21 || force)
+        {
+            field_12 = draw;
+            field_21 = lockDrawing;
+        }
+    }
+
+    void ZOSD::AddTickoffMark()
+    {
+        m_pInfoDisplay->ShowTickoffMark(true, 10.0f);
+    }
+
+    ZWeaponDisplay* ZOSD::GetWeaponDisplay()
+    {
+        return m_pWeaponDisplay;
     }
 
     void ZOSD::ClearSubtitle()

@@ -371,6 +371,7 @@ namespace Glacier
         const Animation::Model* Model() const;
         ZAnimVariationHandle GetAnimVariationHandle(const char* pszName);
         Animation::ActiveAnimation* IsAnimationRunning(int hAnim);
+                void ResetFrameAnims(); // PC 0x516060
         int PlayAnimSegment(Animation::Header* pAnimHeader, int32_t dwMode, float fFrom, float fTo, float fSpeed);
         ZSoundObject* StartAnimSound(int soundIndex, bool fullBody, Animation::ActiveAnimation* pBoneAnim, float fStartOffsetFrames, bool bReversed, int lSequenceID);
 

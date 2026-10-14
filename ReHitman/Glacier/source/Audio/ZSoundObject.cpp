@@ -256,6 +256,35 @@ namespace Glacier
         return packed && packed->m_Type == ZAudioTypes::Wave ? static_cast<SWave*>(packed) : nullptr;
     }
 
+    // PC 0x4F9B00: local coordinates are transformed by the parent, not the owned proxy.
+    void ZSoundObject::UpdateWorldTrans()
+    {
+        if (auto* parent = ZGEOM::RefToPtr(m_rParent))
+        {
+            m_vPosition = m_vLocalPos;
+            m_vOrientation = m_vLocalOrient;
+            parent->GetRootPoint(m_vPosition);
+            parent->GetRootVect(m_vOrientation);
+        }
+    }
+
+    // PC 0x4FA310 captures the end before invoking hooks; newly appended hooks are not called.
+    void ZSoundObject::CallHooks()
+    {
+        const uint32_t count = m_HookStorage.Count();
+        for (uint32_t i = 0; i < count; ++i)
+            (*m_HookStorage.m_Array[i])();
+    }
+
+    // PC 0x4FA340 frees hook buffers without invoking a destructor.
+    void ZSoundObject::ClearHooks()
+    {
+        const uint32_t count = m_HookStorage.Count();
+        for (uint32_t i = 0; i < count; ++i)
+            ZUniMemory::Free(m_HookStorage.m_Array[i]);
+        m_HookStorage.Clear();
+    }
+
     void ZSoundObject::Update()
     {
         // TODO: Finish this place after SoundObject::ZControllers will be reversed

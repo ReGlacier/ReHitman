@@ -19,6 +19,7 @@
 #include <Glacier/ReGlacier.h>
 #include <Glacier/EventBase/ZBaseConRout.h>
 #include <BloodMoney/Game/Items/EUpgradeType.h>
+#include <BloodMoney/Game/ZItemUpgradeSelector.h>
 
 
 namespace Glacier
@@ -60,16 +61,97 @@ namespace Hitman
         eBriefingTypeOptional = 6
     };
 
-    // Only PC-confirmed statistics are named; the remaining snapshot bytes stay opaque.
+    // Named counters are PC writes into the 0x9B3B38/0x10C snapshot.
+    // Keep the profile-facing names as aliases, not independent counter copies.
     struct SLevelStats
     {
-        uint8_t m_aOpaque00[0x50];
-        uint32_t m_iPolicemenCleanedUp; // +0x50
-        uint8_t m_aOpaque54[0x04];
-        uint32_t m_iCiviliansCleanedUp; // +0x58
-        uint8_t m_aOpaque5C[0x48];
+        union
+        {
+            uint8_t m_aOpaque00[0x20];
+            struct
+            {
+                uint32_t m_lRatingScore;
+                uint32_t m_eNoiseRating;
+                uint32_t m_eViolenceRating;
+                uint32_t m_eSpecialRating;
+                uint32_t m_lNoise;
+                uint32_t m_lViolence;
+                uint32_t m_lCurrentLevel;
+                uint32_t m_lShotsFired;
+            };
+        };
+        int32_t m_iShotsHit; // +0x20
+        int32_t m_iShotsMissed; // +0x24
+        int32_t m_iHeadShots; // +0x28
+        int32_t m_iCleanKills; // +0x2C
+        int32_t m_iCleanTargetKills; // +0x30
+        int32_t m_iAccidentKills; // +0x34
+        union
+        {
+            uint8_t m_aOpaque38[0x08];
+            struct { uint32_t m_lAlarms; uint32_t m_lWitnesses; };
+        };
+        int32_t m_iGuardsKilled; // +0x40
+        union { uint8_t m_aOpaque44[0x04]; uint32_t m_lEnemiesSedated; };
+        int32_t m_iGuardsHarmed; // +0x48
+        union { uint8_t m_aOpaque4C[0x04]; uint32_t m_lEnemiesPushedToDeath; };
+        union { uint32_t m_iPolicemenCleanedUp; int32_t m_iPolicemenKilled; }; // +0x50
+        int32_t m_iPolicemenHarmed; // +0x54
+        union { uint32_t m_iCiviliansCleanedUp; int32_t m_iCiviliansKilled; }; // +0x58
+        int32_t m_iCiviliansHarmed; // +0x5C
+        int32_t m_iVIPsKilled; // +0x60
+        int32_t m_iVIPsHarmed; // +0x64
+        union { uint8_t m_aOpaque68[0x04]; uint32_t m_lTargetsSniped; };
+        int32_t m_iTargetsKilled; // +0x6C
+        int32_t m_iTargetsHarmed; // +0x70
+        union
+        {
+            uint8_t m_aOpaque74[0x18];
+            struct
+            {
+                uint32_t m_lFiberwireKills;
+                uint32_t m_lCloseCombatKills;
+                EHM3ItemType m_ePreferredWeapon;
+                uint32_t m_lPreferredWeaponKills;
+                uint32_t m_lNoisyShots;
+                uint32_t m_lNumSaves;
+            };
+        };
+        union { int32_t m_iNonTargetsDiscovered; uint32_t m_lBodiesHidden; }; // +0x8C
+        union
+        {
+            uint8_t m_aOpaque90[0x14];
+            struct
+            {
+                uint32_t m_lDisguisesUsed;
+                uint32_t m_lImpersonations;
+                uint32_t m_lAgencyPickups;
+                uint32_t m_lTime;
+                uint32_t m_lMoney;
+            };
+        };
         uint32_t m_iSuitRetrieval; // +0xA4, a 32-bit nonzero test, not a bool
-        uint8_t m_aOpaqueA8[0x4C];
+        union
+        {
+            uint8_t m_aOpaqueA8[0x44];
+            struct
+            {
+                EHM3ItemType m_aTargetKilledWith[6]; // +0xA8
+                uint32_t m_lStatisticC0;
+                uint32_t m_lFriskFailed;
+                uint32_t m_lGhostFailed;
+                uint32_t m_lStatisticCC;
+                uint32_t m_lBodiesFound;
+                uint32_t m_lTargetBodiesFound;
+                uint32_t m_lCoverBlown;
+                uint32_t m_lBloodTrailsFound;
+                uint32_t m_lStatisticE0;
+                uint32_t m_lNotoriety;
+                uint32_t m_lTotalNotoriety;
+            };
+        };
+        union { uint32_t m_iTapeStolen; uint32_t m_lCaughtOnTape; }; // +0xEC
+        union { uint8_t m_aOpaqueF0[0x04]; uint32_t m_lNotorietyReduction; };
         uint32_t m_iCustomWeapons; // +0xF4
         uint8_t m_aOpaqueF8[0x14];
     };
@@ -82,12 +164,57 @@ namespace Hitman
 
     struct SLevelLinkingDifficulty
     {
-        uint8_t m_aOpaque00[0x15E4];
+        union
+        {
+            uint8_t m_aOpaque00[0x20];
+            struct
+            {
+                uint8_t m_aReserved00[8];
+                uint32_t m_lCompletedLevels; // +0x08
+                uint32_t m_lUnlockedLevels; // +0x0C
+                uint8_t m_aReserved10[0x10];
+            };
+        };
+        int m_iLastCompletedLevel; // +0x20, PC 0x6B0890
+        int m_iCurrentLevel; // +0x24, PC 0x6B0520
+        union
+        {
+            uint8_t m_aOpaque28[0x08];
+            struct { uint32_t m_iNumRecordedLevels; uint32_t m_lReserved2C; };
+        };
+        int m_iNumAvailableItems; // +0x30, PC 0x6B0260
+        union
+        {
+            uint8_t m_aOpaque34[0xDAC];
+            struct
+            {
+                uint32_t m_iMoney; // +0x34
+                uint32_t m_iNotoriety; // +0x38
+                union { uint32_t m_lReserved3C; uint32_t m_lSceneType; };
+                SLevelStats m_aLevelStats[13]; // +0x40, PC 0x6B1420 / 0x6B14C0
+                uint32_t m_lReservedDDC;
+            };
+        };
+        sSuitcaseItem m_aAvailableItems[64]; // +0xDE0, PC 0x6B0260
+        union
+        {
+            uint8_t m_aOpaque15E0[0x04];
+            struct { bool m_bMissionPreviouslyCompleted; uint8_t m_aReserved15E1[3]; };
+        };
         SLevelStats m_sStats; // +0x15E4
     };
 
     RE_VERIFY_SIZE(SLevelLinkingDifficulty, 0x16F0);
+    RE_VERIFY_OFFSET(SLevelLinkingDifficulty, m_iLastCompletedLevel, 0x20);
+    RE_VERIFY_OFFSET(SLevelLinkingDifficulty, m_iCurrentLevel, 0x24);
+    RE_VERIFY_OFFSET(SLevelLinkingDifficulty, m_iNumAvailableItems, 0x30);
+    RE_VERIFY_OFFSET(SLevelLinkingDifficulty, m_aAvailableItems, 0xDE0);
     RE_VERIFY_OFFSET(SLevelLinkingDifficulty, m_sStats, 0x15E4);
+    RE_VERIFY_OFFSET(SLevelLinkingDifficulty, m_lCompletedLevels, 0x08);
+    RE_VERIFY_OFFSET(SLevelLinkingDifficulty, m_iMoney, 0x34);
+    RE_VERIFY_OFFSET(SLevelLinkingDifficulty, m_iNotoriety, 0x38);
+    RE_VERIFY_OFFSET(SLevelLinkingDifficulty, m_aLevelStats, 0x40);
+    RE_VERIFY_OFFSET(SLevelLinkingDifficulty, m_bMissionPreviouslyCompleted, 0x15E0);
 
     struct SLevelLinkingBinding
     {
@@ -105,7 +232,16 @@ namespace Hitman
         SLevelLinkingDifficulty m_aDifficulties[4]; // +0x0040
         uint8_t m_aOpaque5C00[0x04];
         int m_iDifficulty; // +0x5C04
-        uint8_t m_aOpaque5C08[0x84];
+        union
+        {
+            uint8_t m_aOpaque5C08[0x84];
+            struct
+            {
+                bool m_bProfileFlag5C08;
+                bool m_bNextSceneHideout;
+                uint8_t m_aReserved5C0A[0x82];
+            };
+        };
         SLevelLinkingBinding m_aBindings[32]; // +0x5C8C
         // Preserve the options payload and trailing profile bytes without interpreting them.
         uint8_t m_aOpaque5D8C[0x10C];
@@ -129,6 +265,10 @@ namespace Hitman
         uint32_t GetHitmanMoney() const;
         uint32_t GetHitmanTotalMoney() const;
         int GetAvailableItem(int itemType, struct sSuitcaseItem& item) const;
+        bool GetAvailableItemByIndex(int index, sSuitcaseItem& item) const;
+        int GetNumAvailableItems() const;
+        bool IsGameInProgress() const;
+        const char* GetNextLevelName(bool setCurrentLevel);
         bool AddAvailableItem(struct sSuitcaseItem item, bool updateAvailable);
         void IncMoney(int amount);
         bool IsProfileValid() const;
@@ -143,6 +283,15 @@ namespace Hitman
         void ClearSuitcase();
         bool GetNextSceneHideout(bool bResetProfileState);
         void GetCurrentLevelStats(SLevelStats& stats) const;
+        bool GetLevelStats(int level, SLevelStats& stats) const;
+        bool GetLevelStats(const char* level, SLevelStats& stats) const;
+        void RecordLevelStats(const SLevelStats& stats);
+        void SetCurrentLevelStats(const SLevelStats& stats);
+        bool IsLevelPreviouslyCompleted(int level) const;
+        void IncNotoriety(int amount);
+        uint32_t GetNotoriety() const;
+        void FinishCurrentLevel();
+        void SaveProfile();
         void GetControlBinding(int iIndex, int& iDevice, int& iControl) const;
         void SetControlBinding(int iIndex, int iDevice, int iControl, bool bSave);
         void ResetControlBindings(bool bResetToDefault);
@@ -174,8 +323,13 @@ namespace Hitman
     class ZDifficultySettings
     {
     public:
+        bool m_bSettingsLoaded;
+        RE_ADD_PADDING(3);
         SDifficultySettings aSettings[EDifficulty::eMAX_VALUE];
     };
+    RE_VERIFY_SIZE(ZDifficultySettings, 0x294);
+    RE_VERIFY_OFFSET(ZDifficultySettings, aSettings, 0x4);
+    using ZHM3DifficultySettings = ZDifficultySettings;
 
     struct sPricesStruct {
         int iObjectivePrices[13][6];
@@ -269,6 +423,10 @@ namespace Hitman
     static_assert(sizeof(ZTrailControl) == 0x100, "Bad size of ZTrailControl");
 
     struct ZWeaponUpgradeUtils {
+        ZWeaponUpgradeUtils();
+        ~ZWeaponUpgradeUtils();
+        bool GetNextEnabledUpgrade(EHM3ItemType itemType, EUpgradeType& upgrade, bool first);
+
         Glacier::REFTAB* m_pUpgradeList;
         uint32_t m_ALIGN4;
         unsigned long long m_lAvailableUpgradesMask;

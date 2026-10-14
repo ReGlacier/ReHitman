@@ -105,6 +105,7 @@ namespace Hitman
 
         ZHM3CameraEventCameraClass(const char* psName, Glacier::ZBaseGeom* pBaseGeom);
         void HideEventCamera();
+        void ClearEvents(); // PC 0x5E9BF0 thunk / 0x5E9B80 body
         void ShowEventCamera();
         bool IsEventCameraActive() const;
         void SetPipCamEnabled(bool bEnabled);

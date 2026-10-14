@@ -1,42 +1,45 @@
 #pragma once
-
-#include <BloodMoney/Game/UI/CWinEvent.h>
-#include <BloodMoney/Game/UI/ZWINGROUP.h>
+#include <Glacier/GUI/CWinEvent.h>
+#include <Glacier/GUI/ZWINGROUP.h>
 #include <Glacier/ZSTL/zstring.h>
 
+namespace Glacier { class ZCHAROBJ; }
 namespace Hitman
 {
-
-    class ZSimpleDisplay : public CWinEvent<ZWINGROUP>
+    class ZSimpleDisplay : public Glacier::CWinEvent<Glacier::ZWINGROUP>
     {
     public:
-        //vftable
+        ZSimpleDisplay();
+        ~ZSimpleDisplay() override;
         virtual bool AllClear();
-        virtual void SetModified(bool);
-        virtal void ChangeText(Glacier::zstring str, int, float);
+        virtual void SetModified(bool modified);
+        virtual void ChangeText(Glacier::zstring text, int color, float displayTime);
+        void SetText(const char* text, float displayTime);
 
-        //data (total size is 0x80, base size is 0x30)
-        int m_field30;
-        int m_field34;
-        Glacier::zstring m_text;
-        int m_field44;
-        float m_field48;
-        int m_field4C;
-        int m_field50;
-        int m_field54;
-        char m_field58;
-        char field_59;
-        char field_5A;
-        char field_5B;
-        Glacier::zstring m_field5C;
-        int m_field68;
-        int m_field6C;
-        int m_field70;
-        int m_field74;
-        int m_field78;
-        bool m_field7C;
-        bool m_field7D;
-        bool m_field7E;
-        bool m_field7F;
+        Glacier::ZCHAROBJ* m_pCurrentTextFront;
+        Glacier::ZCHAROBJ* m_pCurrentTextOutline;
+        Glacier::zstring m_szTargetText;
+        int32_t m_iTargetColor;
+        float m_fTargetTime;
+        Glacier::ZREF m_rText;
+        Glacier::ZREF m_rTextOutline;
+        Glacier::ZREF m_rSymbol;
+        bool m_bAutoFadeout;
+        RE_ADD_PADDING(3);
+        Glacier::zstring m_sTotalString;
+        Glacier::ZREF m_rFont;
+        float m_fTargetVisibility;
+        float m_fCurrentVisibility;
+        float m_fDisplayTime;
+        float m_fShowTime;
+        bool m_bShow;
+        bool m_bFadingIn;
+        bool m_bFadingOut;
+        bool m_bClearing;
     };
+    RE_VERIFY_SIZE(ZSimpleDisplay, 0x80);
+    RE_VERIFY_OFFSET(ZSimpleDisplay, m_pCurrentTextFront, 0x30);
+    RE_VERIFY_OFFSET(ZSimpleDisplay, m_szTargetText, 0x38);
+    RE_VERIFY_OFFSET(ZSimpleDisplay, m_fCurrentVisibility, 0x70);
+    RE_VERIFY_OFFSET(ZSimpleDisplay, m_bShow, 0x7C);
 }

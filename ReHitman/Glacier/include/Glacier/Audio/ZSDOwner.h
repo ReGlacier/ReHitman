@@ -3,6 +3,11 @@
 #include <Glacier/ReGlacier.h>
 #include <cstdint>
 
+// Keep the engine API independent of the WinMM A/W macro and include order.
+#ifdef PlaySound
+#   undef PlaySound
+#endif
+
 
 namespace Glacier
 {

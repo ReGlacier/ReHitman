@@ -14,7 +14,7 @@ namespace Glacier
         float GetActiveAnim(Animation::Header** ppHeader, const float* pMat, const float* pPos,
             const float* pSpeed, const float* pWantedSpeed, int& lMode) override;
 
-        static RTP::ZPropertyInfo Info;
+        STATIC_CLASS_VAR(ZMovementStand, RTP::ZPropertyInfo, Info);
 
         ZAnimVariationDefs m_StandPose;
         ZAnimVariationDefs m_StandNormal;

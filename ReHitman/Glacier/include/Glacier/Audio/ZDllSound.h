@@ -160,6 +160,8 @@ namespace Glacier
         // methods
         ZDllSound();
         bool ReleaseGroupChannel(SSoundGroup& group, ZREF reference);
+        bool RegisterGroupSound(SSoundGroup& group, ZSoundObject& object);
+        SSoundGroup* GetDefaultGroup();
         void AppendSourceCommand(ZSoundObject* _object, ZREF _soundRef, SWave* _wave);
         // Reads the per-scene stream wave filename out of the packed sound bank
         // (PC ZDllSound::GetStreamFilename, 0x4C7EC0). Returns a pointer into

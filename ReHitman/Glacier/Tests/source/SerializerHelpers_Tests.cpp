@@ -3,6 +3,10 @@
 #include <Glacier/Serializer/ZSerializerVisitor.h>
 #include <Glacier/Serializer/ZTokenCache.h>
 #include <Glacier/Runtime/ZEnum.h>
+#include <BloodMoney/Game/Music/ZMusicController.h>
+#include <BloodMoney/Game/LevelControls/ZHM3LevelControl.h>
+#include <Glacier/RTP/Base.h>
+#include <Tests/EngineFixture.h>
 #include <Glacier/ZSTL/REFTAB.h>
 #include <Glacier/ZSTL/ZBitfield.h>
 
@@ -25,6 +29,7 @@ namespace
         std::vector<ZToken> HeaderTokens;
         std::vector<ISerializerStream::EPropertyType> HeaderTypes;
         std::vector<uint32_t> UInt32Values;
+        std::vector<float> FloatValues;
         std::vector<uint32_t> ContainerCounts;
         uint32_t NextToken{ 0 };
 
@@ -84,7 +89,7 @@ namespace
         void ExchangeData(zstring&) override {}
         void ExchangeData(const char*&) override {}
         void ExchangeData(double&) override {}
-        void ExchangeData(float&) override {}
+        void ExchangeData(float& value) override { FloatValues.push_back(value); }
         void ExchangeData(uint8_t& value) override { UInt32Values.push_back(value); Events.emplace_back("U8"); }
         void ExchangeData(int8_t& value) override { UInt32Values.push_back(static_cast<uint32_t>(value)); Events.emplace_back("I8"); }
         void ExchangeData(uint16_t& value) override { UInt32Values.push_back(value); Events.emplace_back("U16"); }
@@ -100,6 +105,74 @@ namespace
         ZREF GetRef() override { return Value; }
         void SetRef(ZREF ref) override { Value = ref; }
     };
+}
+
+using MusicSerializationTest = Tests::EngineFixture;
+
+TEST(ZHM3LevelControlProperties, AnonymousPcChainRetainsAllTwentyFourFilters)
+{
+    const auto& info = Hitman::ZHM3LevelControl::Info;
+    EXPECT_EQ(info.Super, &ZEventBase::Info);
+    EXPECT_EQ(info.Name, nullptr);
+    uint32_t count = 0;
+    for (auto* node = info.First; node; node = node->m_Next)
+    {
+        EXPECT_EQ(node->m_Name, nullptr);
+        EXPECT_EQ(node->m_Filter, count == 23 ? 1u : 2u);
+        ++count;
+    }
+    EXPECT_EQ(count, 24u);
+}
+
+TEST_F(MusicSerializationTest, ActionTimeExtensionUsesFloat32WireType)
+{
+    Hitman::ZMusicController music;
+    ZSDOwner sounds;
+    music.Initialize(sounds, nullptr);
+    music.m_LocationTimeout = {};
+    music.m_eFadeState = 2;
+    music.m_rNotifyTarget = 0;
+    music.m_fAdditionalActionTime = 0.75f;
+    RecordingOutputStream stream;
+    music.LoadSave(stream);
+    ASSERT_GT(stream.HeaderTypes.size(), 101u);
+    EXPECT_EQ(stream.HeaderTypes[100], ISerializerStream::PT_Float32);
+    EXPECT_EQ(stream.HeaderTypes[101], ISerializerStream::PT_Float32);
+    ASSERT_GT(stream.FloatValues.size(), 26u);
+    EXPECT_FLOAT_EQ(stream.FloatValues[26], 0.75f);
+}
+
+TEST(SPlayListEntry, PCWireTypesOmitDelayAndNarrowOnlyMusic)
+{
+    Hitman::SPlayListEntry entry{};
+    entry.m_fDelay = 12.5f;
+    entry.m_lFlags = 0x20000210u;
+    entry.m_lPlayTimes = -3;
+    entry.m_lLoops = 0x1234u;
+    entry.m_eMusic = static_cast<Audio::Definitions::Project::Music::EType>(0x13Fu);
+    entry.m_lPriority = -7;
+    RecordingOutputStream stream;
+    entry.Exchange(stream);
+
+    const std::vector<ISerializerStream::EPropertyType> fields{
+        ISerializerStream::PT_Float32, ISerializerStream::PT_Float32, ISerializerStream::PT_Float32,
+        ISerializerStream::PT_UInt32, ISerializerStream::PT_Float32, ISerializerStream::PT_Int32,
+        ISerializerStream::PT_Float32, ISerializerStream::PT_Float32, ISerializerStream::PT_Float32,
+        ISerializerStream::PT_Float32, ISerializerStream::PT_Float32, ISerializerStream::PT_UInt16,
+        ISerializerStream::PT_UInt8, ISerializerStream::PT_Char};
+    ASSERT_EQ(stream.HeaderTypes.size(), fields.size() * 2);
+    for (size_t i = 0; i < fields.size(); ++i)
+    {
+        EXPECT_EQ(stream.HeaderTypes[i * 2], fields[i]);
+        EXPECT_EQ(stream.HeaderTypes[i * 2 + 1], fields[i]);
+        EXPECT_EQ(stream.HeaderTokens[i], ZToken::Void);
+    }
+    const std::vector<uint32_t> values{0x20000210u, static_cast<uint32_t>(-3),
+        0x1234u, 0x3Fu, static_cast<uint32_t>(-7)};
+    EXPECT_EQ(stream.UInt32Values, values);
+    EXPECT_FLOAT_EQ(entry.m_fDelay, 12.5f);
+    EXPECT_EQ(static_cast<int32_t>(entry.m_eMusic), 0x3F);
+    EXPECT_EQ(entry.m_lPriority, -7);
 }
 
 TEST(MaskUtils, EndiannessMasksMatchElementWidth)

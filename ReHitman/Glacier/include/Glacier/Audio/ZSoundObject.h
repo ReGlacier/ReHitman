@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Glacier/Audio/ZAudioType.h>
+#include <Glacier/Audio/IFunctor.h>
 #include <Glacier/ReGlacier.h>
 #include <Glacier/ZREF.h>
 #include <Glacier/ZSTL/TIMETYPE.h>
@@ -128,6 +129,9 @@ namespace Glacier
         const SSound* GetPackedSound() const;
         const SWave* GetWave() const;
         void Update();
+        void UpdateWorldTrans();
+        void CallHooks();
+        void ClearHooks();
         void Stop();
         void Stopped();
         void NotifyStarted();
@@ -136,7 +140,7 @@ namespace Glacier
 
         // members
         // PC ctor clears count at 0; dtor frees count pointers from 4, ending before controllers at 0x24.
-        ZStackArray<8, void*> m_HookStorage;
+        ZStackArray<8, IFunctor*> m_HookStorage;
         SoundObject::ZControllers* m_pControllers;
         ZVector4 m_vBFormat;
         ZVector3 m_vLocalPos;

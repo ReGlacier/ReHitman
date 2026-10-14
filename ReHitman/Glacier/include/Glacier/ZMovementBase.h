@@ -2,14 +2,17 @@
 
 #include <Glacier/ReGlacier.h>
 #include <Glacier/RTP/Base.h>
+#include <Glacier/ZUniMemory.h>
 #include <Glacier/ZSTL/ZMath.h>
 #include <Glacier/Animation/Fwd.h>
 #include <Glacier/Animation/ZAnimVariationHandle.h>
+#include <Glacier/ZSTL/TIMETYPE.h>
 
 namespace Glacier
 {
     struct ZPlayer;
     struct ZSphereImpact;
+    class ZCollisionBox;
 
     struct ZAnimVariationDefs
     {
@@ -31,10 +34,12 @@ namespace Glacier
         ~ZMovementBase() override;
 
         const RTP::ZPropertyInfo& GetProperties() const override;
+        static const RTP::ZPropertyInfo& Properties() { return Info; }
+        uint32_t GetType() const { return m_lType; }
 
         virtual void ClassInit2();
-        virtual void TerminateControl(bool bAbort);
-        virtual void WantControl(const float* pMat, const float* pPos, const float* pSpeed);
+        virtual bool TerminateControl(bool bAbort);
+        virtual bool WantControl(const float* pMat, const float* pPos, const float* pSpeed);
         virtual void GotControl();
         virtual void RemoveControl();
         virtual void Move(const float* pMat, const float* pPos, float* pNewMat, float* pNewPos, float* pNewSpeed);
@@ -42,9 +47,9 @@ namespace Glacier
         virtual void AnimEnd(Animation::ActiveAnimation* pAnimation);
         virtual void GetAnims();
         virtual float GetActiveAnim(Animation::Header** ppHeader, const float* pMat, const float* pPos,
-            const float* pSpeed, const float* pWantedSpeed, int& lMode);
-        virtual void DisableUpperBody();
-        virtual void DisableHeadDirection();
+            const float* pNewMat, const float* pNewPos, int& lMode);
+        virtual bool DisableUpperBody();
+        virtual bool DisableHeadDirection();
         virtual float BlendInSpeed(const Animation::Header* pHeader);
         virtual Animation::Header* GetCurrentUBAnim(uint32_t* pMode);
         virtual void CalcNewSpeed(const float* pMat, const float* pSpeed, float* pWantedSpeed, float* pTurnSpeed);
@@ -64,15 +69,19 @@ namespace Glacier
         virtual bool ChangeDimensions(float* pMat, float* pPos, const float* pOldSize, const float* pNewSize) const;
 
         ZAnimVariationHandle FindAnimHandle(const char* pszName) const;
+        float FrameDelta() const;
+        float DeltaTime() const { return FrameDelta(); }
         float FrameScale() const;
 
-        static RTP::ZPropertyInfo Info;
+        // Movement states are RTP objects, not geometry or rout-event factory classes.
+        STATIC_CLASS_VAR(ZMovementBase, RTP::ZPropertyInfo, Info);
+        static int32_t m_lContactSoundProperty;
 
         ZMat3x3 m_mGroundMovement;
         ZVector3 m_vGroundMovement;
         float m_fGroundMovementLastFrame;
         ZPlayer* m_pPlayer;
-        void* m_pCollisionData;
+        ZCollisionBox* m_pCollisionData;
         float m_fAnimPrc;
         uint32_t m_lType;
         float m_fFrameTime;
@@ -81,4 +90,14 @@ namespace Glacier
         RE_ADD_PADDING(3);
     };
     RE_VERIFY_SIZE(ZMovementBase, 0x54);
+    RE_VERIFY_OFFSET(ZMovementBase, m_mGroundMovement, 0x04);
+    RE_VERIFY_OFFSET(ZMovementBase, m_vGroundMovement, 0x28);
+    RE_VERIFY_OFFSET(ZMovementBase, m_fGroundMovementLastFrame, 0x34);
+    RE_VERIFY_OFFSET(ZMovementBase, m_pPlayer, 0x38);
+    RE_VERIFY_OFFSET(ZMovementBase, m_pCollisionData, 0x3C);
+    RE_VERIFY_OFFSET(ZMovementBase, m_fAnimPrc, 0x40);
+    RE_VERIFY_OFFSET(ZMovementBase, m_lType, 0x44);
+    RE_VERIFY_OFFSET(ZMovementBase, m_fFrameTime, 0x48);
+    RE_VERIFY_OFFSET(ZMovementBase, m_fDeltaFrameTime, 0x4C);
+    RE_VERIFY_OFFSET(ZMovementBase, m_bPushOut, 0x50);
 }

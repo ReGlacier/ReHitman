@@ -5,13 +5,17 @@
 #include <Glacier/Audio/ZSynth.h>
 #include <Glacier/Audio/ZSynthDS.h>
 #include <Glacier/Audio/ZSoundObjectControllers.h>
+#include <Glacier/Audio/ZSDOwner.h>
+#include <Glacier/Audio/SSoundDataInfo.h>
 #include <Glacier/Audio/ZUpdaterRegistry.h>
+#include <BloodMoney/Game/Music/ZMusicController.h>
 #include <Tests/EngineFixture.h>
 #include <Glacier/ZSTL/ZBlockAlloc.h>
 #include <Glacier/ZUniMemory.h>
 #include <gtest/gtest.h>
 
 #include <cstring>
+#include <type_traits>
 
 using namespace Glacier;
 
@@ -580,6 +584,105 @@ class AudioDirectSoundTest : public Tests::EngineFixture
 {
 };
 
+using MusicControllerTest = Tests::EngineFixture;
+
+TEST_F(MusicControllerTest, ConstructionPreservesPCPlaylistAndTimingDefaults)
+{
+    Hitman::ZMusicController music;
+    EXPECT_FLOAT_EQ(music.m_fActionTime, 10.0f);
+    EXPECT_FLOAT_EQ(music.m_fAdditionalActionTime, 0.0f);
+    EXPECT_FLOAT_EQ(music.m_fMaxIdleTime, 2.0f);
+    EXPECT_EQ(music.m_PreviousMusicId, 63);
+    EXPECT_EQ(music.m_bLoopIdleList, 1);
+    EXPECT_EQ(music.m_bLoopLocationList, 0);
+    for (const auto& entry : music.m_LocationList)
+    {
+        EXPECT_EQ(static_cast<int>(entry.m_eMusic), 0);
+        EXPECT_EQ(entry.m_lFlags, 0u);
+        EXPECT_FLOAT_EQ(entry.m_fDelay, 0.0f);
+    }
+    EXPECT_EQ(static_cast<int>(music.m_EventQueue.m_eMusic), 0);
+    EXPECT_EQ(music.m_EventQueue.m_lPriority, 0);
+}
+
+TEST_F(MusicControllerTest, EventQueuePreservesPriorityRejectionSideEffects)
+{
+    Hitman::ZMusicController music;
+    auto* event = music.EventMusic(19, 7);
+    ASSERT_EQ(event, &music.m_EventQueue);
+    EXPECT_EQ(event->m_lFlags, 0x20020000u);
+    EXPECT_FLOAT_EQ(event->m_fFadeOut, 2.0f);
+    music.m_bPlaying = 1;
+    music.m_CurrentMusic = *event;
+    music.m_lLocationPlayIndex = 4;
+    EXPECT_EQ(music.EventMusic(21, 7), nullptr);
+    EXPECT_EQ(music.m_lLocationPlayIndex, 0);
+    EXPECT_EQ(music.m_bQueuedEvent, 1);
+    EXPECT_EQ(music.m_bLocationStall, 0);
+    EXPECT_EQ(static_cast<int>(music.m_EventQueue.m_eMusic), 19);
+    ASSERT_EQ(music.EventMusic(21, 8), &music.m_EventQueue);
+    EXPECT_EQ(music.m_bTerminated, 1);
+    ASSERT_TRUE(music.GetNextEntry());
+    EXPECT_EQ(static_cast<int>(music.m_CurrentMusic.m_eMusic), 21);
+    EXPECT_EQ(music.m_bQueuedEvent, 0);
+}
+
+TEST_F(MusicControllerTest, LocationLoopFlagAndActionPreemptionMatchPC)
+{
+    Hitman::ZMusicController music;
+    music.AddToPlayList(0, 11, 0, 0.0f, 2.0f, 0.0f);
+    ASSERT_TRUE(music.GetNextEntry());
+    EXPECT_EQ(music.PeekNextEntry(), nullptr);
+    music.m_bLoopLocationList = 1;
+    EXPECT_EQ(music.PeekNextEntry(), &music.m_LocationList[0]);
+    EXPECT_EQ(music.m_lLocationPlayIndex, 0);
+    Hitman::SPlayListEntry action{};
+    action.m_lFlags = 0x10000000u;
+    music.m_lMode = 1;
+    music.m_CurrentMusic.m_lFlags = 0;
+    EXPECT_TRUE(music.CanPreempt(&action));
+    music.m_CurrentMusic.m_lFlags = 0x40u;
+    EXPECT_FALSE(music.CanPreempt(&action));
+    music.m_CurrentMusic.m_lFlags = 0x80u;
+    EXPECT_FALSE(music.CanPreempt(&action));
+}
+
+TEST_F(MusicControllerTest, MixClampsBeforeSignedSevenBitConversion)
+{
+    int cleanupCount = 0;
+    ObservedSoundPoolDll soundDll(&cleanupCount);
+    ScopedSoundDllBinding binding(SysInterface(), &soundDll);
+    soundDll.m_ObjectManager.Initialize();
+    auto* sound = soundDll.AllocateObject();
+    ASSERT_NE(sound, nullptr);
+    Hitman::ZMusicController music;
+    music.m_rMusic = static_cast<int>(sound->m_lKey);
+    music.m_CurrentMusic.m_lFlags = 4u;
+    music.m_fMixAdd = 0.0f;
+    music.m_fCurrentMix = music.m_fMixTarget = 150.0f;
+    EXPECT_TRUE(music.ControlMix());
+    EXPECT_EQ(sound->GetLowpassValue(), 0);
+    music.m_fCurrentMix = music.m_fMixTarget = -50.0f;
+    EXPECT_TRUE(music.ControlMix());
+    EXPECT_EQ(sound->GetLowpassValue(), 127);
+    ZSoundObject::DestroyAndRelease(sound);
+}
+
+TEST_F(MusicControllerTest, FractionalActionExtensionSurvivesActionTransitions)
+{
+    static_assert(std::is_same_v<decltype(Hitman::ZMusicController::m_fAdditionalActionTime), float>);
+    Hitman::ZMusicController music;
+    music.m_lMode = 1;
+    music.m_fAdditionalActionTime = 0.75f;
+    SysInterface().FrameTime.secs = 2048;
+    EXPECT_TRUE(music.ActionEnd());
+    EXPECT_EQ(music.m_fActionExitTime.secs, 2048);
+    EXPECT_FALSE(music.ActionEnd());
+    music.ActionBegin();
+    EXPECT_EQ(music.m_bExitAction, 0);
+    EXPECT_FLOAT_EQ(music.m_fAdditionalActionTime, 0.75f);
+}
+
 TEST_F(AudioDirectSoundTest, CreateAndFreeWhenDeviceIsAvailable)
 {
     ZSynthDS synth;
@@ -593,6 +696,173 @@ TEST_F(AudioDirectSoundTest, CreateAndFreeWhenDeviceIsAvailable)
 class AudioSoundPoolTest : public Tests::EngineFixture
 {
 };
+
+TEST_F(AudioSoundPoolTest, ControllerAddGroupsPackedOwnersAndDispatchesEnabledEvents)
+{
+    SoundObject::ZControllers controllers;
+    ZAudioTypeBase::ZPackedBase first;
+    ZAudioTypeBase::ZPackedBase second;
+    int destroyed = 0;
+    int updated = 0;
+    auto* enabled = ZUniMemory::New<CountedSoundUpdater>(&destroyed, nullptr, &updated);
+    auto* disabled = ZUniMemory::New<CountedSoundUpdater>(&destroyed, nullptr, &updated);
+    enabled->m_Type = 2;
+    disabled->m_Type = 2;
+    disabled->SetEnabled(false);
+    controllers.Add(first, enabled);
+    controllers.Add(first, disabled);
+    controllers.Add(second, nullptr);
+
+    ASSERT_EQ(controllers.m_Controllers.size(), 2u);
+    EXPECT_EQ(controllers.m_Controllers[0]->m_pPackedAudioObject, &first);
+    EXPECT_EQ(controllers.m_Controllers[0]->m_Controllers.size(), 2u);
+    EXPECT_TRUE(controllers.m_Controllers[1]->m_Controllers.empty());
+    controllers.CallEvent(&SoundObject::ZUpdater::Update);
+    EXPECT_EQ(updated, 1);
+    controllers.RemoveExcept(second);
+    controllers.CallEvent(&SoundObject::ZUpdater::Update);
+    EXPECT_EQ(updated, 1);
+    EXPECT_EQ(destroyed, 2);
+    EXPECT_EQ(controllers.m_Controllers.size(), 1u);
+}
+
+TEST_F(AudioSoundPoolTest, DefaultGroupUsesInstalledBankInfoAndNamedGroupOffset)
+{
+    struct Bank
+    {
+        uint32_t infoOffset;
+        SSoundDataInfo info;
+        SSoundGroup group;
+    } bank{};
+    bank.infoOffset = offsetof(Bank, info);
+    bank.info.m_DefaultGroup = offsetof(Bank, group);
+    ZDllSoundWintel soundDll;
+    ASSERT_TRUE(soundDll.InstallSounds(reinterpret_cast<char*>(&bank), sizeof(bank)));
+    EXPECT_EQ(soundDll.GetDefaultGroup(), &bank.group);
+    bank.info.m_DefaultGroup = 0;
+    EXPECT_EQ(soundDll.GetDefaultGroup(), nullptr);
+}
+
+TEST_F(AudioSoundPoolTest, GroupRegistrationReplacesStaleReferenceWithoutChangingCounts)
+{
+    int cleanupCount = 0;
+    ObservedSoundPoolDll soundDll(&cleanupCount);
+    ScopedSoundDllBinding binding(SysInterface(), &soundDll);
+    soundDll.m_ObjectManager.Initialize();
+    auto* object = soundDll.AllocateObject();
+    ASSERT_NE(object, nullptr);
+    uint32_t packed[16]{};
+    ASSERT_TRUE(soundDll.InstallSounds(reinterpret_cast<char*>(packed), sizeof(packed)));
+    SSoundGroup group{};
+    group.m_bUseMaxChannelsPlaying = true;
+    group.m_Values.m_lMaxChannels = 1;
+    group.m_Actives.m_lEntryOffset = 16;
+    group.m_Actives.m_lEntryCount = 1;
+    group.m_Actives.m_lEntryCapacity = 2;
+    group.m_lChannelsPlaying = 1;
+    packed[4] = 0xABCD;
+    ASSERT_EQ(soundDll.SRefToPtr(packed[4]), nullptr);
+    EXPECT_TRUE(soundDll.RegisterGroupSound(group, *object));
+    EXPECT_EQ(packed[4], object->m_lKey);
+    EXPECT_EQ(group.m_Actives.m_lEntryCount, 1);
+    EXPECT_EQ(group.m_lChannelsPlaying, 1);
+    EXPECT_FALSE(soundDll.RegisterGroupSound(group, *object));
+    ZSoundObject::DestroyAndRelease(object);
+}
+
+TEST_F(AudioSoundPoolTest, GroupRegistrationReleasesRejectedAutoDeletePoolSound)
+{
+    int cleanupCount = 0;
+    ObservedSoundPoolDll soundDll(&cleanupCount);
+    ScopedSoundDllBinding binding(SysInterface(), &soundDll);
+    soundDll.m_ObjectManager.Initialize();
+    auto* active = soundDll.AllocateObject();
+    auto* incoming = soundDll.AllocateObject();
+    ASSERT_NE(active, nullptr);
+    ASSERT_NE(incoming, nullptr);
+    uint32_t packed[16]{};
+    ASSERT_TRUE(soundDll.InstallSounds(reinterpret_cast<char*>(packed), sizeof(packed)));
+    SSoundGroup group{};
+    group.m_bUseMaxChannelsPlaying = true;
+    group.m_Values.m_lMaxChannels = 1;
+    group.m_Actives.m_lEntryOffset = 16;
+    group.m_Actives.m_lEntryCapacity = 2;
+    active->m_pGroup = &group;
+    incoming->m_pGroup = &group;
+    active->m_lSoundFlags |= 0x4000u;
+    active->m_fPrio = 20.0f;
+    incoming->m_fPrio = 10.0f;
+    const ZREF incomingRef = incoming->m_lKey;
+    AddCountedSoundController(incoming, &cleanupCount);
+    ASSERT_TRUE(soundDll.RegisterGroupSound(group, *active));
+
+    EXPECT_FALSE(soundDll.RegisterGroupSound(group, *incoming));
+    EXPECT_EQ(soundDll.SRefToPtr(incomingRef), nullptr);
+    EXPECT_EQ(cleanupCount, 1);
+    EXPECT_EQ(soundDll.m_CleanupCountAtRelease, 1);
+    EXPECT_EQ(group.m_lChannelsPlaying, 1);
+    EXPECT_EQ(group.m_Actives.m_lEntryCount, 1);
+    EXPECT_EQ(packed[4], active->m_lKey);
+    ZSoundObject::DestroyAndRelease(active);
+}
+
+TEST_F(AudioSoundPoolTest, SoundOwnerEnumSizeReadsPackedDefinitionCount)
+{
+    ZDllSoundWintel soundDll;
+    ScopedSoundDllBinding binding(SysInterface(), &soundDll);
+    SSoundDef definitions[2]{};
+    ASSERT_TRUE(soundDll.InstallSounds(reinterpret_cast<char*>(definitions), sizeof(definitions)));
+    definitions[1].m_Entries.m_lEntryCount = 0xFFFF;
+    definitions[1].m_Entries.m_lEntryCapacity = 7;
+
+    ZSDOwner owner;
+    EXPECT_EQ(owner.GetEnumSize(), 0u);
+    owner.m_iSoundDefinitionIndex = sizeof(SSoundDef);
+    EXPECT_EQ(owner.GetEnumSize(), 65535u);
+    definitions[1].m_Entries.m_lEntryCount = 3;
+    EXPECT_EQ(owner.GetEnumSize(), 3u);
+    definitions[1].m_Entries.m_lEntryCount = 0;
+    EXPECT_EQ(owner.GetEnumSize(), 0u);
+
+    ScopedSoundDllBinding missingDll(SysInterface(), nullptr);
+    EXPECT_EQ(owner.GetEnumSize(), 0u);
+}
+
+TEST_F(AudioSoundPoolTest, SoundOwnerStopsInteriorPoolSlotAfterFullCleanup)
+{
+    int cleanupCount = 0;
+    ObservedSoundPoolDll soundDll(&cleanupCount);
+    ScopedSoundDllBinding binding(SysInterface(), &soundDll);
+    soundDll.m_ObjectManager.Initialize();
+    auto* neighbour = soundDll.AllocateObject();
+    auto* object = soundDll.AllocateObject();
+    ASSERT_NE(neighbour, nullptr);
+    ASSERT_NE(object, nullptr);
+    ASSERT_NE(object, soundDll.m_ObjectManager.m_pObjects);
+    const ZREF neighbourRef = neighbour->m_lKey;
+    const ZREF reference = object->m_lKey;
+    AddCountedSoundController(object, &cleanupCount);
+    object->m_HookStorage.Push(static_cast<IFunctor*>(ZUniMemory::Allocate(32)));
+
+    ZSDOwner owner;
+    owner.SetEnsureOneChannel(true);
+    owner.m_rLastPlayed = reference;
+    owner.m_Time_AllowedToPlay = static_cast<float>(SysInterface().GetRealTime()) + 10.0f;
+    owner.StopCurrentSound();
+
+    EXPECT_EQ(cleanupCount, 1);
+    EXPECT_EQ(soundDll.m_CleanupCountAtRelease, 1);
+    EXPECT_EQ(soundDll.m_ReleaseCalls, 1);
+    EXPECT_EQ(soundDll.m_LastReleasedRef, reference);
+    EXPECT_EQ(soundDll.SRefToPtr(reference), nullptr);
+    EXPECT_EQ(soundDll.SRefToPtr(neighbourRef), neighbour);
+    EXPECT_EQ(soundDll.m_ObjectManager.GetNumAllocated(), 1);
+    EXPECT_EQ(owner.m_rLastPlayed, 0u);
+    EXPECT_FLOAT_EQ(owner.m_Time_AllowedToPlay, static_cast<float>(SysInterface().GetRealTime()));
+
+    owner.StopCurrentSound();
+    EXPECT_EQ(soundDll.m_ReleaseCalls, 1);
+}
 
 TEST_F(AudioSoundPoolTest, DestroyAndReleaseReturnsInteriorSlotAfterCleanup)
 {
@@ -610,7 +880,7 @@ TEST_F(AudioSoundPoolTest, DestroyAndReleaseReturnsInteriorSlotAfterCleanup)
     const ZREF reference = object->m_lKey;
     auto* controllers = object->m_pControllers;
     AddCountedSoundController(object, &cleanupCount);
-    object->m_HookStorage.Push(ZUniMemory::Allocate(32));
+    object->m_HookStorage.Push(static_cast<IFunctor*>(ZUniMemory::Allocate(32)));
     auto* slave = soundDll.AllocateObject();
     ASSERT_NE(slave, nullptr);
     const ZREF slaveRef = slave->m_lKey;

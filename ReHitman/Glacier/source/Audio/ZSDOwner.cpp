@@ -19,12 +19,11 @@ namespace Glacier
 
     uint32_t ZSDOwner::GetEnumSize() const
     {
-        if (m_iSoundDefinitionIndex && g_pSysInterface->m_pSoundDll)
-        {
-            // TODO: Finish me
-        }
+        if (!m_iSoundDefinitionIndex || !g_pSysInterface->m_pSoundDll)
+            return 0;
 
-        return 0;
+        const auto* pPacked = g_pSysInterface->GetSoundDll()->GetPackedObject(m_iSoundDefinitionIndex);
+        return pPacked->GetAs<SSoundDef>().m_Entries.m_lEntryCount;
     }
 
     void ZSDOwner::StopCurrentSound()
@@ -38,7 +37,7 @@ namespace Glacier
                 auto* pLastPlayed = g_pEngineData->SRefToPtr(m_rLastPlayed);
                 if (pLastPlayed)
                 {
-                    ZUniMemory::Delete(pLastPlayed);
+                    ZSoundObject::DestroyAndRelease(pLastPlayed);
                 }
 
                 m_rLastPlayed = 0;

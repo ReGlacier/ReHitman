@@ -2,7 +2,8 @@
 
 namespace Glacier
 {
-    RTP::ZPropertyInfo ZMovementStand::Info{nullptr, &ZMovementBase::Info, "ZMovementStand"};
+    STATIC_CLASS_VAR_IMPL_EZ(ZMovementStand, RTP::ZPropertyInfo, Info,
+            (RTP::ZPropertyInfo{nullptr, &ZMovementBase::Info, "ZMovementStand"}));
 
     namespace
     {

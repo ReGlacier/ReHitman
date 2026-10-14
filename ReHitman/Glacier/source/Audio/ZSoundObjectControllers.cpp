@@ -247,6 +247,48 @@ namespace Glacier::SoundObject
         CollectRemoved();
     }
 
+    // PC 0x4C43A0 / 0x4C3D10. Events may resize either vector or queue removals.
+    void ZControllers::CallEvent(void (ZUpdater::*event)())
+    {
+        const size_t ownerCount = m_Controllers.size();
+        for (size_t i = 0; i < ownerCount; ++i)
+        {
+            if (auto* owner = m_Controllers[i])
+            {
+                const size_t updaterCount = owner->m_Controllers.size();
+                for (size_t j = 0; j < updaterCount; ++j)
+                {
+                    if (auto* updater = owner->m_Controllers[j]; updater && updater->m_Enabled)
+                        (updater->*event)();
+                    if (owner->m_Controllers.size() != updaterCount)
+                        break;
+                }
+            }
+            if (m_Controllers.size() != ownerCount)
+                break;
+        }
+        CollectRemoved();
+    }
+
+    // PC 0x4C4130 / 0x4C40E0: group updaters by their packed audio owner.
+    void ZControllers::Add(ZAudioTypeBase::ZPackedBase& packed, ZUpdater* updater)
+    {
+        for (auto* owner : m_Controllers)
+        {
+            if (owner && owner->m_pPackedAudioObject == &packed)
+            {
+                if (updater && updater->m_Type != 0)
+                    owner->m_Controllers.push_back(updater);
+                return;
+            }
+        }
+        auto* owner = ZUniMemory::New<ZControllerOwner>();
+        owner->m_pPackedAudioObject = &packed;
+        if (updater && updater->m_Type != 0)
+            owner->m_Controllers.push_back(updater);
+        m_Controllers.push_back(owner);
+    }
+
     // PC 0x4C4310: delete the deferred owners, then compact null owner slots.
     void ZControllers::CollectRemoved()
     {

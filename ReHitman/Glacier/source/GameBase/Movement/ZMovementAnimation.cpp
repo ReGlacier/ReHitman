@@ -4,7 +4,8 @@
 
 namespace Glacier
 {
-    RTP::ZPropertyInfo ZMovementAnimation::Info{nullptr, &ZMovementBase::Info, "ZMovementAnimation"};
+    STATIC_CLASS_VAR_IMPL_EZ(ZMovementAnimation, RTP::ZPropertyInfo, Info,
+            (RTP::ZPropertyInfo{nullptr, &ZMovementBase::Info, "ZMovementAnimation"}));
 
     ZMovementAnimation::ZMovementAnimation(ZPlayer* pPlayer, uint32_t lType)
         : ZMovementBase(pPlayer, lType)
@@ -17,26 +18,35 @@ namespace Glacier
 
     const RTP::ZPropertyInfo& ZMovementAnimation::GetProperties() const { return Info; }
 
-    void ZMovementAnimation::WantControl(const float* pMat, const float* pPos, const float* pSpeed)
+    bool ZMovementAnimation::WantControl(const float*, const float*, const float*)
     {
-        ZMovementBase::WantControl(pMat, pPos, pSpeed);
-        m_bFinished = false;
+        // PC 0x6F7FB0.
+        return false;
     }
 
     void ZMovementAnimation::Move(const float* pMat, const float* pPos, float* pNewMat, float* pNewPos, float* pNewSpeed)
     {
-        CalcNewPosAndSpeed(pMat, pPos, pNewMat, pNewPos, pNewSpeed);
-        m_bPushOut = CheckCollision(pMat, pPos, pNewMat, pNewPos, pNewSpeed);
+        // PC 0x524FA0.
+        GetActiveAnimMovement(pMat, pPos, pNewMat, pNewPos);
+        vsub(pNewSpeed, pNewPos, pPos);
+        const float scale = FrameScale();
+        if (scale != 0.0f)
+            vscalar(pNewSpeed, 1.0f / scale);
+        m_bFinished = CheckCollision(pMat, pPos, pNewMat, pNewPos, pNewSpeed);
+        vnorm(pNewMat);
+        vcross(pNewMat + 6, pNewMat + 3, pNewMat);
+        vnorm(pNewMat + 6);
+        vcross(pNewMat + 3, pNewMat, pNewMat + 6);
+        vnorm(pNewMat + 3);
     }
 
     float ZMovementAnimation::GetActiveAnim(Animation::Header** ppHeader, const float*, const float*,
         const float*, const float*, int& lMode)
     {
-        *ppHeader = nullptr;
-        lMode = 0;
+        // PC 0x525060 does not write output arguments.
         return 0.0f;
     }
 
-    void ZMovementAnimation::DisableHeadDirection() {}
+    bool ZMovementAnimation::DisableHeadDirection() { return true; }
     bool ZMovementAnimation::IsFinished() const { return m_bFinished; }
 }

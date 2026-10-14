@@ -4,7 +4,9 @@
 
 namespace Glacier
 {
-    struct ZGEOM;
+    class ZGEOM;
+    class ZLIST;
+    class ZSHAPE;
 
     struct ZMovementGuide : public ZMovementBaseMove
     {
@@ -13,29 +15,29 @@ namespace Glacier
 
         const RTP::ZPropertyInfo& GetProperties() const override;
         void ClassInit2() override;
-        void TerminateControl(bool bAbort) override;
-        void WantControl(const float* pMat, const float* pPos, const float* pSpeed) override;
+        bool TerminateControl(bool bAbort) override;
+        bool WantControl(const float* pMat, const float* pPos, const float* pSpeed) override;
         void GotControl() override;
         void Move(const float* pMat, const float* pPos, float* pNewMat, float* pNewPos, float* pNewSpeed) override;
         void GetAnims() override;
         float GetActiveAnim(Animation::Header** ppHeader, const float* pMat, const float* pPos,
             const float* pSpeed, const float* pWantedSpeed, int& lMode) override;
-        void DisableUpperBody() override;
-        void DisableHeadDirection() override;
+        bool DisableUpperBody() override;
+        bool DisableHeadDirection() override;
         void CalcNewSpeed(const float* pMat, const float* pSpeed, float* pWantedSpeed, float* pTurnSpeed) override;
 
-        static RTP::ZPropertyInfo Info;
+        STATIC_CLASS_VAR(ZMovementGuide, RTP::ZPropertyInfo, Info);
 
         float m_fGuideParameter;
-        ZGEOM* m_pGuideGeom;
-        ZGEOM* m_pGuideList;
-        uint8_t m_GuideData[0x18];
+        ZSHAPE* m_pGuideGeom;
+        ZLIST* m_pGuideList;
+        ZVector3 m_vLadderTop;
+        ZVector3 m_vGuideTransition;
         ZAnimVariationDefs m_ClimbLadder;
         float m_fGuideSide;
         bool m_bGuiding;
         bool m_bGuideLeft;
-        bool m_bGuideRight;
-        bool m_bGuideReserved;
+        RE_ADD_PADDING(2);
         ZVector3 m_vGuideOffset;
         bool m_bWallLeft;
         bool m_bWallRight;

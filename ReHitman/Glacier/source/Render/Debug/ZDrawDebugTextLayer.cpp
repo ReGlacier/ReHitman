@@ -5,7 +5,7 @@
 #include <Glacier/Debug/console.h>
 
 #include <Glacier/System/ZSysInterface.h>
-
+#include <BuildInfo.h>
 #include <Glacier/ZUniMemory.h>
 
 #include <cstdio>
@@ -16,7 +16,7 @@ namespace Glacier
 {
     namespace
     {
-        const char* g_pszBuildId = "ReHitman";
+        const char* g_pszBuildId = BuildInfo::g_psBuildTag;
 
         struct SHelpEntry
         {
@@ -127,6 +127,17 @@ namespace Glacier
         if (fOffset == 0.0f)
             return;
 
+        // cursor stuff
+        static float s_fCursorTime = 0.0f;
+        static bool s_bShowCursor = true;
+
+        s_fCursorTime += g_pSysInterface->DeltaFrameTime;
+        if (s_fCursorTime > 0.5f)
+        {
+            s_fCursorTime = 0.0f;
+            s_bShowCursor = !s_bShowCursor;
+        }
+
         const float fFontSizeX = pRender->m_fFontSize.x;
         const float fFontSizeY = pRender->m_fFontSize.y;
         const float fViewportX = (float)pRender->m_Viewport.x;
@@ -194,6 +205,34 @@ namespace Glacier
             };
             pRender->xDrawText(mText, vPos, sScale, pSegment, lLength,
                 lVisualLine == 0 ? 0xFFFFFFFFu : 0xFFC0C0C0u, 0);
+
+            if (lVisualLine == 0)
+            {
+                // blinking cursor
+                if (s_bShowCursor)
+                {
+                    float vCursorPos[3] =
+                        {
+                            vPos[0] + lLength * fFontSizeX,
+                            vPos[1],
+                            0.0f,
+                        };
+                    pRender->xDrawText(mText, vCursorPos, sScale, "_", 1u, 0xFFFFFFFFu, 0);
+                }
+
+                // build info
+                char szBuildInfo[128];
+                std::snprintf(szBuildInfo, sizeof(szBuildInfo), "%s  %s", BuildInfo::g_psBuildTag, BuildInfo::g_psProjectVersion);
+
+                const uint32_t lBuildLen = static_cast<uint32_t>(std::strlen(szBuildInfo));
+                float vBuildPos[3] =
+                    {
+                        fRight - lBuildLen * fFontSizeX,
+                        vPos[1],
+                        0.0f,
+                    };
+                pRender->xDrawText(mText, vBuildPos, sScale, szBuildInfo, lBuildLen, 0xFFE9B845u, 0);
+            }
 
             ++lVisualLine;
             fY += fFontSizeY;

@@ -49,7 +49,6 @@ namespace Glacier
         void SetMoving(bool bMoving) override;
         void SendCommandRecursive(ZMSGID Msg, void* pData, ZGEOM* pTarget) override;
         bool CheckPointInside(ZVector3& pPoint, float fDotDist) override;
-        bool CheckBoxInside(const ZMat3x3& mMat, const ZVector3& vPos, const float* vHalfSize) override;
         float GetPointInsideDistance(const ZVector3& vPos) override;
         ZGEOM* Duplicate(ZGROUP* DestGroup, const char* DupName, bool Recursive) override;
         ZGEOM* DuplicateToResource(ZGROUP* DestGroup, uint32_t lGeomResourceId, const char* DupName, bool Recursive) override;
@@ -59,6 +58,8 @@ namespace Glacier
         // ZGROUP
         virtual bool IsRecursiveActivateAllowed();
         virtual bool DynamicGroupOnScreen();
+        // Separate from the non-const ZGEOM API (PC slots 120 and 94).
+        virtual bool CheckBoxInside(const ZMat3x3& mMat, const ZVector3& vPos, const float* vHalfSize) const;
         virtual ZGEOM* FindLoadWorldGeom(const char* pSearchName) const;
         virtual ZGEOM* FindMasterGeom(const char* pSearchName) const;
         virtual ZGEOM* FindGeom(const char* GName, ZBaseGeom* pZGeomContinue);

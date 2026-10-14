@@ -2899,7 +2899,11 @@ namespace Glacier
                 const auto* pClassInfo = GetGeomClassInfo(pCompiled->lGeomType);
                 // PC 0x431AC0 (zbasegeom.cpp:4148): ZASSERT(pGeomClassInfo) -
                 // an unregistered geom type is fatal, not a warning.
-                ZASSERT(pClassInfo);
+                if (!pClassInfo)
+                {
+                    ZINFO("ZEngineDataBase::CreateGeoms: Failed to find typeinfo for geom type 0x%08X\n", pCompiled->lGeomType);
+                    ZASSERT(pClassInfo);
+                }
                 const int32_t lListIndex = static_cast<int32_t>(GetBaseGeomListType(pClassInfo)) + 8 * pCompiled->cAssumedGeomDrawList;
 
                 ZBaseGeom* pBaseGeom = pClusterSlots[lListIndex];

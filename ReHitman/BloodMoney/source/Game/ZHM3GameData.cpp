@@ -502,6 +502,82 @@ namespace Hitman
         return result;
     }
 
+    // PC 0x6B0260 (index overload); kept separate from the existing type lookup.
+    bool ZLevelLinking::GetAvailableItemByIndex(int index, sSuitcaseItem& item) const
+    {
+        const auto& difficulty = m_sProfile.m_aDifficulties[m_sProfile.m_iDifficulty];
+        if (index < 0 || index >= difficulty.m_iNumAvailableItems)
+            return false;
+        std::memcpy(&item, &difficulty.m_aAvailableItems[index], sizeof(item));
+        return true;
+    }
+
+    int ZLevelLinking::GetNumAvailableItems() const
+    {
+        return m_sProfile.m_aDifficulties[m_sProfile.m_iDifficulty].m_iNumAvailableItems;
+    }
+
+    // PC 0x6B0520.
+    bool ZLevelLinking::IsGameInProgress() const
+    {
+        return _stricmp(m_sProfile.m_szName, "SingleSceneRun") != 0
+            && m_sProfile.m_aDifficulties[m_sProfile.m_iDifficulty].m_iCurrentLevel != -1;
+    }
+
+    // PC 0x6B0890. Exhaustion does not update or persist the current level.
+    const char* ZLevelLinking::GetNextLevelName(bool setCurrentLevel)
+    {
+        auto& difficulty = m_sProfile.m_aDifficulties[m_sProfile.m_iDifficulty];
+        if (difficulty.m_iLastCompletedLevel < 0)
+        {
+            if (setCurrentLevel)
+                difficulty.m_iCurrentLevel = 1;
+            return LevelNumToName(1);
+        }
+        if (difficulty.m_iLastCompletedLevel + 1 >= 13)
+            return nullptr;
+        if (setCurrentLevel)
+            difficulty.m_iCurrentLevel = difficulty.m_iLastCompletedLevel + 1;
+        WriteGlobals();
+        return LevelNumToName(m_sProfile.m_aDifficulties[m_sProfile.m_iDifficulty].m_iLastCompletedLevel + 1);
+    }
+
+    // PC 0x6B1F90 / shared destructor 0x6B2000.
+    ZWeaponUpgradeUtils::ZWeaponUpgradeUtils()
+        : m_pUpgradeList(ZUniMemory::New<Glacier::REFTAB>(32, 0))
+        , m_lAvailableUpgradesMask(0)
+        , m_eCurrentSelectedItem(EHM3ItemType::eHM3NoType)
+    {
+    }
+
+    ZWeaponUpgradeUtils::~ZWeaponUpgradeUtils()
+    {
+        if (m_pUpgradeList)
+            ZUniMemory::Delete(m_pUpgradeList);
+    }
+
+    // PC 0x6B2120: bit zero is not an upgrade; refetch the saved mask on each call.
+    bool ZWeaponUpgradeUtils::GetNextEnabledUpgrade(EHM3ItemType itemType, EUpgradeType& upgrade, bool first)
+    {
+        if (first)
+            m_lLastUpgrade = 0;
+        sSuitcaseItem item;
+        static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_LevelLinking.GetAvailableItem(
+            static_cast<int>(itemType), item);
+        m_lCurrentUpgrade = m_lLastUpgrade + 1;
+        while (static_cast<uint32_t>(m_lCurrentUpgrade) < UT_NumUpgradeTypes)
+        {
+            if ((item.m_lUpgradeMask & (uint64_t{1} << m_lCurrentUpgrade)) != 0)
+            {
+                m_lLastUpgrade = m_lCurrentUpgrade;
+                upgrade = static_cast<EUpgradeType>(m_lCurrentUpgrade);
+                return true;
+            }
+            ++m_lCurrentUpgrade;
+        }
+        return false;
+    }
+
     uint32_t ZMoneySystem::UpgradePrice(int tier) const
     {
         ZASSERT(static_cast<uint32_t>(tier) <= 4);

@@ -10,15 +10,15 @@ namespace Glacier
         ~ZMovementAnimation() override;
 
         const RTP::ZPropertyInfo& GetProperties() const override;
-        void WantControl(const float* pMat, const float* pPos, const float* pSpeed) override;
+        bool WantControl(const float* pMat, const float* pPos, const float* pSpeed) override;
         void Move(const float* pMat, const float* pPos, float* pNewMat, float* pNewPos, float* pNewSpeed) override;
         float GetActiveAnim(Animation::Header** ppHeader, const float* pMat, const float* pPos,
             const float* pSpeed, const float* pWantedSpeed, int& lMode) override;
-        void DisableHeadDirection() override;
+        bool DisableHeadDirection() override;
 
         virtual bool IsFinished() const;
 
-        static RTP::ZPropertyInfo Info;
+        STATIC_CLASS_VAR(ZMovementAnimation, RTP::ZPropertyInfo, Info);
 
         bool m_bFinished;
         RE_ADD_PADDING(3);

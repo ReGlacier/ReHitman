@@ -59,6 +59,8 @@ namespace Glacier::SoundObject
         ~ZControllers();
         void Clear();
         void EndEnabled();
+        void CallEvent(void (ZUpdater::*event)());
+        void Add(ZAudioTypeBase::ZPackedBase& packed, ZUpdater* updater);
         void CollectRemoved();
         void RemoveExcept(const ZAudioTypeBase::ZPackedBase& packed);
         bool Exists(ZAudioTypeBase::ZPackedBase& _packed) const;

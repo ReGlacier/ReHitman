@@ -10,10 +10,14 @@
 #include <BloodMoney/Game/LevelControls/ESecurityZone.h>
 #include <BloodMoney/Game/Actions/EHM3Action.h>
 #include <BloodMoney/Game/Items/EHM3ItemType.h>
+#include <BloodMoney/Game/ZHM3MovementGuideList.h>
+
+namespace Glacier { class ZPostFilterAnimEvent; }
 
 namespace Hitman
 {
     // fwds
+    class CInventory;
     class ZHitman3;
     class ZHM3Actor;
     class ZHM3ItemContainer;
@@ -42,6 +46,7 @@ namespace Hitman
     struct ZHitman3AutoAim;
     struct ZHM3MovementGuideToMatPos;
     struct ZHM3MovementGuideList;
+    struct ZHM3MovementHugWall;
 
     // enums
     enum eHideStuffState {
@@ -111,9 +116,14 @@ namespace Hitman
         // family by testing it against each concrete HM3 class (templates first, then the
         // runtime items). Returns eHM3NoType for a null or unrecognised geom.
         EHM3ItemType GetItemType(Glacier::ZGEOM* pItem);
+                Glacier::ZREF IsItemInInventory(const char* itemName, bool templateName) const;
+                Glacier::ZItem* GetItemInInventory(EHM3ItemType type);
+                Glacier::ZItem* AddItemToInventory(const char* itemName, bool allowDuplicate);
+                Glacier::ZItem* AddItemToInventory(EHM3ItemType type, bool allowDuplicate);
+                ZHM3ItemTemplateWeapon* GetWeaponTemplateInWeaponsGroup(EHM3ItemType type);
 
         // members
-		Glacier::CInventory* m_pInventoryEvent;
+		CInventory* m_pInventoryEvent;
 		Glacier::REFTAB* m_pInventory;
 		Glacier::ZGROUP* m_pWeaponsGroup;
 	};
@@ -173,12 +183,29 @@ namespace Hitman
 	};
 	RE_VERIFY_SIZE(ZHM3InputControl, 0x1C);
 
+    class ZHM3MovementControl;
     class ZHitman3ControlBase
     {
     public:
-        virtual ~ZHitman3ControlBase() = default;
-        virtual void Activate() = 0;
+        // PC 0x795EF0: fourteen slots, Update first; no virtual destructor.
+        virtual void Update() = 0;
+        virtual void Activate();
+        virtual void SetHitmanMovementStatus();
+        virtual void SetTurn(Glacier::ZVector2& turn);
+        virtual void SetTurnSpeed(float speed);
+        virtual float* GetMove();
+        virtual bool GetTurnHitmanFaceCameraDirection();
+        virtual void GetCameraVector(Glacier::ZVector3& vector);
+        virtual void CalcSetMoveSpeedFromVect(Glacier::ZMat3x3& matrix, Glacier::ZVector3& vector, Glacier::ZVector2& input);
+        virtual void UpdateMovementSpeedMult();
+        virtual float GetRecoilScaleX();
+        virtual float GetRecoilScaleY();
+        virtual void LoadObject(Glacier::IInputSerializerStream& stream);
+        virtual void SaveObject(Glacier::IOutputSerializerStream& stream);
+        Glacier::ZVector2 m_vMove;
+        ZHM3MovementControl* m_pControl;
     };
+    RE_VERIFY_SIZE(ZHitman3ControlBase, 0x10);
     struct ZHitman3ControlMouseStrafe : ZHitman3ControlBase {};
     struct ZHitman3ControlMouse : ZHitman3ControlBase {};
     struct ZHitman3ControlConsoleStrafe : ZHitman3ControlBase {};
@@ -253,6 +280,11 @@ namespace Hitman
         // methods
         ZHitman3* Hitman() { return m_pHitman; }
         void OnWeaponFired(Glacier::ZItemWeapon* weapon); // PC 0x62E5D0
+                bool IsFiringWeapon() const;
+                void ResetFireWeapon();
+                        int GetNumberOfAmmoClips(Glacier::ZItemWeapon* weapon);
+                        void ReloadWeapon(Glacier::ZItemWeapon* weapon, bool force);
+                        void UpdateWeaponBulletInfo(Glacier::ZItemWeapon* weapon);
 
         // types
         struct FireFlags {
@@ -399,16 +431,33 @@ namespace Hitman
         };
         RE_VERIFY_SIZE(SForceFlags, 0x2);
 
+        // PC registration 0x7457D0; identity is distinct from ZPlayer.
+        DECLARE_GEOM_CLASS(ZHitman3, 0x2003E8u);
+        const Glacier::RTP::ZPropertyInfo& GetProperties() const override;
+
+        // Existing PC identity slots 13..15.
+        uint32_t GetObjectId() const override;
+        void GetObjectIdAndMask(uint32_t& id, uint32_t& mask) const override;
+        Glacier::ZGEOMCLASSINFO* GetOldClassInfo() const override;
+        ~ZHitman3() override;
+                void ClassInit2() override;
+                void ClassFrameUpdate() override;
+                        void CreateMovements() override;
+                void CreateActionDispatcher() override;
+                bool RunLnkAction(Glacier::ZLnkAction* action) override;
+                Glacier::ZLnkAction* CreateLnkAction(uint32_t actionId) override;
+                bool ChangeMesh(Glacier::ZGROUP* clothes) override;
+
         // vtbl (valid & reconstructed)
         virtual bool GetHideInThisView() const;
         virtual void Die(bool bUnknown1, bool bUnknown2);
-        virtual void ActivateAnimSegmentWithCameraBone(Glacier::Animation::Header* pHeader, int iBoneIdx, float fParam1, float fParam2, float fParam3);
+        virtual Glacier::Animation::ActiveAnimation* ActivateAnimSegmentWithCameraBone(Glacier::Animation::Header* pHeader, int mode, float firstFrame, float lastFrame, float speed);
         virtual void GetAnims();
-        virtual float GetItemAssignedUBAnim(Glacier::ZItem* pItem, Glacier::Animation::Header** ppOutHeader, unsigned int* pOutIdx, float* pOutFloat);
+        virtual void GetItemAssignedUBAnim(Glacier::ZItem* pItem, Glacier::Animation::Header** ppOutHeader, unsigned int* pOutIdx, float* pOutFloat);
         virtual void StoreUBHoldAnims();
         virtual void MapUBHoldAnimsToIdx();
         virtual void DisableControls(bool cMode);
-        virtual Glacier::ZGEOM* GetNearestActionObject();
+        virtual Glacier::ZAction* GetNearestActionObject();
         virtual bool IsInCutsequence();
         virtual void DetachItemFromRightHand(Glacier::ZItem* pItem);
         virtual void DetachItemFromLeftHand(Glacier::ZItem* pItem);
@@ -418,7 +467,44 @@ namespace Hitman
         virtual void AttachItemToHitman(Glacier::ZItem* pItem);
 
         // methods
-        // PC 0x5EC270. False for the fiber wire, binoculars, remote control and unknown items,
+        bool CanUseMovementGuides() const;       // PC 0x5ECE50
+        bool HasBlockedMovementAction() const;  // PC 0x5ED7E0
+        bool CheckActionQueueForId(uint32_t actionId) const;
+        bool IsDoingItemActions() const;        // PC 0x5ED1A0
+                bool IsDoingLinkActions();              // PC 0x5ED2D0
+        bool IsDualWeaponInBothHands();         // PC 0x5EC670
+        bool IsCarryingSuitcase(bool suitcase) const; // PC 0x5F6E40
+        bool DisableDualWeaponAttachAnimation(); // PC 0x5F15F0
+        bool RestoreDualWeaponAttachAnimation(); // PC 0x5F1610
+        ZHM3MovementHugWall* GetMovementHugWall(); // PC 0x5F1E80
+
+        ZHM3ItemTemplateWeapon* DualWeaponsGetMasterWeaponTemplate(ZHM3ItemTemplateWeapon* pickupTemplate);
+        void DualWeaponsCreateWeapons(ZHM3ItemTemplateWeapon* weaponTemplate,
+            ZHM3ItemWeapon** right, ZHM3ItemWeapon** left);
+        void DualWeaponsDestroyWeapons(ZHM3ItemTemplateWeapon* weaponTemplate, bool keepRight);
+
+        void PrepareHandsForGuideMovement(); // PC 0x602810
+                void SlipLeftHandItem(bool silent);  // PC 0x5EC1E0
+                void SlipRightHandItem(bool silent); // PC 0x601270
+                bool DualWeaponsUnEquip(bool immediate); // PC 0x600990
+                bool DualWeaponsUnEquipRight(Glacier::ZItem* weapon, bool immediate); // PC 0x5FFF20
+                void DualWeaponsStoreAmmoForWeapon(ZHM3ItemTemplateWeapon* weaponTemplate, Glacier::ZItemWeapon* weapon);
+                void OnReleaseItemFromHands(Glacier::ZItem* item); // PC 0x5FFBF0
+                void ArmBomb(Glacier::ZItem* item); // PC 0x5FDAF0
+                        void TakeDamageBase(float damage); // PC 0x5FC1A0
+                        bool CanPlayHitAnimation(); // PC 0x5F2A30
+                        Glacier::SREF PlayHitmanSound(int definition); // PC 0x5F1EB0
+                        void ActivateDeathSequence(); // PC 0x5F98D0
+        void ActivateDeathSequencePostFilter(); // PC 0x5F9A20
+        bool CheckDieIngameSpace() const;        // PC 0x5F3510
+        void DieIngame(bool useRagdoll);        // PC 0x5F34E0
+                                void SetHumanShieldTarget(ZHM3Actor* target); // PC 0x5EEE90
+                                bool OnFirstPersonModeForceThirdPersonModeEnter(); // PC 0x5F1840
+                                void OnFirstPersonModeForceThirdPersonModeLeave(); // PC 0x5F1880
+                void ChangeIntoNewClothes(ZHM3HmAs* clothes, Glacier::ZGEOM* source, bool bloody,
+                    SAccessoryGeom* accessories, int8_t count); // PC 0x5F6AA0
+
+                // PC 0x5EC270. False for the fiber wire, binoculars, remote control and unknown items,
         // true for everything else.
         bool CanDropItem(Glacier::ZItem* pItem) const;
         bool IsDualWeapon(Glacier::ZGEOM* pItem); // PC 0x5EC4C0
@@ -467,7 +553,7 @@ namespace Hitman
         bool m_bAutoAimEnabled;
         char _pad1[3];
         struct ZHM3MovementGuideToMatPos* m_pMovementGuideToMatPos;
-        struct ZHM3MovementGuideList* m_pMovementGuideList;
+        struct ZHM3MovementGuideList* m_pMovementGuideList = ZUniMemory::New<ZHM3MovementGuideList>();
         unsigned int m_CurrentStatusExtended;
         unsigned int m_LastStatusExtended;
         unsigned int m_LastStatus;
@@ -838,7 +924,7 @@ namespace Hitman
         float m_fDeathSequenceTimeToDie;
         int32_t m_iDeathSequenceNrKills;
         float m_fDeathSequenceNrKillsAbortSequence;
-        struct ZPostFilterAnimEvent* m_pPostFilterAnimDeathSequence;
+        Glacier::ZPostFilterAnimEvent* m_pPostFilterAnimDeathSequence;
         bool m_bDiePostfilterEnabled;
         bool m_pad8CD[3];
         uint32_t m_AudioEffect_Dying;
@@ -846,7 +932,11 @@ namespace Hitman
         bool m_bControlUseOneAloneDisabled;
         bool m_bEnableControlUseOneAloneNextFrame;
         bool m_pad8DA[2];
-        struct ZSoundObject* m_pSoundObject_Sneaking;
+        union
+        {
+            struct ZSoundObject* m_pSoundObject_Sneaking;
+            Glacier::SREF m_rSneakingSound; // PC 0x5F18B0 passes this value to SRefToPtr
+        };
         Glacier::ZVector3 m_vForceDragpos;
         bool m_bLandingOnLedge;
         bool m_bTighteningFiberWire;
@@ -858,7 +948,15 @@ namespace Hitman
         float fLastTransTime;
 
         // PC-only state cleared as eleven dwords by ZHitman3::Initialize (PC 0x5F9CF0).
-        uint8_t m_lostBody[44];
+        union
+                {
+                    uint8_t m_lostBody[44];
+                    struct
+                    {
+                        int32_t m_lostBodyState;
+                        Glacier::ZGEOM* m_lostBodyGeoms[10]; // PC RTP terminal node: ten geometry references.
+                    };
+                };
 	};
     RE_VERIFY_SIZE(ZHitman3, 0x1478);
     RE_VERIFY_OFFSET(ZHitman3, m_pCameraControl, 0xB50);

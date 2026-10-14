@@ -6,6 +6,8 @@
 #include <Glacier/Geom/ZSTDOBJ.h>
 #include <Glacier/Audio/ZSDOwner.h>
 #include <Glacier/CBaseEvent.h>
+#include <BloodMoney/Game/Items/EHM3ItemType.h>
+#include <BloodMoney/Game/UI/ZActionMenuBase.h>
 
 
 namespace Glacier
@@ -17,17 +19,9 @@ namespace Hitman
 {
 	class ZCheatMenu;
     class ZContainerMenu;
+    class ZInfoDisplay;
+    class ZWeaponDisplay;
 
-    class ZActionMenuFade : public Glacier::ZEventBase
-    {
-    public:
-        void Disable(); // PC 0x6692F0
-        void Enable();  // PC 0x669300
-
-        RE_ADD_PADDING(0x1F);
-        bool m_bEnabled; //0x4B
-    };
-    RE_VERIFY_OFFSET(ZActionMenuFade, m_bEnabled, 0x4B);
 
     class ZOSD : public Glacier::ZSTDOBJ
     {
@@ -59,6 +53,14 @@ namespace Hitman
          */
         void AddHint(const char* message, bool a2, bool shouldPlayNotificationSound, int osdElement, bool a6, const char* tutorialId);
         void ClearSubtitle(); // PC 0x660A90
+        void AddTickoffMark(); // PC 0x6611A0
+        void DrawOSD(bool draw, bool lockDrawing, bool force); // PC 0x660930
+        ZWeaponDisplay* GetWeaponDisplay();
+        void ActionGetItem(EHM3ItemType itemType);
+                void ActionDropItem(Glacier::ZItem* item); // PC 0x6621C0
+                void ActionPutItem(Glacier::ZItem* item);  // PC 0x660E00
+                void SetCrosshairVisible(bool visible) { m_field14 = visible; }
+                        int SetHitpoints(int hitpoints); // PC 0x662140
 
         //data (total size is 0x8FC, base size is 0x10)
         char m_field10; //+0x10
@@ -114,10 +116,10 @@ namespace Hitman
         int m_field84;
         int m_field88;
         int m_field8C;
-        int m_field90;
+        union { int m_field90; float m_fWeaponPickupY; };
         int m_field94;
         int m_rWeaponDisplay;
-        int m_pWeaponDisplay;
+        ZWeaponDisplay* m_pWeaponDisplay;
         char m_fieldA0;
         char field_A1;
         char field_A2;
@@ -199,7 +201,7 @@ namespace Hitman
         // ********* Pickup Menu *********
         Glacier::ZVector3 m_pPickupMenuPos;
         uint32_t m_rPickupMenu;
-        ZActionMenuFade* m_pPickupMenu;
+        ZActionMenuBase* m_pPickupMenu;
 #pragma endregion
 
 #pragma region "Drop menu"
@@ -296,13 +298,13 @@ namespace Hitman
         int m_field324;
         int m_field328;
         int m_field32C;
-        int m_field330;
+        union { int m_field330; float m_fHealthBarBottom; };
         int m_field334;
         int m_field338;
         int m_field33C;
-        int m_field340;
+        union { int m_field340; float m_fHealthBarTop; };
         int m_field344;
-        int m_field348;
+        union { int m_field348; float m_fHealthBarSecondaryTop; };
         int m_field34C;
         int m_field350;
         int m_field354;
@@ -315,8 +317,8 @@ namespace Hitman
         int m_field370;
         int m_field374;
         int m_field378;
-        int m_field37C;
-        int m_field380;
+        union { int m_field37C; float m_fHealthBarWidth; };
+        union { int m_field380; float m_fHealthBarHeight; };
         int m_field384;
         int m_field388;
         int m_field38C;
@@ -654,8 +656,8 @@ namespace Hitman
         int m_field8BC;
         int m_field8C0;
         int m_field8C4;
-        int m_field8C8;
-        int m_field8CC;
+        union { int m_field8C8; float m_fHealthBarScaleX; };
+        union { int m_field8CC; float m_fHealthBarScaleY; };
         int m_field8D0;
         int m_field8D4;
         int m_field8D8;

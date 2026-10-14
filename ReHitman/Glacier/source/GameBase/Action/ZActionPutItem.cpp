@@ -1,6 +1,8 @@
 #include <Glacier/GameBase/Action/ZActionPutItem.h>
 #include <Glacier/Animation/ActiveAnimation.h>
 #include <Glacier/Animation/Header.h>
+#include <Glacier/Animation/Manager.h>
+#include <Glacier/Items/ZItemTemplateWeapon.h>
 #include <Glacier/IK/ZIKHAND.h>
 #include <Glacier/IK/ZLNKWHANDS.h>
 #include <Glacier/Items/ZItem.h>
@@ -32,34 +34,42 @@ namespace Glacier
         ZASSERT(pItem);
         ZASSERT(pItem->GetItemTemplate());
 
-        Animation::Header* pAnim = pItem->GetItemTemplate()->GetItemHands() == ITEMHANDS::IH_ONEHANDED
-            ? m_pAnimPutWeapon
-            : m_pAnimPutItem;
+        Animation::Header* pAnim = pItem->GetItemTemplate()->IsDerivedFrom<ZItemTemplateWeapon>()
+            ? m_pAnimPutWeapon : m_pAnimPutItem;
         if (!pAnim)
-            return ZLnkAction::CallBack();
-
-        m_pBoneAnim = m_pActor->ActivateAnim(pAnim, m_bMirrorLHandAnims ? 0x8001 : 1);
+            return CallBack();
+        const int mode = m_pActor->GetLHand() == m_pHand && m_bMirrorLHandAnims ? 0x8001 : 1;
+        m_pBoneAnim = m_pActor->ActivateAnim(pAnim, mode);
         if (!m_pBoneAnim)
-            return ZLnkAction::CallBack();
-
-        m_fHideItemFrame = 11.f;
+            return CallBack();
+        m_fHideItemFrame = static_cast<float>(Animation::instance->GetFrameFromMetaValue(
+            pAnim->m_MetaDataOffset, 11, nullptr));
+        if (m_fHideItemFrame == -1.0f || m_fHideItemFrame > 12.5f)
+            m_fHideItemFrame = 0.0f;
+        const auto callback = static_cast<Animation::ActiveAnimation::CallBack_t>(
+            &ZIKLNKOBJ::CallBackLnkActionBone);
+        m_pBoneAnim->AddCallBackAlways(12.5f, callback, 0);
         return true;
     }
 
     bool ZActionPutItem::CallBack()
     {
-        ZASSERT(m_pHand->GetItem());
-        m_pHand->SlipItem(m_pActor);
+        auto* item = m_pHand->GetItem();
+        ZASSERT(item && item->IsDerivedFrom<ZItem>());
+        m_pHand->Remove(m_pActor, 0.0f, ZIKCALLBACK{});
+        m_pActor->AttachItemToHand(m_pHand, 0);
+        item->SetState(IS_HIDE, nullptr);
         return false;
     }
 
     bool ZActionPutItem::Update()
     {
-        if (m_fHideItemFrame != 0.f && m_pBoneAnim && m_pBoneAnim->frame >= m_fHideItemFrame)
+        if (m_fHideItemFrame != 0.0f && m_pBoneAnim->frame >= m_fHideItemFrame)
         {
-            m_fHideItemFrame = 0.f;
-            if (ZItem* pItem = m_pHand->GetItem())
-                pItem->SetState(ITEMSTATE::IS_HIDE, nullptr);
+            m_fHideItemFrame = 0.0f;
+            auto* item = m_pHand->GetItem();
+            ZASSERT(item && item->IsDerivedFrom<ZItem>());
+            item->SetState(IS_HIDE, nullptr);
         }
         return true;
     }
