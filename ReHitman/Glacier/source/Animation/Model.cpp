@@ -1042,10 +1042,11 @@ namespace Glacier::Animation
             vadd(&lHipPosition.x, &lRoot._Pos.x);
 
             const int lFloat = 6 + i * 5;
+            // Foot position channels are stored as X, Z, Y (PC StateFit 0x58E150).
             ZVector3 lDirection{
                 m_State->m_Floats[lFloat] - lHipPosition.x,
-                m_State->m_Floats[lFloat + 1] - lHipPosition.y,
-                m_State->m_Floats[lFloat + 2] - lHipPosition.z
+                m_State->m_Floats[lFloat + 2] - lHipPosition.y,
+                m_State->m_Floats[lFloat + 1] - lHipPosition.z
             };
             ZVector3 lLengths{ vlen(&lDirection.x), vlen(&lLower._Pos.x), vlen(&lAnkle._Pos.x) };
             ZVector3 lLengthsSq{ lLengths.x * lLengths.x, lLengths.y * lLengths.y, lLengths.z * lLengths.z };

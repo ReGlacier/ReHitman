@@ -35,8 +35,7 @@ namespace BinkVideoInterface
         void CopyToBuffer(HBINK pVideo, void* pBuffer, int lPitch, int lHeight,
             int lDestX, int lDestY, uint32_t lFlags);
         void NextFrame(HBINK pVideo);
-        void SetSoundSystem(void* pOpenDirectSound, void* pSoundSystem);
-        void* OpenDirectSound(uintptr_t lParam);
+        void SetDirectSound(void* pSoundSystem);
         void SetVolume(HBINK pVideo, uint32_t lTrack, uint32_t lVolume);
 
     private:
@@ -51,8 +50,8 @@ namespace BinkVideoInterface
         using DoFrameFn = void (BINK_VIDEO_CALL*)(HBINK);
         using CopyToBufferFn = void (BINK_VIDEO_CALL*)(HBINK, void*, int, int, int, int, uint32_t);
         using NextFrameFn = void (BINK_VIDEO_CALL*)(HBINK);
-        using SetSoundSystemFn = void (BINK_VIDEO_CALL*)(void*, void*);
         using OpenDirectSoundFn = void* (BINK_VIDEO_CALL*)(uintptr_t);
+        using SetSoundSystemFn = void (BINK_VIDEO_CALL*)(OpenDirectSoundFn, uintptr_t);
         using SetVolumeFn = void (BINK_VIDEO_CALL*)(HBINK, uint32_t, uint32_t);
 
         void* m_hModule;

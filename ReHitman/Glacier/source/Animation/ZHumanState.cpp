@@ -511,7 +511,7 @@ namespace Glacier
                     else
                         lA += 6.2831855f;
 
-                    float lRes = lSrcWeight * lA + blend * lB;
+                    float lRes = blend * lA + lSrcWeight * lB;
                     if (lRes > 3.1415927f)
                         lRes -= 6.2831855f;
                     m_Floats[lFloatIndex] = lRes;

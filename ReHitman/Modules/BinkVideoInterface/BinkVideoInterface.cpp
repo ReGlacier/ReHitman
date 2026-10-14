@@ -83,7 +83,8 @@ namespace BinkVideoInterface
     bool Interface::IsAvailable() const
     {
         return m_hModule && m_pOpen && m_pClose && m_pWait && m_pDoFrame
-            && m_pCopyToBuffer && m_pNextFrame && m_pSetVolume;
+            && m_pCopyToBuffer && m_pNextFrame && m_pSetSoundSystem
+            && m_pOpenDirectSound && m_pSetVolume;
     }
 
     HBINK Interface::Open(const char* pszFileName, uint32_t lFlags) { return IsAvailable() ? m_pOpen(pszFileName, lFlags) : nullptr; }
@@ -120,10 +121,11 @@ namespace BinkVideoInterface
         m_pCopyToBuffer(pVideo, pBuffer, lPitch, lHeight, lDestX, lDestY, lFlags);
     }
     void Interface::NextFrame(HBINK pVideo) { if (pVideo && m_pNextFrame) m_pNextFrame(pVideo); }
-    void Interface::SetSoundSystem(void* pOpenDirectSound, void* pSoundSystem)
-    { if (m_pSetSoundSystem) m_pSetSoundSystem(pOpenDirectSound, pSoundSystem); }
-    void* Interface::OpenDirectSound(uintptr_t lParam)
-    { return m_pOpenDirectSound ? m_pOpenDirectSound(lParam) : nullptr; }
+    void Interface::SetDirectSound(void* pSoundSystem)
+    {
+        if (m_pSetSoundSystem && m_pOpenDirectSound)
+            m_pSetSoundSystem(m_pOpenDirectSound, reinterpret_cast<uintptr_t>(pSoundSystem));
+    }
     void Interface::SetVolume(HBINK pVideo, uint32_t lTrack, uint32_t lVolume)
     { if (pVideo && m_pSetVolume) m_pSetVolume(pVideo, lTrack, lVolume); }
 }
