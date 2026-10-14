@@ -59,13 +59,14 @@ namespace Glacier
             }
         }
 
-        for (ZBaseGeom* pBaseGeom = m_pGroupLast; pBaseGeom; pBaseGeom = pBaseGeom->GetPrev())
+        for (ZBaseGeom* pBaseGeom = m_pGroupLast; ForNotGroupsCheck(pBaseGeom); pBaseGeom = pBaseGeom->GetPrev())
         {
             ZGEOM* pGeom = pBaseGeom->GetGeom();
-            if (pGeom && pGeom->IsDerivedFrom<ZWINOBJ>())
+            if (pGeom && pGeom->IsDerivedFrom<ZCUSTOMFRAME>())
             {
-                auto* pWinObj = static_cast<ZWINOBJ*>(pGeom);
-                if (pWinObj->m_dwType == ZWINOBJ::TYPE_Background)
+                auto* pFrame = static_cast<ZCUSTOMFRAME*>(pGeom);
+                // The stored type is a state mask, not an EType ordinal (PC 0x55AE70).
+                if (pFrame->m_dwType == (1u << ZWINOBJ::TYPE_Background))
                     m_rBackGround = pGeom->GetRef();
             }
         }
@@ -262,7 +263,8 @@ namespace Glacier
             pFrame->GetOuterSize(width, height);
             pFrame->SetOuterSize(static_cast<int>(m_fSlideSize), height);
         }
-        Update(false);
+        SetSteps(m_dwSteps);
+        SetValue(0, false);
     }
 
     float ZSlider::GetSliderPos() const
