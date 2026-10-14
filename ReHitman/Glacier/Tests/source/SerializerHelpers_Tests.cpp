@@ -113,7 +113,7 @@ TEST(ZHM3LevelControlProperties, AnonymousPcChainRetainsAllTwentyFourFilters)
 {
     const auto& info = Hitman::ZHM3LevelControl::Info;
     EXPECT_EQ(info.Super, &ZEventBase::Info);
-    EXPECT_EQ(info.Name, nullptr);
+    EXPECT_STREQ(info.Name, "ZHM3LevelControl");
     uint32_t count = 0;
     for (auto* node = info.First; node; node = node->m_Next)
     {
