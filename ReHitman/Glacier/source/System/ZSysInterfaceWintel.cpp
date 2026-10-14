@@ -1355,16 +1355,7 @@ namespace Glacier
 
         m_pSoundDll = nullptr;
         if (!GetOption("DisableAudio", nullptr))
-        {
-            auto* soundDll = ZDllSoundWintel::BuildInstance();
-            m_pSoundDll = soundDll;
-            soundDll->Initialize();
-            if (!soundDll->InstallSynthesizer())
-            {
-                ZUniMemory::Delete(soundDll);
-                m_pSoundDll = nullptr;
-            }
-        }
+            m_pSoundDll = ZDllSoundWintel::BuildInstance();
 
         if (m_pSoundDll)
         {

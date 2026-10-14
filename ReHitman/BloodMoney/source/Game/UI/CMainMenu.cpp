@@ -14,7 +14,6 @@
 #include <Glacier/Render/ZRender.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/Debug/ZDebugInt.h>
-#include <Glacier/ZUniMemory.h>
 #include <cstring>
 
 
@@ -36,7 +35,7 @@ namespace Hitman
 
             ZSoundObject* pSoundObject = static_cast<ZSNDOBJ*>(pSoundGeom)->GetSoundObject();
             if (pSoundObject)
-                ZUniMemory::Delete(pSoundObject);
+                ZSoundObject::DestroyAndRelease(pSoundObject);
         }
     }
 
@@ -166,15 +165,7 @@ namespace Hitman
         StopSound("TitleMusic");
         int mariaMusicRef = 0;
         pSceneCom->GetVal("MariaMusic", &mariaMusicRef);
-        pSceneCom->SetVal("TitleMusic", mariaMusicRef, CCOM_TYPE_REF);
-        auto* pMariaGeom = ZGEOM::RefToPtr(static_cast<ZREF>(mariaMusicRef));
-        if (pMariaGeom)
-        {
-            if (ZSoundObject* pMariaSound = static_cast<ZSNDOBJ*>(pMariaGeom)->GetSoundObject())
-            {
-                pMariaSound->SetLooping(true);
-            }
-        }
+        pSceneCom->SetVal("TitleMusic", mariaMusicRef, CCOM_TYPE_INT32);
     }
 
     void CMainMenu::OnProfileLoaded()
@@ -189,6 +180,8 @@ namespace Hitman
         CCom* pSceneCom = g_pEngineData->GetSceneCom();
         ZASSERT(m_pBaseGeom);
         pSceneCom->SetVal("rLoadProfileMonitor", static_cast<uint32_t>(m_pBaseGeom->GetRef()), CCOM_TYPE_REF);
+        int loadProfileMonitorRef = 0;
+        pSceneCom->GetVal("rLoadProfileMonitor", &loadProfileMonitorRef);
 
         RefRun run;
         m_rtCameras.RunInitNxtRef(&run);
@@ -259,7 +252,10 @@ namespace Hitman
         const ZMSGID msgProfileLoaded = g_pEngineData->RegisterZMsg("ProfileLoaded", 0, __FILE__, __LINE__);
 
         if (command == msgProfileLoaded)
+        {
+            ZINFO("CMainMenu::Command: profile loaded!\n");
             OnProfileLoaded();
+        }
 
         return 0;
     }

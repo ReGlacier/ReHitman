@@ -136,6 +136,14 @@ namespace Glacier
             uint8_t m_iMaxDistanceModel;
             uint8_t m_lLoops;
             RE_ADD_PADDING(3);
+
+            // The legacy declaration above differs from the serialized PC bank layout.
+            // PC 0x4FA370 proves these byte offsets; retain the fields/layout, do not infer pan's location.
+            uint8_t GetSourceType() const { return reinterpret_cast<const unsigned char*>(this)[0x26]; }
+            uint8_t GetVolume() const { return reinterpret_cast<const unsigned char*>(this)[0x27]; }
+            uint8_t GetFlags() const { return reinterpret_cast<const unsigned char*>(this)[0x28]; }
+            uint8_t GetMaxDistanceModel() const { return reinterpret_cast<const unsigned char*>(this)[0x29]; }
+            uint8_t GetLoops() const { return reinterpret_cast<const unsigned char*>(this)[0x2A]; }
         };
 
         bool m_bLoadingSound;

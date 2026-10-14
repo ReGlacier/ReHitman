@@ -60,12 +60,14 @@ namespace Glacier
         if (!_streamFile)
             return false;
         m_lAudioStreamFileHandle = GetFileHandle(_streamFile);
-        return m_lAudioStreamFileHandle != static_cast<uint32_t>(-1);
+        if (m_lAudioStreamFileHandle == static_cast<uint32_t>(-1))
+            m_lAudioStreamFileHandle = 0;
+        return true;
     }
 
     char* ZIOStreamer::GetMetaLoadBuffer(ZIOStream* _stream)
     {
-        return m_pMetaMem + (_stream->m_lCurrentMetaSegment << 12);
+        return _stream->m_pMetaMem + (_stream->m_lCurrentMetaSegment << 12);
     }
 
     void ZIOStreamer::Reset()
@@ -83,6 +85,9 @@ namespace Glacier
     ZIOStream* ZIOStreamer::AddAudioStream(int _latency, uint32_t _fileOffset, uint32_t _streamSize, bool _loop,
         uint32_t _startOffset, int _metaChunkSize, int _waveChunkSize, int _numMetaChunks, bool)
     {
+        if (m_lCurrentNumStreams >= 4 || !m_lAudioStreamFileHandle)
+            return nullptr;
+
         uint32_t requestedBytes = m_lBlockSize + 4 * _latency * m_lMaxLatency / 1000;
         if (!_loop && _streamSize < requestedBytes)
             requestedBytes = _streamSize;
@@ -118,7 +123,7 @@ namespace Glacier
         stream->m_lCurrentReadHandle = memoryHandle;
         stream->m_lBytesReady = 0;
         stream->m_lBytesToSkip = 0;
-        stream->m_lCurrentBlockSize = 0;
+        stream->m_lCurrentBlockSize = m_lBlockSize;
         stream->m_lBlocksLeft = static_cast<int32_t>(blockCount);
         stream->m_lMemHandle = memoryHandle;
         stream->m_lMemHandleCurrent = memoryHandle;
@@ -179,9 +184,10 @@ namespace Glacier
             loadMetaData = true;
         }
 
-        ++stream.m_lDataChunkCounter;
         if (stream.m_lDataChunkCounter == stream.m_lDataChunks)
             stream.m_lDataChunkCounter = 0;
+        else
+            ++stream.m_lDataChunkCounter;
 
         if (bytesRemaining <= loadSize)
         {

@@ -40,11 +40,18 @@ namespace Glacier
             return 0;
 
         const SREF rSound = pSoundDll->AddSound3d(this, lSoundIndex, pDirection, pPosition);
-        if (auto* pSound = g_pEngineData->SRefToPtr(rSound))
-        {
-            if (const auto* pPackedSound = pSound->GetPackedSound())
-                pSound->SetMinDistance(pPackedSound->m_fMinDist);
-        }
+        if (!rSound)
+            return 0;
+
+        auto* pSound = g_pEngineData->SRefToPtr(rSound);
+        if (!pSound)
+            return 0;
+
+        const auto* pPackedSound = pSound->GetPackedSound();
+        if (!pPackedSound)
+            return 0;
+
+        pSound->SetMinDistance(pPackedSound->m_fMinDist);
         return rSound;
     }
 

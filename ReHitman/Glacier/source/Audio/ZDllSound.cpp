@@ -8,6 +8,7 @@
 #include <Glacier/Geom/ZROOM.h>
 #include <Glacier/Render/Debug/ZDrawDebugRender.h>
 #include <Glacier/System/ZSysInterface.h>
+#include <Glacier/System/CConfiguration.h>
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <cstring>
 #include <Glacier/ZMessageResolver.h>
@@ -229,7 +230,11 @@ namespace Glacier
                 if (object.HasAutoDelete() && !object.IsLooping())
                     ZSoundObject::DestroyAndRelease(&object);
                 else
+                {
+                    // PC 0x5A5810 calls the Stop wrapper (0x4FA5D0), including play-list removal.
                     object.Stop();
+                    RemovePlayBuffer(object.m_lKey);
+                }
                 return false;
             }
             if (group.m_bCrossFade)
@@ -257,7 +262,10 @@ namespace Glacier
             candidateRef = 0;
         }
         else
+        {
             candidate->Stop();
+            RemovePlayBuffer(candidate->m_lKey);
+        }
 
         // Stop/destruction may have changed the list. PC ignores ReplaceEntry's result here.
         for (uint8_t i = 0; i < group.m_Actives.m_lEntryCount; ++i)
@@ -348,17 +356,39 @@ namespace Glacier
     void ZDllSound::Init()
     { /* TODO: Finish me */
     }
-    void ZDllSound::PushScene(const char*)
+    void ZDllSound::PushScene(const char* pszScene)
     {
+        m_AllocRef.Initialize();
+        m_sCurrentScene = MYSTR(pszScene);
         // PC 0x4C9D30 clears the updater event records before object-manager initialization.
         SoundObject::ZUpdaterRegistry::Instance().Clear();
         m_ObjectManager.Initialize();
+
+        if (char* pResults = GetSynthCmdArray())
+        {
+            auto* pEnd = reinterpret_cast<SSynthCmdBase*>(pResults);
+            pEnd->m_lType = 0x10000;
+            pEnd->m_lSize = sizeof(SSynthCmdBase);
+        }
+
+        if (!m_bSoundInitialized)
+            return;
+
+        SendSynthCmd(0x80);
+        InstallWavesWait();
     }
     void ZDllSound::PopScene()
     {
-        // PC 0x4C9E90 clears event records at this scene boundary.
+        // PC Reset (0x4C9E90) clears event records at this scene boundary.
         SoundObject::ZUpdaterRegistry::Instance().Clear();
         m_ObjectManager.PopScene();
+
+        if (!m_bSoundInitialized)
+            return;
+
+        // Stop synth voices before scene storage is released (PC 0x4C7F90).
+        SendSynthCmd(0x81);
+        InstallWavesWait();
     }
     void ZDllSound::AllocSequenceStart()
     { /* TODO: Finish me */
@@ -379,14 +409,53 @@ namespace Glacier
     { /* TODO: Finish me */
     }
     void ZDllSound::Initialize()
-    { /* TODO: Finish me */
+    {
+        m_bClosing = false;
+        if (auto* configuration = g_pSysInterface->GetConfiguration())
+            m_eListenerMode = static_cast<EListenerMode>(configuration->GetGenericInt("ListenerMode", 3));
+        m_bSoundInitialized = InstallSynthesizer();
     }
     void ZDllSound::Init2()
     { /* TODO: Finish me */
     }
-    uint32_t ZDllSound::GetMapping(uint32_t, uint32_t)
-    { /* TODO: Finish me */
-        return 0;
+    uint32_t ZDllSound::GetMapping(uint32_t _first, uint32_t _second)
+    {
+        // PC 0x4C8130: the bank begins with the offset of its information record.
+        if (!m_pPackedData)
+            return 0;
+        const uint32_t infoOffset = *reinterpret_cast<const uint32_t*>(m_pPackedData);
+        const auto* info = reinterpret_cast<const SSoundDataInfo*>(m_pPackedData + infoOffset);
+        if (info->m_lMappingMatrix == 0)
+            return 0;
+
+        const auto* first = GetPackedObject(static_cast<int>(_first));
+        const auto* second = GetPackedObject(static_cast<int>(_second));
+        if (!first || !second)
+            return 0;
+
+        const auto materialIndex = [](const ZAudioTypeBase::ZPackedBase* packed) -> uint32_t
+        {
+            if (packed->m_Type == ZAudioTypes::ObjectProperty)
+                return packed->GetAs<SObjectProperty>().m_lMaterialId;
+            if (packed->m_Type == ZAudioTypes::SurfaceProperty)
+                return packed->GetAs<SSurfaceProperty>().m_lMaterialId;
+            return 0;
+        };
+        const uint32_t firstIndex = materialIndex(first) - 1u;
+        const uint32_t secondIndex = materialIndex(second) - 1u;
+
+        // PC adds these serialized uint32s to obtain the matrix width.
+        // Both offsets are beyond the verified 0xC info prefix, not fields of an invented full layout.
+        const char* infoBytes = reinterpret_cast<const char*>(info);
+        const uint32_t width = *reinterpret_cast<const uint32_t*>(infoBytes + 0x54)
+            + *reinterpret_cast<const uint32_t*>(infoBytes + 0x58);
+        const uint32_t index = firstIndex >= secondIndex
+            ? firstIndex + secondIndex * width : secondIndex + firstIndex * width;
+        const auto* matrix = reinterpret_cast<const uint32_t*>(m_pPackedData + info->m_lMappingMatrix);
+        const uint32_t result = matrix[index];
+        if (ZSysInterface::GetOption("PrintSoundMapping", nullptr))
+            GetPackedObject(static_cast<int>(result));
+        return result;
     }
     void ZDllSound::AdjustExit(ZROOM*, int, float)
     { /* TODO: Finish me */
@@ -429,7 +498,9 @@ namespace Glacier
         return false;
     }
     void ZDllSound::InitSoundPack()
-    { /* TODO: Finish me */
+    {
+        // PC primary vtable +0xDC: ZDllSound 0x7669B0 and Wintel 0x7683E8 both target empty 0x4715C0.
+        // Group calculated values are updated through audio user options, not this hook.
     }
     void ZDllSound::InitSoundPackPS2()
     { /* TODO: Finish me */
@@ -457,24 +528,25 @@ namespace Glacier
         ZSoundObject* object = AllocateObject();
         if (!object)
             return nullptr;
-        object->m_rSound = _soundIndex;
-        object->m_lOrigSound = _soundIndex;
+        object->SetOrigSoundIdx(_soundIndex);
         // PC 0x4C5D00 stores the owner at 0x74; 0x70 belongs to an owned ZSNDOBJ proxy.
-        ZGEOM* parent = _owner != nullptr ? _owner : g_pSysInterface->m_pEngineData->m_pRoot;
+        ZGEOM* parent = _owner != nullptr ? _owner :
+            (g_pSysInterface->m_pEngineData ? g_pSysInterface->m_pEngineData->m_pRoot : nullptr);
         object->m_rParent = parent != nullptr ? parent->GetRef() : 0;
-        object->m_fMinDist = 100.0f;
+        object->SetMinDistance(100.0f);
         object->m_fMinDistFactor = 1.0f;
         if (_position)
             object->m_vLocalPos = {_position[0], _position[1], _position[2]};
         if (_direction)
             object->m_vLocalOrient = {_direction[0], _direction[1], _direction[2]};
-        object->m_eState = STATE_STARTPLAY;
-        if (!AddNewPlayBuffer(object))
+        const ZREF reference = object->m_lKey;
+        if (!object->Start())
         {
-            DeleteSoundPtr(object);
+            // Group admission may already have released an auto-delete source.
+            if (auto* retained = SRefToPtr(reference))
+                ZSoundObject::DestroyAndRelease(retained);
             return nullptr;
         }
-        // TODO: Finish this place after packed audio controllers will be reversed
         return object;
     }
     // PC resolver 0x73B3E0 and dispatcher 0x4C5B90.
@@ -599,9 +671,16 @@ namespace Glacier
             _renderer->DrawArrow(mMat, vPos, vArrowSize, lArrowColor);
         }
     }
-    float ZDllSound::GetWaveDuration(int)
-    { /* TODO: Finish me */
-        return 0.0f;
+    float ZDllSound::GetWaveDuration(int _soundIndex)
+    {
+        auto* packed = GetPackedObject(_soundIndex);
+        if (!packed)
+            return 0.0f;
+        if (packed->m_Type == ZAudioTypes::Sound)
+            packed = GetPackedObject(packed->GetAs<SSound>().m_lWaveOffset);
+        else if (packed->m_Type != ZAudioTypes::Wave)
+            return 0.0f;
+        return packed && packed->m_Type == ZAudioTypes::Wave ? GetWaveDuration(static_cast<SWave*>(packed)) : 0.0f;
     }
     void ZDllSound::CalculateSoundGraph()
     { /* TODO: Finish me */
@@ -664,15 +743,149 @@ namespace Glacier
     void ZDllSound::StopBuffers()
     { /* TODO: Finish me */
     }
-    void ZDllSound::SendSynthCmd(int)
-    { /* TODO: Finish me */
+    void ZDllSound::SendSynthCmd(int _command)
+    {
+        if (!m_bSoundInitialized)
+            return;
+
+        InstallWavesWait();
+        m_pSynthCmd = m_pSynthCmdBuffer;
+        auto* command = reinterpret_cast<SSynthCmdBase*>(m_pSynthCmd);
+        command->m_lType = _command;
+        command->m_lSize = sizeof(SSynthCmdBase);
+        m_pSynthCmd += command->m_lSize;
+        auto* end = reinterpret_cast<SSynthCmdBase*>(m_pSynthCmd);
+        end->m_lType = 0x10000;
+        end->m_lSize = sizeof(SSynthCmdBase);
+        SendCmdFrameBuffer();
     }
     bool ZDllSound::SendCmdFrameBuffer()
     { /* TODO: Finish me */
         return false;
     }
-    void ZDllSound::GetDeletedSounds(REFTAB32&, REFTAB32&)
-    { /* TODO: Finish me */
+    void ZDllSound::GetDeletedSounds(REFTAB32& _sources, REFTAB32& _deleted)
+    {
+        // PC 0x4C6A50 drains queued removals before walking the active sources.
+        RefRun pending{};
+        m_RefTabA.RunInitNxtRef(&pending);
+        for (ZREF reference = m_RefTabA.RunNxtRef(&pending); pending;
+            reference = m_RefTabA.RunNxtRef(&pending))
+        {
+            if (auto* object = SRefToPtr(reference))
+            {
+                if (object->m_eState == STATE_DELETEME)
+                    ZSoundObject::DestroyAndRelease(object);
+                else
+                    object->m_lSoundFlags &= ~0x10000u;
+            }
+            _deleted.Add(reference);
+            m_RefTabA.RunDelRef(&pending);
+        }
+
+        RefRun active{};
+        _sources.RunInitNxtRef(&active);
+        for (ZREF reference = _sources.RunNxtRef(&active); active;
+            reference = _sources.RunNxtRef(&active))
+        {
+            auto* object = SRefToPtr(reference);
+            if (!object)
+            {
+                _sources.RunDelRef(&active);
+                _deleted.Add(reference);
+                continue;
+            }
+
+            if ((object->m_lSoundFlags & 0x2000u) != 0)
+            {
+                const ZREF proxyReference = object->m_rGeomRef;
+                object->m_lSoundFlags &= ~0x2000u;
+                if (proxyReference && ZGEOM::RefToPtr(proxyReference))
+                {
+                    // TODO: Finish me after the PC 0x913308 sound-proxy message resolver reversed
+                    // PC sends that resolved command to the proxy with both arguments null.
+                }
+            }
+
+            if (!object->IsPlaying())
+            {
+                object->m_lSoundFlags &= ~0x8000u;
+                _sources.RunDelRef(&active);
+                continue;
+            }
+
+            auto* parent = object->m_rParent ? ZGEOM::RefToPtr(object->m_rParent) : nullptr;
+            if (object->m_rParent != 0 && !parent)
+            {
+                object->m_lSoundFlags &= ~0x8000u;
+                _sources.RunDelRef(&active);
+                _deleted.Add(reference);
+                ZSoundObject::DestroyAndRelease(object);
+                continue;
+            }
+            if ((object->m_lSoundFlags & 0x40u) != 0)
+                continue;
+
+            const auto sourceType = object->m_eSourceType;
+            if (sourceType != ZSoundObject::SOURCE_2D_PURE && sourceType != ZSoundObject::SOURCE_MUSIC
+                && sourceType != ZSoundObject::SOURCE_CENTER && sourceType != ZSoundObject::SOURCE_FRONT
+                && sourceType != ZSoundObject::SOURCE_BFORMAT)
+            {
+                if (auto* proxy = object->m_rGeomRef ? ZGEOM::RefToPtr(object->m_rGeomRef) : nullptr)
+                {
+                    object->m_vLocalPos = proxy->BaseGeom()->m_vPos;
+                    object->m_vLocalOrient = proxy->BaseGeom()->m_mMat.ZAxis();
+                }
+                object->m_vPosition = object->m_vLocalPos;
+                object->m_vOrientation = object->m_vLocalOrient;
+                if ((object->m_lSoundFlags & 0x200u) != 0)
+                {
+                    vmmul(object->m_vPosition.Get(), object->m_vLocalPos.Get(), m_ListenerMatrix.data);
+                    object->m_vPosition += m_ListenerPosition;
+                    vmmul(object->m_vOrientation.Get(), object->m_vLocalOrient.Get(), m_ListenerMatrix.data);
+                }
+                else if (parent)
+                {
+                    parent->GetRootPoint(object->m_vPosition);
+                    parent->GetRootVect(object->m_vOrientation);
+                }
+            }
+
+            if ((object->m_lSoundFlags & 0x800u) != 0
+                || (object->IsLooping() && (object->m_lSoundFlags & 0x400000u) == 0))
+                continue;
+
+            const int32_t now = g_pSysInterface->m_fRealTime.secs;
+            const int64_t delayTicks = static_cast<int64_t>(object->m_fDelay * 1024.0);
+            const int32_t start = static_cast<int32_t>(
+                static_cast<uint32_t>(object->m_fCreateTime.secs) + static_cast<uint32_t>(delayTicks));
+            if (now < start)
+                continue;
+
+            // PC subtracts seconds first, then rescales the remaining lifetime for a pitch change.
+            const float remaining = object->m_fTimeLeft - g_pSysInterface->m_fRealTimeDelta;
+            double timeLeft = static_cast<double>(remaining) / GetPitchChange(object->m_lDeltaPitch);
+            if (timeLeft < 0.0)
+                timeLeft = 0.0;
+            object->m_fTimeLeft = static_cast<float>(timeLeft);
+            object->m_lDeltaPitch = 0;
+            const int32_t elapsedTicks = static_cast<int32_t>(static_cast<uint32_t>(now)
+                - static_cast<uint32_t>(delayTicks) - static_cast<uint32_t>(object->m_fCreateTime.secs));
+            const double elapsed = elapsedTicks * (1.0 / 1024.0);
+            if (elapsed >= elapsed + timeLeft)
+            {
+                object->m_lSoundFlags &= ~0xC000u;
+                object->m_eState = STATE_IDLE;
+                if (object->HasAutoDelete())
+                    ZSoundObject::DestroyAndRelease(object);
+                else
+                    object->m_fStartOffset = 0.0f;
+                _sources.RunDelRef(&active);
+                _deleted.Add(reference);
+                continue;
+            }
+            if (object->m_eState == STATE_DEPRICATED)
+                _deleted.Add(reference);
+        }
     }
     void ZDllSound::AddFilterChainCommands()
     {

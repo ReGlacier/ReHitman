@@ -2,6 +2,10 @@
 #include <Glacier/GUI/ZWINDOWS.h>
 #include <Glacier/RTP/VirtualTables.h>
 #include <Glacier/Serializer/ISerializerStream.h>
+#include <Glacier/Audio/ZSDOwner.h>
+#include <Glacier/Com/CGlobalCom.h>
+#include <Glacier/Data/ZEngineDataBase.h>
+#include <Glacier/Data/ZGameData.h>
 #include <cstring>
 
 
@@ -117,6 +121,13 @@ namespace Glacier
         if (m_dwButtonType == ZBT_CHECKBUTTON)
             CheckButton(!IsChecked());
         ZCONTROL::Click();
+        // PC 0x553D90 lets the command suppress this one click, then clears the flag.
+        auto* globalCom = ZEngineDataBase::GetGlobalCom();
+        bool noButtonSound = false;
+        globalCom->GetVal("bNoButtonSound", &noButtonSound);
+        if (!noButtonSound)
+            g_pGameData->GetAudioOSDInterface().PlaySound(5);
+        globalCom->SetVal("bNoButtonSound", false);
     }
 
     bool ZBUTTON::OnMouseMove(float* params)

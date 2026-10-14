@@ -38,8 +38,8 @@ set(GLACIER_COMMON_LIBS
     PRIVATE
         zlib
         jpeg
-        vorbis
     PUBLIC
+        vorbis
         HF::Core
         stlport
         BinkVideoInterface

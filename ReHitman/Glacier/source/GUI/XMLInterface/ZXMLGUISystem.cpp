@@ -600,40 +600,48 @@ namespace Glacier
 
     void ZXMLGUISystem::StopAndSetMusicFlags()
     {
-        CCom* pSceneCom = g_pEngineData->GetSceneCom();
+        auto* sceneCom = g_pEngineData->GetSceneCom();
+        auto getProxy = [sceneCom](const char* name) -> ZSNDOBJ*
+        {
+            int reference = 0;
+            sceneCom->GetVal(name, &reference);
+            return reference ? static_cast<ZSNDOBJ*>(ZGEOM::RefToPtr(static_cast<ZREF>(reference))) : nullptr;
+        };
+        auto unpauseProxy = [](ZSNDOBJ* proxy)
+        {
+            if (proxy)
+            {
+                if (auto* sound = proxy->GetSoundObject())
+                    sound->SetActive(false);
+            }
+        };
 
-        int iRef = 0;
-        ZGEOM* pGeom = nullptr;
-        ZSoundObject* pSnd = nullptr;
+        unpauseProxy(getProxy("CreditsMusic"));
+        if (auto* title = getProxy("TitleMusic"))
+        {
+            // Both menu music proxies are initially inactive in the level (PC 0x566B30).
+            title->MakeActive();
+            if (auto* sound = title->GetSoundObject())
+            {
+                sound->SetActive(false);
+                if ((sound->m_lSoundFlags & 0x100000u) == 0)
+                    sound->SetFadeIn(3.0f, 0.0f, 1.0f);
+            }
+        }
 
-        pSceneCom->GetVal("CreditsMusic", &iRef);
-        pGeom = ZGEOM::RefToPtr(static_cast<ZREF>(iRef));
-        if (pGeom && (pSnd = static_cast<ZSNDOBJ*>(pGeom)->GetSoundObject()))
-            pSnd->SetActive(false);
-
-        iRef = 0;
-        pSceneCom->GetVal("TitleMusic", &iRef);
-        pGeom = ZGEOM::RefToPtr(static_cast<ZREF>(iRef));
-        if (pGeom && (pSnd = static_cast<ZSNDOBJ*>(pGeom)->GetSoundObject()))
-            pSnd->SetActive(false);
-
-        iRef = 0;
-        pSceneCom->GetVal("TraningInfoAmbient", &iRef);
-        pGeom = ZGEOM::RefToPtr(static_cast<ZREF>(iRef));
-        if (pGeom && (pSnd = static_cast<ZSNDOBJ*>(pGeom)->GetSoundObject()))
-            pSnd->SetActive(false);
-
-        iRef = 0;
-        pSceneCom->GetVal("PremissionAmbient", &iRef);
-        pGeom = ZGEOM::RefToPtr(static_cast<ZREF>(iRef));
-        if (pGeom && (pSnd = static_cast<ZSNDOBJ*>(pGeom)->GetSoundObject()))
-            pSnd->SetActive(false);
-
-        iRef = 0;
-        pSceneCom->GetVal("MissionBriefing", &iRef);
-        pGeom = ZGEOM::RefToPtr(static_cast<ZREF>(iRef));
-        if (pGeom && (pSnd = static_cast<ZSNDOBJ*>(pGeom)->GetSoundObject()))
-            pSnd->SetActive(false);
+        // These COM entries are sound-pool SREFs, not geometry references.
+        const char* soundRefNames[]{"MissionBriefing", "TraningInfoAmbient"};
+        for (const char* name : soundRefNames)
+        {
+            int reference = 0;
+            sceneCom->GetVal(name, &reference);
+            if (reference)
+            {
+                if (auto* sound = g_pEngineData->SRefToPtr(static_cast<SREF>(reference)))
+                    sound->SetActive(false);
+            }
+        }
+        unpauseProxy(getProxy("PremissionAmbient"));
     }
 
     ZWINDOWS* ZXMLGUISystem::GetTopUIComponent()
@@ -776,7 +784,6 @@ namespace Glacier
             ZSoundObject* pSnd = g_pGameData->GetAudioOSDInterface().PlaySound(10);
             if (pSnd)
                 pSnd->SetActive(false);
-            // TODO: Finish me after ZAudio_Definitions reversed.
             if (g_pGameData->m_pSoundDef_Effects)
                 g_pGameData->GetAudioEffectsInterface().StopCurrentSound();
         }
@@ -965,7 +972,6 @@ namespace Glacier
             else
             {
                 --m_iNumOfWindows;
-                // TODO: Finish me after ZAudio_Definitions reversed.
                 if (g_pGameData->m_pSoundDef_Effects)
                     g_pGameData->GetAudioEffectsInterface().PlaySound(13);
             }
@@ -1050,7 +1056,6 @@ namespace Glacier
             {
                 g_pEngineData->m_bPause = false;
                 PauseMenuAudio(false);
-                // TODO: Finish me after ZAudio_Definitions reversed.
                 if (m_bUnpauseGame && g_pGameData->m_pSoundDef_Effects)
                     g_pGameData->GetAudioEffectsInterface().PlaySound(10);
             }

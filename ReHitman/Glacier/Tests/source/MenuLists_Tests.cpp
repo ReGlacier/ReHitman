@@ -6,19 +6,26 @@
 #include <BloodMoney/Game/UI/Elements/ZSaveGameList.h>
 #include <BloodMoney/Game/UI/ZHM3MenuElements.h>
 #include <BloodMoney/Game/UI/ZHM3MenuFactory.h>
+#include <BloodMoney/Game/UI/ZHM3Options.h>
 #include <BloodMoney/Game/UI/ZOnlineElements.h>
 #include <BloodMoney/Game/ZHM3GameData.h>
 #include <BloodMoney/PC/ZSavePC.h>
 #include <Glacier/Action/ZActionManager.h>
+#include <Glacier/Audio/IAudioUserOptions.h>
+#include <Glacier/Audio/ZDllSoundWintel.h>
 #include <Glacier/Data/ZGameData.h>
 #include <Glacier/Geom/ZGeomBuffer.h>
 #include <Glacier/GUI/Control/ZBUTTON.h>
+#include <Glacier/GUI/Frame/ZCUSTOMFRAME.h>
+#include <Glacier/GUI/ZSlider.h>
 #include <Glacier/GUI/XMLInterface/Elements/ZGUIList.h>
+#include <Glacier/GUI/XMLInterface/Elements/ZOption.h>
 #include <Glacier/GUI/ZWINOBJ.h>
 #include <Glacier/System/CConfiguration.h>
 #include <Glacier/ZUniMemory.h>
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <limits>
@@ -297,11 +304,26 @@ namespace
             m_PreviousDeleteType = Glacier::ZGeomBuffer::m_lDeleteGeomType;
             Tests::EngineFixture::SetUp();
             EngineData().m_pGeomBuffer = ZUniMemory::New<Glacier::ZGeomBuffer>(
-                sizeof(Glacier::ZBaseGeom) * 3, 4096, 512, 4096);
+                sizeof(Glacier::ZBaseGeom) * 6, 4096, 512, 4096);
         }
 
         void TearDown() override
         {
+            // Synthetic lists do not own their children; MakeGeom tracks each allocation.
+            for (auto* geom : m_Geoms)
+            {
+                if (!geom)
+                    continue;
+                geom->BaseGeom()->SetParent(nullptr);
+                geom->BaseGeom()->SetPrev(nullptr);
+                geom->BaseGeom()->SetNext(nullptr);
+                if (geom->IsDerivedFrom<Glacier::ZGROUP>())
+                {
+                    auto* group = static_cast<Glacier::ZGROUP*>(geom);
+                    group->m_pGroupFirst = group->m_pGroupLast = nullptr;
+                    group->m_NrAttachGeom = 0;
+                }
+            }
             for (auto* geom : m_Geoms)
             {
                 if (!geom)
@@ -323,15 +345,69 @@ namespace
         {
             auto* base = znew_placement(EngineData().m_pGeomBuffer->AllocBaseGeom());
             auto* geom = ZUniMemory::New<T>("menu-list-checked-order", base);
+            if constexpr (std::is_base_of_v<Glacier::ZGROUP, T>)
+            {
+                geom->m_pGroupFirst = geom->m_pGroupLast = nullptr;
+                geom->m_NrAttachGeom = 0;
+            }
             m_Geoms[m_iNumGeoms++] = geom;
             return geom;
         }
 
     private:
-        Glacier::ZGEOM* m_Geoms[3]{};
+        Glacier::ZGEOM* m_Geoms[6]{};
         int m_iNumGeoms{};
         Glacier::ZGeomBuffer* m_PreviousGeomBuffer{};
         uint32_t m_PreviousDeleteType{};
+    };
+
+    class LogicalSliderFrame : public Glacier::ZCUSTOMFRAME
+    {
+    public:
+        LogicalSliderFrame(const char* name, Glacier::ZBaseGeom* base)
+            : ZCUSTOMFRAME(name, base)
+        {
+            m_aWidths[0] = 3;
+            m_aWidths[1] = 0;
+            m_aWidths[2] = 5;
+            m_aHeights[0] = 2;
+            m_aHeights[1] = 0;
+            m_aHeights[2] = 4;
+            m_lWidth = 72;
+            m_lHeight = 10;
+        }
+
+        // Keep real SetOuterSize/GetOuterSize without requiring a render DLL.
+        void CreateGeometry() override {}
+    };
+
+    class MenuListSliderTest : public MenuListGUIListTest
+    {
+    protected:
+        Glacier::ZSlider* MakeSlider()
+        {
+            auto* slider = MakeGeom<Glacier::ZSlider>();
+            slider->m_dwMin = 0;
+            slider->m_dwMax = 100;
+            slider->m_dwSteps = 101;
+            slider->m_dwButtonWidth = 12;
+            slider->m_fStepSize = -1.0f;
+            slider->m_fSlideSize = 200.0f;
+            return slider;
+        }
+
+        void LinkChildren(Glacier::ZSlider* slider, Glacier::ZGROUP* group,
+            Glacier::ZWINOBJ* frame)
+        {
+            // Engine lists put groups first and non-groups last, linked through pool indices.
+            slider->m_pGroupFirst = group->BaseGeom();
+            slider->m_pGroupLast = frame->BaseGeom();
+            slider->m_NrAttachGeom = 2;
+            group->BaseGeom()->SetParent(slider->BaseGeom());
+            group->BaseGeom()->SetNext(frame->BaseGeom());
+            frame->BaseGeom()->SetParent(slider->BaseGeom());
+            frame->BaseGeom()->SetPrev(group->BaseGeom());
+        }
     };
 }
 
@@ -363,6 +439,113 @@ TEST_F(MenuListGUIListTest, NonTemplateRefreshUsesPCCheckedVectorOrder)
     EXPECT_EQ(data.m_iColumn, 0);
     EXPECT_EQ(atC0->BaseGeom()->Control() & Glacier::ZCINACTIVE, 0u);
     EXPECT_NE(at324->BaseGeom()->Control() & Glacier::ZCINACTIVE, 0u);
+}
+
+TEST_F(MenuListSliderTest, ClassInitDiscoversNonGroupBackgroundMaskNotEnumOrdinal)
+{
+    auto* parent = MakeGeom<Glacier::ZWINGROUP>();
+    auto* slider = MakeSlider();
+    auto* childGroup = MakeGeom<Glacier::ZWINGROUP>();
+    auto* ordinalFrame = MakeGeom<LogicalSliderFrame>();
+    auto* background = MakeGeom<LogicalSliderFrame>();
+    slider->BaseGeom()->SetParent(parent->BaseGeom());
+    LinkChildren(slider, childGroup, ordinalFrame);
+    ordinalFrame->m_dwType = static_cast<uint8_t>(Glacier::ZWINOBJ::TYPE_Background);
+    background->m_dwType = 0x80;
+    ordinalFrame->BaseGeom()->SetNext(background->BaseGeom());
+    background->BaseGeom()->SetPrev(ordinalFrame->BaseGeom());
+    background->BaseGeom()->SetParent(slider->BaseGeom());
+    slider->m_pGroupLast = background->BaseGeom();
+    slider->m_NrAttachGeom = 3;
+
+    ASSERT_TRUE(Glacier::ForGroupsCheck(slider->m_pGroupFirst));
+    ASSERT_TRUE(Glacier::ForNotGroupsCheck(slider->m_pGroupLast));
+    ASSERT_EQ(ordinalFrame->BaseGeom()->GetPrev(), childGroup->BaseGeom());
+    slider->ClassInit();
+
+    EXPECT_EQ(slider->m_rBackGround, background->GetRef());
+    EXPECT_EQ(slider->m_rButton, 0u);
+    EXPECT_EQ(slider->m_rOwner, parent->GetRef());
+    int32_t width = 0;
+    int32_t height = 0;
+    background->GetOuterSize(width, height);
+    EXPECT_EQ(width, 200);
+    EXPECT_EQ(height, 16);
+    ordinalFrame->GetOuterSize(width, height);
+    EXPECT_EQ(width, 80);
+    EXPECT_EQ(height, 16);
+}
+
+TEST_F(MenuListSliderTest, MaximumValueKeepsThumbInsideTrackAndPreservesYAndHeight)
+{
+    auto* slider = MakeSlider();
+    auto* button = MakeGeom<Glacier::ZBUTTON>();
+    auto* background = MakeGeom<LogicalSliderFrame>();
+    LinkChildren(slider, button, background);
+    slider->m_rButton = button->GetRef();
+    slider->m_rBackGround = background->GetRef();
+    button->BaseGeom()->m_vPos = Glacier::ZVector3{0.0f, 5.0f, 7.0f};
+    slider->SetSliderSize(200.0f);
+
+    ASSERT_TRUE(slider->SetValue(100, false));
+
+    Glacier::ZVector3 position{};
+    button->GetPos(position);
+    int32_t width = 0;
+    int32_t height = 0;
+    background->GetOuterSize(width, height);
+    EXPECT_EQ(slider->GetValue(), 100);
+    EXPECT_FLOAT_EQ(slider->GetSliderPos(), 1.0f);
+    EXPECT_FLOAT_EQ(position.x, 188.0f);
+    EXPECT_FLOAT_EQ(position.x + slider->m_dwButtonWidth, static_cast<float>(width));
+    EXPECT_FLOAT_EQ(position.y, 5.0f);
+    EXPECT_FLOAT_EQ(position.z, 7.0f);
+    EXPECT_EQ(width, 200);
+    EXPECT_EQ(height, 16);
+
+    ASSERT_TRUE(slider->SetValue(0, false));
+    button->GetPos(position);
+    EXPECT_FLOAT_EQ(position.x, 0.0f);
+    EXPECT_FLOAT_EQ(position.y, 5.0f);
+    EXPECT_FLOAT_EQ(position.z, 7.0f);
+}
+
+TEST_F(MenuListSliderTest, ResizeRecomputesStepsAndResetsValueLikePC)
+{
+    auto* slider = MakeSlider();
+    auto* button = MakeGeom<Glacier::ZBUTTON>();
+    auto* background = MakeGeom<LogicalSliderFrame>();
+    LinkChildren(slider, button, background);
+    slider->m_rButton = button->GetRef();
+    slider->m_rBackGround = background->GetRef();
+    button->BaseGeom()->m_vPos = Glacier::ZVector3{0.0f, 5.0f, 7.0f};
+    ASSERT_TRUE(slider->SetValue(100, false));
+    slider->m_dwSteps = 5;
+    slider->m_fStepSize = -1.0f;
+
+    slider->SetSliderSize(160.0f);
+
+    EXPECT_EQ(slider->m_dwSteps, 5);
+    EXPECT_FLOAT_EQ(slider->m_fStepSize, 0.25f);
+    EXPECT_EQ(slider->GetValue(), 0);
+    EXPECT_FLOAT_EQ(slider->GetSliderPos(), 0.0f);
+    EXPECT_FLOAT_EQ(slider->GetSliderSize(), 160.0f);
+    EXPECT_EQ(slider->m_dwButtonWidth, 12);
+    Glacier::ZVector3 position{};
+    button->GetPos(position);
+    EXPECT_FLOAT_EQ(position.x, 0.0f);
+    EXPECT_FLOAT_EQ(position.y, 5.0f);
+    EXPECT_FLOAT_EQ(position.z, 7.0f);
+    int32_t width = 0;
+    int32_t height = 0;
+    background->GetOuterSize(width, height);
+    EXPECT_EQ(width, 160);
+    EXPECT_EQ(height, 16);
+
+    ASSERT_TRUE(slider->SetValue(100, false));
+    button->GetPos(position);
+    EXPECT_FLOAT_EQ(position.x, 148.0f);
+    EXPECT_FLOAT_EQ(position.x + slider->m_dwButtonWidth, static_cast<float>(width));
 }
 
 TEST_F(MenuListRegressionTest, OnlineFormatsAllFourRowsAndBothColumns)
@@ -750,6 +933,100 @@ TEST_F(MenuControlListTest, DefaultResetClearsAllProfileBindingsAndSessionState)
     EXPECT_EQ(profile.m_aOpaque5D8C[0], 0x5A);
 }
 
+namespace
+{
+    struct PackedAudioOptionsBank
+    {
+        uint32_t m_TableOffset{offsetof(PackedAudioOptionsBank, m_Info)};
+        Glacier::SSoundGroup m_Groups[3]{};
+        uint32_t m_Children[2]{};
+        uint32_t m_Info[53]{};
+        uint32_t m_Entries[3]{};
+        char m_Names[32]{"Master\0SFX_User\0SFX"};
+
+        PackedAudioOptionsBank()
+        {
+            static_assert(offsetof(Glacier::SSoundGroup, m_Values) == 0x24);
+            static_assert(offsetof(Glacier::SSoundGroup, m_CalculatedValues) == 0x30);
+            static_assert(offsetof(Glacier::SSoundGroup, m_NameOffset) == 0x3C);
+            static_assert(offsetof(Glacier::SSoundGroup, m_MasterOffset) == 0x40);
+            static_assert(offsetof(Glacier::SSoundGroup, m_bExposeToUser) == 0x46);
+            static_assert(offsetof(Glacier::SSoundGroup, m_bUseMasterPitch) == 0x4A);
+            m_Info[26] = 3; // PC type-23 count: info + 4 * (type + 3).
+            m_Info[51] = offsetof(PackedAudioOptionsBank, m_Entries);
+            const uint32_t nameOffsets[] = {0, 7, 16};
+            for (uint32_t i = 0; i < 3; ++i)
+            {
+                m_Entries[i] = offsetof(PackedAudioOptionsBank, m_Groups) + i * sizeof(Glacier::SSoundGroup);
+                m_Groups[i].m_NameOffset = offsetof(PackedAudioOptionsBank, m_Names) + nameOffsets[i];
+                m_Groups[i].m_Values.m_fVolumeAttenuation = 1.0f;
+                m_Groups[i].m_Values.m_lMaxChannels = 100;
+                m_Groups[i].m_CalculatedValues = m_Groups[i].m_Values;
+                if (i)
+                    m_Groups[i].m_MasterOffset = m_Entries[i - 1];
+                if (i < 2)
+                {
+                    m_Groups[i].m_Childs.m_lEntryOffset = offsetof(PackedAudioOptionsBank, m_Children) + i * sizeof(uint32_t);
+                    m_Groups[i].m_Childs.m_lEntryCount = 1;
+                }
+            }
+            m_Children[0] = m_Entries[1];
+            m_Children[1] = m_Entries[2];
+            m_Groups[1].m_bExposeToUser = true;
+        }
+    };
+}
+
+TEST_F(MenuListRegressionTest, AudioDefaultsAndOptionBindingConvertPercentToGroupGain)
+{
+    PackedAudioOptionsBank bank;
+    Glacier::ZDllSoundWintel soundDll;
+    soundDll.m_pPackedData = reinterpret_cast<char*>(&bank);
+    soundDll.m_lPackedDataSize = sizeof(bank);
+    ScopedValue<Glacier::ZDllBase*> soundBinding(SysInterface().m_pSoundDll, &soundDll);
+    auto* options = static_cast<Hitman::ZHM3MenuElements*>(GameData().m_pMenuElements)->m_pHM3Options;
+    options->m_pConfiguration->RemoveOption("Audio_Volume_Sfx");
+    options->ReadGamerDefaults();
+    EXPECT_EQ(options->GetOptionValue("Audio_Volume_Sfx", 0), 100);
+    auto& groups = options->m_pAudioUserOptions->GetGroupVolumeParameters();
+    EXPECT_EQ(groups.FindGroup("SFX_User"), &bank.m_Groups[1]);
+    EXPECT_EQ(groups.FindGroup("SFX"), nullptr);
+    EXPECT_EQ(groups.FindGroup("Movie"), nullptr);
+    EXPECT_FLOAT_EQ(bank.m_Groups[1].m_CalculatedValues.m_fVolumeAttenuation, 1.0f);
+    Glacier::ZOption option;
+    option.m_sOption = Glacier::zstring("Audio_Volume_Sfx");
+    EXPECT_EQ(option.m_pOptionInterface, options);
+    for (const int value : {0, 50, 100})
+    {
+        option.SetOptionValue(value);
+        EXPECT_EQ(option.GetOptionValue(), value);
+        EXPECT_FLOAT_EQ(bank.m_Groups[1].m_Values.m_fVolumeAttenuation, value * 0.01f);
+        EXPECT_FLOAT_EQ(bank.m_Groups[2].m_CalculatedValues.m_fVolumeAttenuation, value * 0.01f);
+    }
+}
+
+TEST_F(MenuListRegressionTest, AudioGroupPitchInheritanceUsesMasterPitchFlagNotFade)
+{
+    PackedAudioOptionsBank bank;
+    Glacier::ZDllSoundWintel soundDll;
+    soundDll.m_pPackedData = reinterpret_cast<char*>(&bank);
+    soundDll.m_lPackedDataSize = sizeof(bank);
+    ScopedValue<Glacier::ZDllBase*> soundBinding(SysInterface().m_pSoundDll, &soundDll);
+    Glacier::IAudioUserOptions options;
+    bank.m_Groups[0].m_Values.m_fVolumeAttenuation = 0.5f;
+    bank.m_Groups[0].m_Values.m_fPitch = 100.0f;
+    bank.m_Groups[1].m_Values.m_fPitch = 200.0f;
+    bank.m_Groups[2].m_Values.m_fPitch = 300.0f;
+    bank.m_Groups[2].m_bUseMasterPitch = true;
+    options.SetGroupVolume("SFX_User", 0.5f);
+    EXPECT_FLOAT_EQ(bank.m_Groups[2].m_CalculatedValues.m_fVolumeAttenuation, 0.25f);
+    EXPECT_FLOAT_EQ(bank.m_Groups[2].m_CalculatedValues.m_fPitch, 600.0f);
+    bank.m_Groups[2].m_bUseMasterPitch = false;
+    bank.m_Groups[2].m_bUseFade = true;
+    options.SetGroupVolume("SFX_User", 0.5f);
+    EXPECT_FLOAT_EQ(bank.m_Groups[2].m_CalculatedValues.m_fPitch, 300.0f);
+}
+
 TEST_F(MenuControlListTest, CancelTakesPriorityOverDefaultReset)
 {
     Hitman::ZButtonConfigurationList list;
@@ -766,4 +1043,221 @@ TEST_F(MenuControlListTest, CancelTakesPriorityOverDefaultReset)
         EXPECT_EQ(GameData().m_LevelLinking.m_sProfile.m_aBindings[i].iDevice, 42 + i);
         EXPECT_EQ(GameData().m_LevelLinking.m_sProfile.m_aBindings[i].iControl, -1);
     }
+}
+
+#include <Glacier/EventBase/ZEventBuffer.h>
+#include <Glacier/GUI/ZWINDOWS.h>
+#include <Glacier/GUI/XMLInterface/Elements/ZGUISlider.h>
+#include <Glacier/GUI/XMLInterface/ZXMLGUISystem.h>
+#include <Glacier/ZMessageResolver.h>
+
+namespace
+{
+    class MenuAudioSliderRoutingTest : public MenuListRegressionTest
+    {
+    protected:
+        void SetUp() override
+        {
+            m_PreviousGeomBuffer = Glacier::ZGeomBuffer::m_Instance;
+            m_PreviousEventBuffer = Glacier::ZEventBuffer::m_Instance;
+            m_PreviousDeleteType = Glacier::ZGeomBuffer::m_lDeleteGeomType;
+            MenuListRegressionTest::SetUp();
+            // Scene loading normally resolves these before event dispatch. Command
+            // checks CreateViews even when handling a window notification (0x8000).
+            Glacier::ZMessageResolver::ResolveAll();
+            EngineData().m_pGeomBuffer = ZUniMemory::New<Glacier::ZGeomBuffer>(
+                sizeof(Glacier::ZBaseGeom) * 6, 4096, 512, 4096);
+
+            m_Windows = MakeGeom<Glacier::ZWINDOWS>();
+            m_Windows->m_pControlInFocus = nullptr;
+            m_Windows->m_bFadeEnabled = false;
+            auto* owner = MakeGeom<Glacier::ZWINDOW>();
+            owner->m_pSystem = m_Windows;
+            m_Slider = MakeGeom<Glacier::ZSlider>();
+            m_Slider->m_pSystem = m_Windows;
+            m_Slider->m_rOwner = owner->GetRef();
+            m_Slider->m_dwControlState = 1;
+            m_Slider->m_fSlideSize = 200.0f;
+            m_Slider->m_dwButtonWidth = 12;
+            m_Slider->m_rButton = MakeGeom<Glacier::ZBUTTON>()->GetRef();
+            m_Slider->SetRange(0, 100);
+
+            m_GUI = static_cast<Glacier::ZXMLGUISystem*>(
+                Glacier::ZBaseConRout::GetFactory().Create("ZXMLGUISystem"));
+            ASSERT_NE(m_GUI, nullptr);
+            // Skip camera/XML initialization, not event dispatch: attach the real
+            // factory event and use ActivateMenu's exact slider subscription.
+            m_GUI->m_Status = Glacier::ZEventBase::STATUS_OK;
+            owner->AttachEvent(*m_GUI);
+            m_Windows->AddSubscriber(Glacier::ZWN_SLIDERCHANGE, 0, owner, 10.0f, false);
+            auto* menu = GameData().m_pMenuElements;
+            menu->m_pXMLGUISystem = m_GUI;
+            m_Element = ZUniMemory::New<Glacier::ZGUISlider>();
+            m_Element->m_pSlider = m_Slider;
+            m_PreviousElementCount = menu->m_iNumOfGUIBaseType;
+            m_Element->m_iIndex = menu->AddGUIBase(m_Element, Glacier::ZMenuElements::EGUI_ELEMENT);
+            m_Slider->SetControlId(m_Element->m_iIndex);
+        }
+
+        void TearDown() override
+        {
+            GameData().m_pMenuElements->m_iNumOfGUIBaseType = m_PreviousElementCount;
+            GameData().m_pMenuElements->m_pXMLGUISystem = nullptr;
+            ZUniMemory::Delete(m_Element);
+            if (m_GUI)
+                m_GUI->Delete();
+            for (auto* geom : m_Geoms)
+            {
+                if (!geom)
+                    continue;
+                auto* base = geom->BaseGeom();
+                base->m_lControl |= 0x80000000u;
+                ZUniMemory::Delete(geom);
+                base->m_pExtraGeom = nullptr;
+                base->~ZBaseGeom();
+            }
+            // Engine teardown calls FreeMsgValues, clearing the global resolvers
+            // before the next fixture creates its own message registry.
+            MenuListRegressionTest::TearDown();
+            Glacier::ZGeomBuffer::m_Instance = m_PreviousGeomBuffer;
+            Glacier::ZEventBuffer::m_Instance = m_PreviousEventBuffer;
+            Glacier::ZGeomBuffer::m_lDeleteGeomType = m_PreviousDeleteType;
+        }
+
+        template <typename T>
+        T* MakeGeom()
+        {
+            auto* base = znew_placement(EngineData().m_pGeomBuffer->AllocBaseGeom());
+            auto* geom = ZUniMemory::New<T>("audio-slider-routing", base);
+            geom->m_pGroupFirst = geom->m_pGroupLast = nullptr;
+            geom->m_NrAttachGeom = 0;
+            m_Geoms[m_iNumGeoms++] = geom;
+            return geom;
+        }
+
+        Hitman::ZHM3Options* Options()
+        {
+            return static_cast<Hitman::ZHM3MenuElements*>(GameData().m_pMenuElements)->m_pHM3Options;
+        }
+
+        void BindOption(const char* option)
+        {
+            const char* attributes[]{"Name", "Volume", "Option", option,
+                "LowerBound", "0", "UpperBound", "100", "Step", "1", nullptr};
+            m_Element->readParams(attributes, GameData().m_pMenuElements);
+            EXPECT_EQ(m_Element->m_pOptionInterface, Options());
+        }
+
+        Glacier::ZWINDOWS* m_Windows{};
+        Glacier::ZSlider* m_Slider{};
+        Glacier::ZXMLGUISystem* m_GUI{};
+        Glacier::ZGUISlider* m_Element{};
+
+    private:
+        Glacier::ZGEOM* m_Geoms[4]{};
+        int m_iNumGeoms{};
+        int32_t m_PreviousElementCount{};
+        Glacier::ZGeomBuffer* m_PreviousGeomBuffer{};
+        Glacier::ZEventBuffer* m_PreviousEventBuffer{};
+        uint32_t m_PreviousDeleteType{};
+    };
+}
+
+TEST_F(MenuAudioSliderRoutingTest, UserInputRoutesThroughXMLBindingToAllFiveAudioGroups)
+{
+    PackedAudioOptionsBank bank;
+    Glacier::ZDllSoundWintel soundDll;
+    soundDll.m_pPackedData = reinterpret_cast<char*>(&bank);
+    soundDll.m_lPackedDataSize = sizeof(bank);
+    ScopedValue<Glacier::ZDllBase*> soundBinding(SysInterface().m_pSoundDll, &soundDll);
+    Options()->ReadGamerDefaults();
+    // Reuse the exposed group's address; FindGroup resolves its name on every call.
+    bank.m_Groups[2].m_NameOffset = offsetof(PackedAudioOptionsBank, m_Names) + 24;
+    std::strcpy(bank.m_Names + 24, "Leaf");
+    const char* optionNames[]{"Audio_Volume_Sfx", "Audio_Volume_Dialog", "Audio_Volume_Music",
+        "Audio_Volume_Ambience", "Audio_Volume_Movie"};
+    const char* groupNames[]{"SFX_User", "Dialog_User", "Music_User", "Ambient_User", "Movie"};
+    for (int i = 0; i < 5; ++i)
+    {
+        SCOPED_TRACE(optionNames[i]);
+        std::strcpy(bank.m_Names + 7, groupNames[i]);
+        BindOption(optionNames[i]);
+        ASSERT_TRUE(m_Element->m_bSyncOption);
+        for (const int value : {0, 50, 100})
+        {
+            ASSERT_TRUE(m_Slider->SetValue(value ? value - 1 : 1, false));
+            // No direct option setter or direct OnSliderChange call: real input
+            // runs Update -> NotifyChange -> subscribers -> attached GUI event.
+            ASSERT_TRUE(m_Slider->OnKeyPress(value ? 126 : 125));
+            EXPECT_EQ(m_Slider->GetValue(), value);
+            EXPECT_EQ(m_Element->GetOptionValue(), value);
+            EXPECT_FLOAT_EQ(Options()->m_pConfiguration->GetGenericFloat(optionNames[i], -1.0f),
+                static_cast<float>(value));
+            EXPECT_FLOAT_EQ(bank.m_Groups[1].m_Values.m_fVolumeAttenuation, value * 0.01f);
+            EXPECT_FLOAT_EQ(bank.m_Groups[2].m_CalculatedValues.m_fVolumeAttenuation, value * 0.01f);
+        }
+    }
+}
+
+TEST_F(MenuAudioSliderRoutingTest, SyncSuppressionIsTransientAndInvalidateKeepsPCNotificationOrder)
+{
+    PackedAudioOptionsBank bank;
+    Glacier::ZDllSoundWintel soundDll;
+    soundDll.m_pPackedData = reinterpret_cast<char*>(&bank);
+    soundDll.m_lPackedDataSize = sizeof(bank);
+    ScopedValue<Glacier::ZDllBase*> soundBinding(SysInterface().m_pSoundDll, &soundDll);
+    Options()->ReadGamerDefaults();
+    BindOption("Audio_Volume_Sfx");
+    Options()->m_pConfiguration->SetGenericOptionValue<float>("Audio_Volume_Sfx", 50.0f);
+    ASSERT_TRUE(m_Slider->SetValue(50, false));
+    m_Element->m_bSyncOption = false;
+    ASSERT_TRUE(m_Slider->OnKeyPress(126));
+    EXPECT_EQ(m_Slider->GetValue(), 51);
+    EXPECT_EQ(m_Element->GetOptionValue(), 50);
+    EXPECT_FLOAT_EQ(bank.m_Groups[1].m_Values.m_fVolumeAttenuation, 1.0f);
+
+    m_Element->m_bSyncOption = true;
+    ASSERT_TRUE(m_Slider->OnKeyPress(126));
+    EXPECT_EQ(m_Element->GetOptionValue(), 52);
+    EXPECT_FLOAT_EQ(bank.m_Groups[2].m_CalculatedValues.m_fVolumeAttenuation, 0.52f);
+
+    Options()->m_pConfiguration->SetGenericOptionValue<float>("Audio_Volume_Sfx", 25.0f);
+    // PC 0x562020 notifies before suppressing the text-only SetValue call.
+    m_Element->Invalidate();
+    EXPECT_EQ(m_Slider->GetValue(), 25);
+    EXPECT_FLOAT_EQ(bank.m_Groups[2].m_CalculatedValues.m_fVolumeAttenuation, 0.25f);
+    EXPECT_TRUE(m_Element->m_bSyncOption);
+    ASSERT_TRUE(m_Slider->OnKeyPress(126));
+    EXPECT_EQ(m_Element->GetOptionValue(), 26);
+    EXPECT_FLOAT_EQ(bank.m_Groups[2].m_CalculatedValues.m_fVolumeAttenuation, 0.26f);
+
+    ASSERT_TRUE(m_Slider->SetValue(17, false));
+    m_Slider->m_bTracking = true;
+    EXPECT_FALSE(m_Slider->OnStateChanged(m_Slider->m_rButton, 1));
+    EXPECT_FALSE(m_Slider->m_bTracking);
+    EXPECT_EQ(m_Element->GetOptionValue(), 17);
+    EXPECT_FLOAT_EQ(bank.m_Groups[2].m_CalculatedValues.m_fVolumeAttenuation, 0.17f);
+}
+
+TEST_F(MenuAudioSliderRoutingTest, UserChangesApplyImmediatelyAndCancelRestoresAudioBackup)
+{
+    PackedAudioOptionsBank bank;
+    Glacier::ZDllSoundWintel soundDll;
+    soundDll.m_pPackedData = reinterpret_cast<char*>(&bank);
+    soundDll.m_lPackedDataSize = sizeof(bank);
+    ScopedValue<Glacier::ZDllBase*> soundBinding(SysInterface().m_pSoundDll, &soundDll);
+    Options()->ReadGamerDefaults();
+    BindOption("Audio_Volume_Sfx");
+    m_GUI->m_bWindowPush = true;
+    m_Element->ZOption::Setup(nullptr, nullptr, nullptr);
+    EXPECT_EQ(m_Element->m_iBackup, 100);
+    ASSERT_TRUE(m_Slider->SetValue(1, false));
+    ASSERT_TRUE(m_Slider->OnKeyPress(125));
+    EXPECT_EQ(m_Element->GetOptionValue(), 0);
+    EXPECT_FLOAT_EQ(bank.m_Groups[2].m_CalculatedValues.m_fVolumeAttenuation, 0.0f);
+
+    m_Element->Cancel();
+    EXPECT_EQ(m_Element->GetOptionValue(), 100);
+    EXPECT_FLOAT_EQ(bank.m_Groups[2].m_CalculatedValues.m_fVolumeAttenuation, 1.0f);
+    EXPECT_TRUE(Options()->m_bFeedback);
 }

@@ -117,13 +117,27 @@ namespace Glacier
     void ZSynthWintel::InstallWaveHeaders(int _size, const char* _fileName)
     {
         m_pWaveHeaders = static_cast<char*>(ZUniMemory::Allocate(_size));
-        g_pSysFile->Load(_fileName, m_pWaveHeaders, _size, 0, false);
+        const int loaded = g_pSysFile->Load(_fileName, m_pWaveHeaders, _size, 0, false);
+        if (loaded != _size)
+        {
+            char directory[MAX_PATH]{};
+            GetCurrentDirectoryA(sizeof(directory), directory);
+            std::fprintf(stderr, "Audio: wave-header load failed: file='%s' expected=%d loaded=%d cwd='%s'\n",
+                _fileName, _size, loaded, directory);
+        }
     }
 
     void ZSynthWintel::InstallWaves(int _size, const char* _fileName)
     {
         m_pWaveData = static_cast<char*>(ZUniMemory::Allocate(_size));
-        g_pSysFile->Load(_fileName, m_pWaveData, _size, 0, false);
+        const int loaded = g_pSysFile->Load(_fileName, m_pWaveData, _size, 0, false);
+        if (loaded != _size)
+        {
+            char directory[MAX_PATH]{};
+            GetCurrentDirectoryA(sizeof(directory), directory);
+            std::fprintf(stderr, "Audio: wave-data load failed: file='%s' expected=%d loaded=%d cwd='%s'\n",
+                _fileName, _size, loaded, directory);
+        }
     }
 
     void ZSynthWintel::CommitFrame()

@@ -551,7 +551,9 @@ namespace Glacier
                     groupedThisFrame = 0;
                 }
 
-                if (wave && wave->m_lDataOffset && (!groupMode || groupedThisFrame < m_lMaxNumGroupedPlaying))
+                if (wave && wave->m_lDataOffset &&
+                    (m_pStreamer || static_cast<int8_t>(wave->m_iFlags) >= 0) &&
+                    (!groupMode || groupedThisFrame < m_lMaxNumGroupedPlaying))
                 {
                     _ZSoundBuffer* buffer = nullptr;
                     if (start->m_lBufferId > 0 && start->m_lBufferId < 127)

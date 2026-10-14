@@ -2,6 +2,7 @@
 #include <Glacier/ZUniAssert.h>
 
 #include <Windows.h>
+#include <cstdio>
 
 namespace Glacier
 {
@@ -81,8 +82,17 @@ namespace Glacier
     {
         if (!*_fileName)
             return 0;
-        return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(CreateFileA(_fileName, GENERIC_READ,
-            FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)));
+        const HANDLE file = CreateFileA(_fileName, GENERIC_READ,
+            FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+        {
+            const DWORD error = GetLastError();
+            char directory[MAX_PATH]{};
+            GetCurrentDirectoryA(sizeof(directory), directory);
+            std::fprintf(stderr, "Audio: stream open failed: file='%s' error=%lu cwd='%s'\n",
+                _fileName, static_cast<unsigned long>(error), directory);
+        }
+        return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(file));
     }
 
     bool ZIOStreamerWintel::Busy()

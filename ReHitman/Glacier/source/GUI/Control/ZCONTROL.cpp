@@ -3,6 +3,7 @@
 #include <Glacier/GUI/ZWINOBJ.h>
 #include <Glacier/GUI/ZWINDOWS.h>
 #include <Glacier/Audio/ZSDOwner.h>
+#include <Glacier/Data/ZGameData.h>
 #include <Glacier/RTP/VirtualTables.h>
 
 namespace Glacier
@@ -227,7 +228,14 @@ namespace Glacier
     bool ZCONTROL::OnKeyPress(uint32_t key)
     {
         ZCONTROL* pNext = key == 0x7B ? GetNextFocus(Down) : key == 0x7C ? GetNextFocus(Up) : key == 0x7D ? GetNextFocus(Left) : key == 0x7E ? GetNextFocus(Right) : nullptr;
-        if (pNext) GetSystem()->SetFocusedControl(pNext);
+        if (pNext)
+        {
+            GetSystem()->SetFocusedControl(pNext);
+            // PC 0x554400 plays the navigation entry only when focus can move.
+            auto& sounds = g_pGameData->GetAudioOSDInterface();
+            sounds.PlaySound(4);
+            sounds.AllowSounds();
+        }
         return false;
     }
     bool ZCONTROL::OnKeyRepeat(uint32_t) { return false; }

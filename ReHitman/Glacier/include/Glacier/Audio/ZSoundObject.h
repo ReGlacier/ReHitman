@@ -63,15 +63,19 @@ namespace Glacier
 
         void SetVolumeDistance(float _volume) { m_fVolumeDistance = _volume; }
         float GetVolumeDistance() const { return m_fVolumeDistance; }
-        void SetVolumeAttenuation(float _volume) { m_fVolumeAttenuation[0] = _volume; }
+        // PC 0x4C5230 clamps each attenuation channel, including fade updates.
+        void SetVolumeAttenuation(float _volume)
+        {
+            m_fVolumeAttenuation[0] = _volume > 1.0f ? 1.0f : (_volume < 0.0f ? 0.0f : _volume);
+        }
         float GetVolumeAttenuation() const { return m_fVolumeAttenuation[0]; }
-        float GetCalculatedVolumeAttenuation() const { return m_fVolumeAttenuation[1]; }
+        float GetCalculatedVolumeAttenuation() const;
         void SetPitch(int _pitch) { m_lPitch = _pitch; }
         int GetPitch() const { return m_lPitch; }
         int GetCalculatedPitch() const { return m_lPitch + m_lDeltaPitch; }
         void SetPan(int _pan) { m_lPan = _pan; }
         int GetPan() const { return m_lPan; }
-        void SetMinDistance(float _distance) { m_fMinDist = _distance; }
+        void SetMinDistance(float _distance);
         float GetMinDistance() const { return m_fMinDist; }
         void SetMinDistanceFactor(float _factor) { m_fMinDistFactor = _factor; }
         float GetMinDistanceFactor() const { return m_fMinDistFactor; }
@@ -99,9 +103,13 @@ namespace Glacier
         void SetCalculatedPriority(float _priority) { m_fPrio = _priority; }
         void SetAutoDelete(bool _enabled);
         bool HasAutoDelete() const { return (m_lSoundFlags & 2) != 0; }
-        void SetSoundIdx(int _sound) { m_rSound = _sound; }
+        void SetSoundIdx(int _sound);
         int GetSoundIdx() const { return m_rSound; }
+        void SetOrigSoundIdx(int _sound);
         int GetOrigSoundIdx() const { return m_lOrigSound; }
+        // Leaf Sound setup: PC 0x4FB540 and its property-only helper 0x4FA370.
+        void ConfigureSound(const SSound* sound);
+        void SetupSoundProps(const SSound& sound);
         void SetLoops(uint8_t _loops) { m_lLoops = _loops; }
         uint8_t GetLoops() const { return m_lLoops; }
         void SetLooping(bool _enabled);
@@ -132,12 +140,17 @@ namespace Glacier
         void UpdateWorldTrans();
         void CallHooks();
         void ClearHooks();
+        bool Start();
         void Stop();
         void Stopped();
         void NotifyStarted();
         void AddNotifyTarget(ZREF rTarget);
         void AddNotifyStarted(ZREF rTarget);
 
+    private:
+        void SetupControllers(ZAudioTypeBase::ZPackedBase& packed, bool reset);
+
+    public:
         // members
         // PC ctor clears count at 0; dtor frees count pointers from 4, ending before controllers at 0x24.
         ZStackArray<8, IFunctor*> m_HookStorage;

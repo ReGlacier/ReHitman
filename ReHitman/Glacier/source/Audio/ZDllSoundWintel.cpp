@@ -3,15 +3,27 @@
 #include <Glacier/Audio/GlobalsWintel.h>
 #include <Glacier/Audio/ZSynthDS.h>
 #include <Glacier/System/ZSysInterface.h>
+#include <Glacier/System/CConfiguration.h>
 #include <Glacier/ZUniMemory.h>
 
+#include <algorithm>
+#include <cstdlib>
 #include <cstring>
+
+#ifdef min
+#   undef min
+#endif
+
+#ifdef max
+#   undef max
+#endif
 
 namespace Glacier
 {
     namespace
     {
         SSynthCaps g_DirectSoundCaps{};
+        bool g_DirectSoundHardware = false;
         char g_MetaMemory[8 * 0x1000]{};
 
         DWORD WINAPI SynthThread(void* _parameter)
@@ -74,22 +86,29 @@ namespace Glacier
 
     void ZDllSoundWintel::Initialize()
     {
+        ZASSERT(m_lNumSynths == 0);
+        m_bEnvMorph = !g_pSysInterface->GetOption("NoEnvMorph", nullptr);
+        char* option = nullptr;
+        const bool enableDirectSound = !g_pSysInterface->GetOption("EnableDirectSound", &option) ||
+            !option || std::atoi(option) != 0;
         ZSynthDS probe;
-        if (probe.Probe())
+        if (enableDirectSound && probe.Probe())
         {
             g_DirectSoundCaps = *probe.GetCaps();
             g_DirectSoundCaps.m_lIndex = 0;
+            g_DirectSoundHardware = probe.m_bEnableHardware;
             m_lNumSynths = 1;
         }
 
-        // TODO: Finish this place after ZSynthOpenAL will be reversed
+        // TODO: Finish me after ZSynthOpenAL::Probe reversed
         // Probe and append the OpenAL synthesizer capabilities here.
 
-        // TODO: Finish this place after ZSynthDP will be reversed
+        // TODO: Finish me after ZSynthDP::Probe reversed
         // Probe and append the DieselPower synthesizer capabilities here.
 
         g_hSoundEngineReady = CreateEventA(nullptr, false, true, nullptr);
         g_hCmdFrameProcessed = CreateEventA(nullptr, true, true, nullptr);
+        ZDllSound::Initialize();
     }
 
     bool ZDllSoundWintel::InstallSynthesizer()
@@ -100,10 +119,27 @@ namespace Glacier
         FreeSynth();
         m_pSynth = ZUniMemory::New<ZSynthDS>();
         m_lSelectedSynth = 0;
+
+        auto* configuration = g_pSysInterface->GetConfiguration();
+        int numBuffers = configuration ? configuration->GetGenericInt("NumSoundBuffers", 0) : 0;
+        char* option = nullptr;
+        if (g_pSysInterface->GetOption("NumSoundBuffers", &option) && option)
+            numBuffers = std::atoi(option);
+        if (!numBuffers)
+            numBuffers = g_DirectSoundCaps.m_lMaxBuffers;
+        numBuffers = std::min(std::max(numBuffers, 4), g_DirectSoundCaps.m_lMaxBuffers);
+
+        const bool forceSoftware = configuration && configuration->GetGenericInt("ForceSoftBuffers", 0) != 0;
+        m_pSynth->SetNumBuffers(numBuffers - 4);
+        m_pSynth->SetUseEAX(configuration && configuration->GetGenericInt("UseEAX", 1) != 0 &&
+            !forceSoftware && !g_pSysInterface->GetOption("EaxDisable", nullptr));
+        // PC keeps the probe's hardware capability when creating the playback synth.
+        static_cast<ZSynthDS*>(m_pSynth)->EnableHardWare(g_DirectSoundHardware && !forceSoftware);
         m_pSynth->m_pPoseDestAddr = m_pMetaMemory;
 
         if (!m_pSynth->Initialize())
         {
+            m_pSynth->Free();
             ZUniMemory::Delete(m_pSynth);
             m_pSynth = nullptr;
             return false;
@@ -204,6 +240,7 @@ namespace Glacier
             Sleep(0);
 
         InitFrame();
+        m_pSynthCmd = m_pSynthCmdBuffer;
         auto* stop = reinterpret_cast<SSynthCmdBase*>(m_pSynthCmd);
         stop->m_lType = 0x1000;
         stop->m_lSize = sizeof(SSynthCmdBase);
@@ -233,7 +270,7 @@ namespace Glacier
 
     void ZDllSoundWintel::ProcessSynthCmdArray()
     {
-        if (!m_pSynth)
+        if (!m_pSynth || !FrameReady())
             return;
 
         char* command = GetSynthCmdArray();

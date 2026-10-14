@@ -98,10 +98,8 @@ namespace Glacier
         ZSoundObject* pSoundObject = _pUseMe;
         if (pSoundObject)
         {
-            pSoundObject->m_lOrigSound = soundIndex;
-
-            // TODO: Finish this place after ZSoundObject::Start will be reversed
-            // ZSoundObject::Start(pSoundObject);
+            pSoundObject->SetOrigSoundIdx(soundIndex);
+            pSoundObject->Start();
         }
         else
         {
@@ -142,11 +140,10 @@ namespace Glacier
         {
             _pUseMe->m_vLocalPos = _locationGeom->Pos();
             _pUseMe->m_vLocalOrient = _locationGeom->Mat().data;
-            _pUseMe->m_lOrigSound = soundIndex;
+            // PC 0x4C3A60 replaces the packed sound/controllers before restarting the pooled object.
+            _pUseMe->SetOrigSoundIdx(soundIndex);
             _pUseMe->m_rParent = _locationGeom->GetRef();
-
-            // TODO: Finish this place after ZSoundObject::Start will be reversed
-            // ZSoundObject::Start(_pUseMe);
+            _pUseMe->Start();
         }
         else
         {

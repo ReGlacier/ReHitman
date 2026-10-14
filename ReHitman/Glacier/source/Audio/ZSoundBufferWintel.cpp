@@ -22,88 +22,126 @@ namespace Glacier
             11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623,
             27086, 29794, 32767};
 
-        bool ReadADPCMWord(SDecodeInfo& _info, uint32_t& _word)
+        int GetADPCMReadSize(int _samples, int _samplesPerBlock, int _wordsPerBlock)
         {
-            if (_info.m_lBytesLeft < 4)
+            int size = 4 * (_samples / _samplesPerBlock) * (_wordsPerBlock + 1);
+            const int tail = _samples % _samplesPerBlock;
+            if (tail)
+                size += (((tail + 6) >> 1) & ~3) + 4;
+            return size;
+        }
+
+        bool ReadADPCMWord(SDecodeInfo& _info, uint32_t& _word, int _requestedBytes)
+        {
+            if (!_info.m_lBytesLeft)
             {
                 if (!_info.m_pStream)
                     return false;
                 char* data = nullptr;
                 int bytesRead = 0;
-                _info.m_pStream->ReadFromStream(&data, 0x4000, bytesRead);
+                _info.m_pStream->ReadFromStream(&data, _requestedBytes, bytesRead);
+                _info.m_lBytesLeft = bytesRead;
+                _info.m_pSource = reinterpret_cast<int32_t*>(data);
                 if (!bytesRead)
                     return false;
-                _info.m_pSource = reinterpret_cast<int32_t*>(data);
-                _info.m_lBytesLeft = bytesRead;
             }
             _word = static_cast<uint32_t>(*_info.m_pSource++);
             _info.m_lBytesLeft -= 4;
             return true;
         }
 
-        int CopyWaveDataADPCM(SDecodeInfo& _info, int16_t* _destination, const void* _source,
-            bool _loop, int _wordsPerBlock, int _totalSamples, int _requestedSamples)
+        int CopyWaveDataADPCM(SDecodeInfo& _info, int16_t* _destination,
+            bool _loop, int _samplesPerBlock, int _wordsPerBlock, int _totalSamples, int _requestedSamples)
         {
-            if (!_info.m_pSource && _source)
-                _info.m_pSource = reinterpret_cast<int32_t*>(const_cast<void*>(_source));
-
             int remaining = _requestedSamples;
             while (remaining)
             {
                 if (!_info.m_Loop)
                 {
+                    const int samples = (std::min)(remaining, _totalSamples - _info.m_dwSampleCnt);
                     uint32_t header = 0;
-                    if (!ReadADPCMWord(_info, header))
-                        break;
+                    if (!ReadADPCMWord(_info, header, GetADPCMReadSize(samples, _samplesPerBlock, _wordsPerBlock)))
+                        return remaining;
                     _info.m_Previous = static_cast<int16_t>(header);
-                    _info.m_Index = std::clamp(static_cast<int>((header >> 16) & 0xFF), 0, 88);
+                    _info.m_Index = (header >> 16) & 0xFF;
                     _info.m_Loop = 1;
                     _info.m_ByteSample = 0;
                     *_destination++ = static_cast<int16_t>(_info.m_Previous);
                     ++_info.m_dwSampleCnt;
                     --remaining;
-                    if (!remaining)
-                        break;
                 }
 
-                if (_info.m_dwSampleCnt >= _totalSamples)
+                int samplesInBlock = 8 * (_wordsPerBlock - _info.m_Loop + 1);
+                while (_info.m_Loop < _wordsPerBlock + 1 && _info.m_dwSampleCnt < _totalSamples)
                 {
-                    if (!_loop)
+                    while (_info.m_ByteSample < 8)
                     {
-                        std::memset(_destination, 0, remaining * sizeof(int16_t));
-                        break;
+                        if (!remaining)
+                            return 0;
+                        if (!_info.m_ByteSample)
+                        {
+                            const int samples = (std::min)(remaining, _totalSamples - _info.m_dwSampleCnt);
+                            const int readSize = samples > samplesInBlock
+                                ? GetADPCMReadSize(samples - samplesInBlock, _samplesPerBlock, _wordsPerBlock)
+                                : ((samples + 7) >> 1) & ~3;
+                            if (!ReadADPCMWord(_info, _info.m_dwSamples, readSize))
+                                return remaining;
+                        }
+                        const int nibble = (_info.m_dwSamples >> (4 * _info.m_ByteSample)) & 0xF;
+                        const int step = ADPCMStepTable[_info.m_Index];
+                        int delta = step >> 3;
+                        if (nibble & 4) delta += step;
+                        if (nibble & 2) delta += step >> 1;
+                        if (nibble & 1) delta += step >> 2;
+                        if (nibble & 8) delta = -delta;
+
+                        _info.m_Previous = std::clamp(_info.m_Previous + delta, -32768, 32767);
+                        const int magnitude = nibble & 7;
+                        _info.m_Index = std::clamp(_info.m_Index + (magnitude >= 4 ? 2 * magnitude - 6 : -1), 0, 88);
+                        *_destination++ = static_cast<int16_t>(_info.m_Previous);
+                        ++_info.m_dwSampleCnt;
+                        --remaining;
+                        if (_info.m_dwSampleCnt == _totalSamples && _loop)
+                            break;
+                        ++_info.m_ByteSample;
                     }
-                    _info.m_Previous = 0;
-                    _info.m_Index = 0;
-                    _info.m_Loop = 0;
+                    if (_info.m_dwSampleCnt == _totalSamples && _loop)
+                        break;
+                    samplesInBlock -= 8;
+                    ++_info.m_Loop;
                     _info.m_ByteSample = 0;
-                    _info.m_dwSampleCnt = 0;
-                    _info.m_lBytesLeft = 0;
+                }
+                if (_info.m_Loop >= _wordsPerBlock + 1)
+                {
+                    _info.m_Loop = 0;
                     continue;
                 }
-
-                if (!_info.m_ByteSample && !ReadADPCMWord(_info, _info.m_dwSamples))
-                    break;
-                const int nibble = (_info.m_dwSamples >> (4 * _info.m_ByteSample)) & 0xF;
-                const int step = ADPCMStepTable[_info.m_Index];
-                int delta = step >> 3;
-                if (nibble & 4) delta += step;
-                if (nibble & 2) delta += step >> 1;
-                if (nibble & 1) delta += step >> 2;
-                if (nibble & 8) delta = -delta;
-
-                _info.m_Previous = std::clamp(_info.m_Previous + delta, -32768, 32767);
-                const int magnitude = nibble & 7;
-                _info.m_Index = std::clamp(_info.m_Index + (magnitude >= 4 ? 2 * magnitude - 6 : -1), 0, 88);
-                *_destination++ = static_cast<int16_t>(_info.m_Previous);
-                ++_info.m_dwSampleCnt;
-                --remaining;
-
-                if (++_info.m_ByteSample == 8)
+                if (!_loop)
                 {
-                    _info.m_ByteSample = 0;
-                    if (++_info.m_Loop >= _wordsPerBlock + 1)
-                        _info.m_Loop = 0;
+                    std::memset(_destination, 0, remaining * sizeof(int16_t));
+                    return remaining;
+                }
+
+                _info.m_Previous = 0;
+                _info.m_Index = 0;
+                _info.m_Loop = 0;
+                _info.m_ByteSample = 0;
+                _info.m_dwSampleCnt = 0;
+                _info.m_lBytesLeft = 0;
+                if (_info.m_pStream)
+                {
+                    // PC 0x4CEE50 skips the unused, word-aligned tail of the final ADPCM block.
+                    const int blocks = (_samplesPerBlock + _totalSamples - 1) / _samplesPerBlock;
+                    const int padding = (blocks * (_samplesPerBlock - 1) -
+                        ((_totalSamples - blocks + 7) & ~7)) >> 1;
+                    char* data = nullptr;
+                    int skipped = 0;
+                    _info.m_pStream->ReadFromStream(&data, padding, skipped);
+                    if (skipped < padding)
+                    {
+                        int skippedRemainder = 0;
+                        _info.m_pStream->ReadFromStream(&data, padding - skipped, skippedRemainder);
+                    }
                 }
             }
             return remaining;
@@ -193,7 +231,7 @@ namespace Glacier
         if (m_eBufferType == SBT_NORMAL)
         {
             residentSource = static_cast<ZSynthWintel*>(m_pSoundCon)->GetWaveform(m_rWave->m_lDataOffset);
-            residentSize = m_rWave->m_lPackedSize;
+            residentSize = m_rWave->m_lDataSize;
         }
 
         if (m_rWave->m_iDataType == 4096)
@@ -216,38 +254,42 @@ namespace Glacier
         case 17:
         {
             SDecodeInfo* decodeInfo = &m_Inf;
+            decodeInfo->m_pStream = m_pStream;
             ZBufferGroup* group = nullptr;
-            if (m_dwBufferType)
+            if (m_lGroupType)
             {
                 group = m_pStream->m_pUserData;
                 decodeInfo = &group->m_DecodeInfo;
                 decodeInfo->m_pStream = m_pStream;
             }
 
+            const int wordsPerBlock = static_cast<int>(m_rWave->m_lNumChannels *
+                m_rWave->m_lBlockAlign / 4) - 1;
             if (m_eBufferType == SBT_NORMAL)
             {
                 decodeInfo->m_pSource = reinterpret_cast<int32_t*>(const_cast<char*>(residentSource));
                 decodeInfo->m_lBytesLeft = m_rWave->m_lPackedSize;
+                // PC 0x4D1F10 passes the sample rate, not samples-per-block, for resident data.
+                CopyWaveDataADPCM(*decodeInfo, static_cast<int16_t*>(buffer1), false,
+                    m_rWave->m_lSampleRate, wordsPerBlock, m_rWave->m_lNumSamples,
+                    m_lBufferSize / (2 * m_rWave->m_lNumChannels));
             }
-
-            if (m_dwBufferType == 2)
+            else if (m_lGroupType == 2)
                 std::memcpy(buffer1, group->m_Layers[0].m_pLayerData, requestedSize);
             else
             {
-                const int wordsPerBlock = static_cast<int>(m_rWave->m_lNumChannels *
-                    m_rWave->m_lBlockAlign / 4) - 1;
                 int remaining = CopyWaveDataADPCM(*decodeInfo, static_cast<int16_t*>(buffer1),
-                    residentSource, m_bLooping, wordsPerBlock, m_rWave->m_lNumSamples, size1 / 2);
+                    m_bLooping, m_rWave->m_lSamplesPerBlock, wordsPerBlock, m_rWave->m_lNumSamples, size1 / 2);
                 if (remaining && !buffer2)
                     std::memset(static_cast<int16_t*>(buffer1) + size1 / 2 - remaining,
                         0, remaining * sizeof(int16_t));
                 else if (buffer2 && !remaining)
-                    CopyWaveDataADPCM(*decodeInfo, static_cast<int16_t*>(buffer2), residentSource,
-                        m_bLooping, wordsPerBlock, m_rWave->m_lNumSamples, size2 / 2);
+                    CopyWaveDataADPCM(*decodeInfo, static_cast<int16_t*>(buffer2), m_bLooping,
+                        m_rWave->m_lSamplesPerBlock, wordsPerBlock, m_rWave->m_lNumSamples, size2 / 2);
 
                 if (!m_bReady)
                     m_lPlayCursor = 0;
-                if (m_dwBufferType == 1)
+                if (m_lGroupType == 1)
                     std::memcpy(group->m_Layers[0].m_pLayerData, buffer1, requestedSize);
             }
             break;
@@ -258,7 +300,7 @@ namespace Glacier
             {
                 std::memcpy(buffer1, residentSource, residentSize);
             }
-            else if (!m_dwBufferType)
+            else if (!m_lGroupType)
             {
                 int firstRead = 0;
                 const int firstStatus = m_pStream->GetData(static_cast<char*>(buffer1), size1, firstRead, 0);
@@ -281,7 +323,7 @@ namespace Glacier
             else
             {
                 auto* group = m_pStream->m_pUserData;
-                if (m_dwBufferType == 1)
+                if (m_lGroupType == 1)
                 {
                     uint32_t sampleCount = group->m_lSamples;
                     uint32_t sourceSize = requestedSize;
@@ -314,7 +356,7 @@ namespace Glacier
                     }
                     ZUniMemory::Free(source);
                 }
-                if (m_dwBufferType == 1 || m_dwBufferType == 2)
+                if (m_lGroupType == 1 || m_lGroupType == 2)
                 {
                     const int8_t layerInfo = static_cast<int8_t>(m_rWave->m_iLayerInfo);
                     const int layerIndex = layerInfo < 0 ? 0 : layerInfo & 0x7F;

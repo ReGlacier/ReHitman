@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace Glacier
 {
@@ -31,11 +32,11 @@ namespace Glacier
 
         const int playCursor = GetPlayCursor();
         const int segment = playCursor < 0 ? 1 : playCursor / halfSize;
-        if (segment == m_lCurPlaySeg)
+        if (segment == m_lBufferId)
             return false;
 
-        *_needed = halfSize * m_lCurPlaySeg;
-        m_lCurPlaySeg = segment;
+        *_needed = halfSize * m_lBufferId;
+        m_lBufferId = segment;
         return true;
     }
 
@@ -103,8 +104,11 @@ namespace Glacier
                 m_lBufferId = m_pStream->m_pUserData->m_lCurPlaySeg;
             m_bLooping = true;
         }
-        m_pDSBuffer->SetCurrentPosition(m_lBufferId * (m_lBufferSize / 2));
-        m_pDSBuffer->Play(0, 0, m_bLooping ? DSBPLAY_LOOPING : 0);
+        const HRESULT positionResult = m_pDSBuffer->SetCurrentPosition(m_lBufferId * (m_lBufferSize / 2));
+        const HRESULT playResult = m_pDSBuffer->Play(0, 0, m_bLooping ? DSBPLAY_LOOPING : 0);
+        if (FAILED(positionResult) || FAILED(playResult))
+            std::fprintf(stderr, "DirectSound: source %u start failed: position=0x%08lX play=0x%08lX\n",
+                m_rSndObj, static_cast<unsigned long>(positionResult), static_cast<unsigned long>(playResult));
     }
 
     void _ZSoundBufferDS::Start(bool _loop)

@@ -10,6 +10,7 @@
 
 #include <Windows.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -24,18 +25,141 @@ namespace Glacier
     void ZDllSound::End() { FreeSynth(); }
     bool ZDllSound::AddNewPlayBuffer(ZSoundObject* _object)
     {
-        return _object && AddNewPlayBuffer(SPtrToRef(_object));
+        if (!_object)
+            return false;
+        if ((_object->m_lSoundFlags & 0x8000u) != 0)
+            return true;
+
+        ZASSERT(!_object->IsPlaying());
+        ZASSERT(m_RefTabB.Count() <= 512);
+        ZASSERT(!m_RefTabB.Exists(_object->m_lKey));
+        if (_object->m_eState != STATE_IDLE)
+            return false;
+
+        auto* packed = ResolveSound(_object->m_lOrigSound, _object);
+        if (!packed)
+            return false;
+        const int index = static_cast<int>(reinterpret_cast<char*>(packed) - m_pPackedData);
+        _object->ClearBufferId();
+        _object->SetSoundIdx(index);
+        _object->m_fCreateTime = g_pSysInterface->m_fRealTime;
+        _object->m_fTimeLeft = (std::max)(GetWaveDuration(index), 0.3f);
+        _object->m_fDelay = 0.0f;
+        _object->m_fLatency = 0.0f;
+        if (IsPaused() && _object->m_fCreateTime.secs == m_fPauseTime.secs)
+            _object->m_lSoundFlags |= 0x40u;
+
+        if (packed->m_Type == ZAudioTypes::Sound)
+            _object->ConfigureSound(static_cast<SSound*>(packed));
+        else if (packed->m_Type == ZAudioTypes::Seq)
+        {
+            _object->m_lActiveSlaves = static_cast<SSoundSequence*>(packed)->m_lLoops;
+            _object->m_lCurrentSeqIndex = 0;
+            _object->m_lSoundFlags |= 0x880u;
+            // TODO: Finish me after sequence key playback (PC 0x4C51C0) reversed
+        }
+        else
+            return false;
+
+        _object->m_eState = STATE_PENDING;
+        m_RefTabB.Add(_object->m_lKey);
+        _object->m_lSoundFlags |= 0xC000u;
+        return true;
     }
     bool ZDllSound::AddNewPlayBuffer(ZREF _reference)
     {
-        if (!_reference || !SRefToPtr(_reference))
-            return false;
-        m_RefTabB.AddUnique(_reference);
-        return true;
+        return AddNewPlayBuffer(SRefToPtr(_reference));
     }
     void ZDllSound::RemovePlayBuffer(ZREF _reference)
     {
-        m_RefTabB.RemoveIfExists(_reference);
+        if (auto* object = SRefToPtr(_reference))
+        {
+            object->m_fStartOffset = 0.0f;
+            if (object->IsPlaying())
+            {
+                object->m_lSoundFlags &= ~0x4000u;
+                if ((object->m_lSoundFlags & 0x10000u) == 0)
+                {
+                    m_RefTabA.Add(_reference);
+                    object->m_lSoundFlags |= 0x10000u;
+                }
+                object->m_lSoundFlags &= ~0x40u;
+            }
+            else if (object->m_eState == STATE_DELETEME && (object->m_lSoundFlags & 0x10000u) == 0)
+            {
+                m_RefTabA.Add(_reference);
+                object->m_lSoundFlags |= 0x10000u;
+            }
+        }
+        else
+            ZASSERT(!m_RefTabB.Exists(_reference));
+    }
+
+    // PC 0x4C82A0 resolves sets to Sound/Seq; 0x5A5390 selects each packed set entry.
+    ZAudioTypeBase::ZPackedBase* ZDllSound::ResolveSound(int _soundIndex, ZSoundObject* _object)
+    {
+        while (_soundIndex)
+        {
+            auto* packed = GetPackedObject(_soundIndex);
+            if (!packed)
+                return nullptr;
+            if (packed->m_Type == ZAudioTypes::Sound || packed->m_Type == ZAudioTypes::Seq)
+                return packed;
+            if (packed->m_Type != ZAudioTypes::Set)
+                return nullptr;
+
+            auto& set = packed->GetAs<SSoundSet>();
+            const uint32_t count = set.m_Entries.m_lEntryCount;
+            const uint32_t offset = set.m_Entries.m_lEntryOffset;
+            if (!count || !offset || static_cast<uint64_t>(offset) + count * sizeof(uint32_t) > m_lPackedDataSize)
+                return nullptr;
+            if (set.m_PlayType == 2)
+            {
+                if (count == 1)
+                    set.m_PlayType = 0;
+                else if (count > 32)
+                    set.m_PlayType = 1;
+            }
+
+            uint32_t selected = 0;
+            if (set.m_PlayType == 0)
+            {
+                selected = set.m_PlayedBitTable;
+                set.m_PlayedBitTable = selected + 1;
+                if (set.m_PlayedBitTable >= count)
+                    set.m_PlayedBitTable = 0;
+            }
+            else if (set.m_PlayType == 1)
+                selected = static_cast<uint32_t>(g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__) * count);
+            else if (set.m_PlayType == 2)
+            {
+                uint8_t choices[32]{};
+                uint32_t numChoices = 0;
+                for (uint32_t i = 0; i < count; ++i)
+                {
+                    if ((set.m_PlayedBitTable & (1u << i)) == 0)
+                        choices[numChoices++] = static_cast<uint8_t>(i);
+                }
+                ZASSERT(numChoices != 0);
+                if (!numChoices)
+                    return nullptr;
+                uint32_t choice = static_cast<uint32_t>(g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__) * numChoices);
+                choice = (std::min)(choice, numChoices - 1);
+                selected = choices[choice];
+                if (numChoices == 1)
+                    set.m_PlayedBitTable = 0;
+                set.m_PlayedBitTable |= 1u << selected;
+            }
+            else
+                return nullptr;
+
+            selected = (std::min)(selected, count - 1);
+            _soundIndex = reinterpret_cast<const uint32_t*>(m_pPackedData + offset)[selected];
+            if (_object)
+                _object->SetSoundIdx(_soundIndex);
+            _object = nullptr;
+        }
+        return nullptr;
     }
     void ZDllSound::CalcPriority(ZSoundObject* _object)
     {
@@ -100,7 +224,14 @@ namespace Glacier
         *reinterpret_cast<int32_t*>(m_pSynthCmd + 8) = _size;
         std::strcpy(m_pSynthCmd + 12, _fileName);
         m_pSynthCmd += command->m_lSize;
-        return true;
+        auto* end = reinterpret_cast<SSynthCmdBase*>(m_pSynthCmd);
+        end->m_lType = 0x10000;
+        end->m_lSize = sizeof(SSynthCmdBase);
+        // PC 0x4C5480 submits stream/header/wave installs as one synchronous packet.
+        InstallWavesWait();
+        const bool sent = SendCmdFrameBuffer();
+        InstallWavesWait();
+        return sent;
     }
     bool ZDllSound::InstallSounds(char* _data, uint32_t _size)
     {
@@ -127,6 +258,7 @@ namespace Glacier
     {
         if (!m_bSoundInitialized)
             return true;
+        m_pSynthCmd = m_pSynthCmdBuffer;
         if (_size == -1 || !_fileName)
             return false;
         auto* command = reinterpret_cast<SSynthCmdBase*>(m_pSynthCmd);
@@ -154,10 +286,8 @@ namespace Glacier
     }
     void ZDllSound::InitFrame()
     {
-        m_pSynthCmd = m_pSynthCmdBuffer;
-        auto* end = reinterpret_cast<SSynthCmdBase*>(m_pSynthCmd);
-        end->m_lType = 0x10000;
-        end->m_lSize = sizeof(SSynthCmdBase);
+        // PC 0x4C6160: this runs every game frame, even while synth owns the input packet.
+        ProcessSynthCmdArray();
     }
     bool ZDllSound::RenderFrame()
     {
@@ -224,6 +354,11 @@ namespace Glacier
             SoundObject::ZUpdaterRegistry::Instance().Invoke();
         GetAudiable(_sources, preAudible, audible, suspended);
         CalcPrioTab(audible, priorities);
+        // PC 0x4CA340 starts a new input packet only after SynthModuleReady().
+        m_pSynthCmd = m_pSynthCmdBuffer;
+        auto* end = reinterpret_cast<SSynthCmdBase*>(m_pSynthCmd);
+        end->m_lType = 0x10000;
+        end->m_lSize = sizeof(SSynthCmdBase);
         BuildFrame(priorities, deleted, suspended);
         return SendCmdFrameBuffer();
     }
@@ -267,6 +402,9 @@ namespace Glacier
                 continue;
 
             object->Update();
+            object = m_ObjectManager.ConvRefToPtr(reference);
+            if (!object)
+                continue;
             if ((object->m_lSoundFlags & 0x800) != 0 || object->m_eState == STATE_DEPRICATED)
                 continue;
             if (g_pSysInterface && g_pSysInterface->m_fRealTime.secs <

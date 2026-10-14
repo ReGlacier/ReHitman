@@ -1,10 +1,13 @@
 #include <Glacier/Render/Video/ZWintelVideoBink.h>
+#include <Glacier/Audio/ZDllSoundWintel.h>
 #include <Glacier/Render/ZRenderWintelD3D.h>
 #include <Glacier/Render/Globals.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/ZUniMemory.h>
 
+#include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace Glacier
@@ -66,6 +69,10 @@ namespace Glacier
             return;
         }
 
+        // PC 0x59A680 registers the DLL export itself as Bink's sound callback.
+        if (g_pSysInterface->m_pSoundDll)
+            bink.SetDirectSound(static_cast<ZDllSoundWintel*>(g_pSysInterface->m_pSoundDll)->GetDirectSound());
+
         m_pBink = bink.Open(m_szFileName, 0);
         BinkVideoInterface::VideoInfo info {};
         if (!m_pBink || !bink.GetInfo(m_pBink, info))
@@ -80,6 +87,17 @@ namespace Glacier
         SetSize(info.lWidth, info.lHeight);
         if (auto* pRender = dynamic_cast<ZRenderWintelD3D*>(g_pSysInterface->WindowFirst))
             pRender->CreateOffscreenSurface(static_cast<int>(info.lWidth), static_cast<int>(info.lHeight));
+        float fMovieVolume = 100.0f;
+        char* pszMovieVolume = nullptr;
+        if (g_pSysInterface->GetOption("Audio_Volume_Movie", &pszMovieVolume))
+            fMovieVolume = static_cast<float>(std::atof(pszMovieVolume));
+
+        // PC 0x59A752 applies the movie attenuation before converting to Bink's volume scale.
+        double fAdjustedVolume = fMovieVolume - static_cast<uint8_t>(std::pow(10.0, -0.65) * 100.0);
+        if (fAdjustedVolume < 0.0)
+            fAdjustedVolume = 0.0;
+        bink.SetVolume(m_pBink, 0, static_cast<uint32_t>(fAdjustedVolume * 327.67999f));
+
         ZBaseVideo::Init();
         m_bInitialized = true;
     }

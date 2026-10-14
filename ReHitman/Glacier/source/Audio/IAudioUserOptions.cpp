@@ -89,7 +89,7 @@ namespace Glacier
             fVolume = 1.0f;
         pGroup->m_CalculatedValues.m_fVolumeAttenuation = fVolume;
 
-        if (pGroup->m_bUseFade)
+        if (pGroup->m_bUseMasterPitch)
         {
             float fPitch = 0.0f;
             for (SSoundGroup* pCurrent = pGroup; pCurrent; pCurrent = ResolveGroup(pCurrent->m_MasterOffset))

@@ -31,7 +31,7 @@ namespace Glacier
                 : (_offsetInBytes + _waveChunkSize - 1) / _waveChunkSize;
 
             m_lFilePointer += skippedMetaChunks * _metaChunkSize;
-            m_lBlocksLeft -= skippedMetaChunks;
+            m_lMetaChunkCounter -= skippedMetaChunks;
             m_lBytesLoaded += skippedMetaChunks * _metaChunkSize;
             m_lDataChunkCounter = (_offsetInBytes >> 14) % m_lDataChunks + 1;
         }

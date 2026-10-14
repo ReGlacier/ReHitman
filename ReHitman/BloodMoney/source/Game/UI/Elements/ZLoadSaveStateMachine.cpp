@@ -25,7 +25,7 @@ namespace Hitman
     void LoadNextScene(const char* pszType)
     {
         auto* pGameData = static_cast<ZHM3GameData*>(Glacier::g_pGameData);
-            // TODO: Finish me after ZAudio_Definitions reversed.
+
             if (pGameData->m_pSoundDef_Effects)
                 pGameData->m_pSoundDef_Effects->PlaySound(2);
             pGameData->m_pMenuElements->m_pXMLGUISystem->CloseWindow(true);
