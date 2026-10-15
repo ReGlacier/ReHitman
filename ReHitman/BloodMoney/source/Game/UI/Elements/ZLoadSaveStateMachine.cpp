@@ -26,33 +26,33 @@ namespace Hitman
     {
         auto* pGameData = static_cast<ZHM3GameData*>(Glacier::g_pGameData);
 
-            if (pGameData->m_pSoundDef_Effects)
-                pGameData->m_pSoundDef_Effects->PlaySound(2);
-            pGameData->m_pMenuElements->m_pXMLGUISystem->CloseWindow(true);
-            Glacier::g_pEngineData->UnloadScene();
+        if (pGameData->m_pSoundDef_Effects)
+            pGameData->m_pSoundDef_Effects->PlaySound(2);
+        pGameData->m_pMenuElements->m_pXMLGUISystem->CloseWindow(true);
+        Glacier::g_pEngineData->UnloadScene();
 
-            Glacier::zstring scene;
-            if (std::strcmp(pszType, "CurrentScene") == 0)
-            {
-                scene = Glacier::g_pEngineData->GetSceneName();
-            }
-            else if (std::strcmp(pszType, "PreviousScene") == 0)
-            {
-                const char* pLevelName = pGameData->m_LevelLinking.PreparePreviousScene();
-                scene.format("%s/%s%s", pLevelName, pLevelName,
-                    pGameData->m_LevelLinking.GetCurrentLevelNum() == 0 || pGameData->m_LevelLinking.GetCurrentLevelNum() == 12
-                        ? "_Intro" : "_main");
-            }
-            else if (std::strcmp(pszType, "NextScene") == 0 || pGameData->m_LevelLinking.SetCurrentLevel(pszType) != -1)
-            {
-                scene = pGameData->m_LevelLinking.GetNextSceneHideout(false)
-                    ? Glacier::zstring("HideOut/HideOut_Main")
-                    : pGameData->m_LevelLinking.GetNextSceneName();
-            }
-            else
-            {
-                scene = pszType;
-            }
+        Glacier::zstring scene;
+        if (std::strcmp(pszType, "CurrentScene") == 0)
+        {
+            scene = Glacier::g_pEngineData->GetSceneName();
+        }
+        else if (std::strcmp(pszType, "PreviousScene") == 0)
+        {
+            const char* pLevelName = pGameData->m_LevelLinking.PreparePreviousScene();
+            scene.format("%s/%s%s", pLevelName, pLevelName,
+                pGameData->m_LevelLinking.GetCurrentLevelNum() == 0 || pGameData->m_LevelLinking.GetCurrentLevelNum() == 12
+                    ? "_Intro" : "_main");
+        }
+        else if (std::strcmp(pszType, "NextScene") == 0 || pGameData->m_LevelLinking.SetCurrentLevel(pszType) != -1)
+        {
+            scene = pGameData->m_LevelLinking.GetNextSceneHideout(false)
+                ? Glacier::zstring("HideOut/HideOut_Main")
+                : pGameData->m_LevelLinking.GetNextSceneName();
+        }
+        else
+        {
+            scene = pszType;
+        }
 
         Glacier::g_pEngineData->LoadScene(scene.c_str());
     }
