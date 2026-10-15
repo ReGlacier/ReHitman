@@ -32,6 +32,7 @@ namespace Hitman
         int GetCurrentLevelNum();
         void SetCurrentLevel(int levelIndex, bool updateMusic);
         void OnProfileLoaded();
+        bool SetDebugCamera(int cameraIndex);
 
         // data
         Glacier::ZCAMERA* m_pAnimCamera{nullptr};

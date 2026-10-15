@@ -51,7 +51,7 @@ namespace Glacier
     {
         auto* pBaseGeom = m_pBaseGeom;
         auto* pGeom = pBaseGeom ? pBaseGeom->GetGeom() : nullptr;
-        if (!pGeom || !pGeom->Is<ZLNKOBJ>() || !m_pBoneData || !m_lNumAllocatedBones)
+        if (!pGeom || !pGeom->IsDerivedFrom<ZLNKOBJ>() || !m_pBoneData || !m_lNumAllocatedBones)
             return;
 
         auto* pLinkObject = static_cast<ZLNKOBJ*>(pGeom);
@@ -65,7 +65,7 @@ namespace Glacier
             return;
 
         auto* pGeom = m_pBaseGeom->GetGeom();
-        if (!pGeom || !pGeom->Is<ZLNKOBJ>())
+        if (!pGeom || !pGeom->IsDerivedFrom<ZLNKOBJ>())
             return;
 
         auto* pLinkObject = static_cast<ZLNKOBJ*>(pGeom);
@@ -125,7 +125,7 @@ namespace Glacier
 
         auto* pGeom = m_pBaseGeom->GetGeom();
         const bool bLinkObject = pGeom
-            ? pGeom->Is<ZLNKOBJ>()
+            ? pGeom->IsDerivedFrom<ZLNKOBJ>()
             : m_pBaseGeom->IsDerivedFromStdObj(ZLNKOBJ::m_Id);
         ZASSERT(bLinkObject);
         if (!bLinkObject)
@@ -193,8 +193,8 @@ namespace Glacier
         }
 
         m_lVariantId = pLinkObject->m_lVariantId;
-        if (pLinkObject->Is<ZIKLNKOBJ>())
-            m_lControl |= RE_WANT_VIEW_NOTIFY;
+        if (pLinkObject->IsDerivedFrom<ZIKLNKOBJ>())
+            m_lControl |= RE_ISACTOR;
     }
 
     ZRenderEntryBones::~ZRenderEntryBones()
@@ -204,7 +204,7 @@ namespace Glacier
             if (m_pBaseGeom)
             {
                 auto* pGeom = m_pBaseGeom->GetGeom();
-                if (pGeom && pGeom->Is<ZLNKOBJ>())
+                if (pGeom && pGeom->IsDerivedFrom<ZLNKOBJ>())
                 {
                     auto* pLinkObject = static_cast<ZLNKOBJ*>(pGeom);
                     pLinkObject->m_Model->m_Bones = nullptr;
@@ -231,7 +231,7 @@ namespace Glacier
     {
         auto* pBaseGeom = m_pBaseGeom;
         auto* pGeom = pBaseGeom ? pBaseGeom->GetGeom() : nullptr;
-        if (!pGeom || !pGeom->Is<ZLNKOBJ>())
+        if (!pGeom || !pGeom->IsDerivedFrom<ZLNKOBJ>())
             return;
 
         auto* pLnkObj = static_cast<ZLNKOBJ*>(pGeom);
@@ -549,7 +549,7 @@ namespace Glacier
         ZASSERT(pArray != nullptr);
         ZASSERT(m_pBaseGeom != nullptr);
         auto* pGeom = m_pBaseGeom->GetGeom();
-        if (!pGeom || !pGeom->Is<ZLNKOBJ>())
+        if (!pGeom || !pGeom->IsDerivedFrom<ZLNKOBJ>())
             return;
 
         auto* pLinkObject = static_cast<ZLNKOBJ*>(pGeom);

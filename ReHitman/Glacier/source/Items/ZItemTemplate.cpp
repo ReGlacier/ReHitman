@@ -2,6 +2,7 @@
 
 #include <Glacier/Items/ZItem.h>
 #include <Glacier/Geom/ZBaseGeom.h>
+#include <Glacier/Geom/ZGeomBuffer.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/Items/ZItemState.h>
 #include <Glacier/Geom/ZGROUP.h>
@@ -88,33 +89,102 @@ namespace Glacier
 
     ZItem* ZItemTemplate::CreateItem(ZGROUP* pGroup, unsigned int iGeomResourceId, bool bOverrideVisibleForNPC, bool bVisibleForNPC)
     {
-        const uint32_t lClassId = GetItemClassId();
-        ZGEOMCLASSINFO* pClassInfo = g_pEngineData->GetGeomClassInfo(lClassId);
-        if (pClassInfo == nullptr)
-            ZASSERT(false);
-
-        const char* pszName = m_baseGeom ? m_baseGeom->m_Name : nullptr;
-        if (pszName == nullptr)
-            pszName = "<NONAME>";
-
-        ZItem* pItem = static_cast<ZItem*>(
-            pGroup->CreateResourceGeom(pszName, iGeomResourceId, pClassInfo->Type(), true));
-        if (pItem == nullptr)
-        {
-            ZASSERT(false);
+        auto* system = g_pSysInterface;
+        if (!system || !system->m_pEngineData || !g_pGameData || !pGroup || !m_baseGeom)
             return nullptr;
-        }
+        auto* engine = system->m_pEngineData;
+        auto* buffer = engine->m_pGeomBuffer;
+        auto* game = g_pGameData;
+        if (!buffer || buffer != ZGeomBuffer::m_Instance || !buffer->m_BaseGeomMemoryManager ||
+            buffer->GeomCreationLocked())
+            return nullptr;
+        auto* memory = buffer->m_BaseGeomMemoryManager;
+        auto* events = buffer->m_pEventBuffer;
+        auto* scene = engine->m_pScene;
+        auto* root = engine->m_pRoot;
+        const auto sameContext = [&]()
+        {
+            return g_pSysInterface == system && system->m_pEngineData == engine &&
+                g_pGameData == game && ZGeomBuffer::m_Instance == buffer &&
+                engine->m_pGeomBuffer == buffer && buffer->m_BaseGeomMemoryManager == memory &&
+                buffer->m_pEventBuffer == events && ZEventBuffer::m_Instance == events &&
+                engine->m_pScene == scene && engine->m_pRoot == root;
+        };
+        // These are normal generation-bearing refs, not the direct-offset encoding.
+        const auto resolve = [&](ZREF ref) -> ZGEOM*
+        {
+            if (!ref || !sameContext())
+                return nullptr;
+            auto* base = memory->REF2Ptr(ref - 1);
+            return base && memory->IsAllocated(base) ? base->GetGeom() : nullptr;
+        };
+        const ZREF templateRef = buffer->GeomPtrToRef(this);
+        const ZREF groupRef = buffer->GeomPtrToRef(pGroup);
+        if (geom_cast<ZItemTemplate>(resolve(templateRef)) != this ||
+            geom_cast<ZGROUP>(resolve(groupRef)) != pGroup)
+            return nullptr;
 
-        pItem->SetItemTemplate(GetRef());
-        pItem->DoInit();
+        const uint32_t lClassId = GetItemClassId();
+        auto* itemTemplate = geom_cast<ZItemTemplate>(resolve(templateRef));
+        pGroup = geom_cast<ZGROUP>(resolve(groupRef));
+        if (!itemTemplate || !pGroup || buffer->GeomCreationLocked())
+            return nullptr;
+        ZGEOMCLASSINFO* pClassInfo = engine->GetGeomClassInfo(lClassId);
+        if (!pClassInfo || (pClassInfo->GetClassId() & ZItem::m_Mask) != ZItem::m_Id)
+            return nullptr;
+
+        auto* created = pGroup->CreateResourceGeom(
+            itemTemplate->Name(), iGeomResourceId, pClassInfo->Type(), true);
+        if (!created || !sameContext())
+            return nullptr;
+        auto* pItem = geom_cast<ZItem>(created);
+        if (!pItem)
+            return nullptr;
+        const ZREF itemRef = buffer->GeomPtrToRef(pItem);
+        const auto abortCreation = [&]() -> ZItem*
+        {
+            // Never destroy a replacement, an adopted item, or an old scene's object.
+            auto* pending = geom_cast<ZItem>(resolve(itemRef));
+            if (pending && !pending->m_rItemOwner)
+                pending->Delete();
+            return nullptr;
+        };
+        const auto revalidate = [&]()
+        {
+            pItem = geom_cast<ZItem>(resolve(itemRef));
+            itemTemplate = geom_cast<ZItemTemplate>(resolve(templateRef));
+            if (!pItem || !itemTemplate || !geom_cast<ZGROUP>(resolve(groupRef)))
+                return false;
+            const ZREF ref = pItem->m_rItemTemplate;
+            if (ref & 0x40000000u)
+            {
+                const uint32_t offset = ref & 0x3FFFFFFFu;
+                if (offset % sizeof(ZBaseGeom) || offset / sizeof(ZBaseGeom) >= memory->GetCapacity())
+                    return false;
+            }
+            auto* base = buffer->GeomRefToBasePtr(ref);
+            return base && memory->IsAllocated(base) && geom_cast<ZItemTemplate>(base->GetGeom()) == itemTemplate;
+        };
+
+        if (!geom_cast<ZItemTemplate>(resolve(templateRef)) || !geom_cast<ZGROUP>(resolve(groupRef)))
+            return abortCreation();
+        pItem->SetItemTemplate(templateRef);
+        if (!revalidate() || buffer->GeomCreationLocked())
+            return abortCreation();
+        const bool initialized = pItem->DoInit();
+        if (!revalidate() || !initialized || buffer->GeomCreationLocked())
+            return abortCreation();
 
         if (bOverrideVisibleForNPC)
             pItem->SetVisibleToNPCs(bVisibleForNPC);
-        else if (m_bIsVisibleToNPCs)
-            pItem->SetVisibleToNPCs(m_bIsVisibleToNPCs);
+        else if (itemTemplate->m_bIsVisibleToNPCs)
+            pItem->SetVisibleToNPCs(itemTemplate->m_bIsVisibleToNPCs);
+        if (!revalidate())
+            return abortCreation();
 
-        g_pGameData->AddItemOnGround(pItem);
-        return pItem;
+        if (!pItem->m_rItemOwner)
+            game->AddItemOnGround(pItem);
+        return revalidate() ? pItem : abortCreation();
     }
 
     ZItem* ZItemTemplate::CreateItemAndActuallyUseDestinationParameter(ZGROUP* pGroup, unsigned int iGeomResourceId, bool bOverrideVisibleForNPC, bool bVisibleForNPC)

@@ -13,6 +13,8 @@
 #include <Glacier/Action/ZActionManager.h>
 #include <Glacier/Audio/IAudioUserOptions.h>
 #include <Glacier/Audio/ZDllSoundWintel.h>
+#include <Glacier/Com/CCOMFormat.h>
+#include <Glacier/Com/CCOMTypeCast.h>
 #include <Glacier/Data/ZGameData.h>
 #include <Glacier/Geom/ZGeomBuffer.h>
 #include <Glacier/GUI/Control/ZBUTTON.h>
@@ -30,6 +32,11 @@
 #include <cstring>
 #include <limits>
 #include <type_traits>
+
+namespace Glacier
+{
+    extern CCOMTypeCast CCOMTypeTable[18];
+}
 
 namespace
 {
@@ -1062,6 +1069,16 @@ namespace
             m_PreviousEventBuffer = Glacier::ZEventBuffer::m_Instance;
             m_PreviousDeleteType = Glacier::ZGeomBuffer::m_lDeleteGeomType;
             MenuListRegressionTest::SetUp();
+            // Fresh configurations fall back to process-wide options, and volume
+            // setters publish there too. Isolate both INI import and slider writes.
+            for (auto& option : m_SavedOptions)
+            {
+                char* value = nullptr;
+                option.m_bPresent = Glacier::ZSysInterface::GetOption(option.m_pszName, &value);
+                if (option.m_bPresent)
+                    option.m_Value = Glacier::zstring(value);
+                SysInterface().RemoveOption(option.m_pszName);
+            }
             // Scene loading normally resolves these before event dispatch. Command
             // checks CreateViews even when handling a window notification (0x8000).
             Glacier::ZMessageResolver::ResolveAll();
@@ -1116,6 +1133,13 @@ namespace
                 base->m_pExtraGeom = nullptr;
                 base->~ZBaseGeom();
             }
+            for (const auto& option : m_SavedOptions)
+            {
+                if (option.m_bPresent)
+                    SysInterface().SetOption(option.m_pszName, option.m_Value.c_str());
+                else
+                    SysInterface().RemoveOption(option.m_pszName);
+            }
             // Engine teardown calls FreeMsgValues, clearing the global resolvers
             // before the next fixture creates its own message registry.
             MenuListRegressionTest::TearDown();
@@ -1154,6 +1178,28 @@ namespace
         Glacier::ZGUISlider* m_Element{};
 
     private:
+        struct SavedOption
+        {
+            const char* m_pszName;
+            Glacier::zstring m_Value;
+            bool m_bPresent{};
+        };
+
+        // COM tests replace the PC reference entry with a string cast. ZWINDOWS
+        // needs the real reference cast when publishing rWindows to the scene COM.
+        ScopedValue<Glacier::CCOMTypeCast> m_ReferenceTypeCast{
+            Glacier::CCOMTypeTable[4],
+            {('r' << 24) | (' ' << 16) | (' ' << 8) | ' ', 1,
+                Glacier::CCOM_TYPE_REF, 4, Glacier::CCOM_FORMAT_int32}
+        };
+        SavedOption m_SavedOptions[6]{
+            {"Audio_Volume_Sfx"},
+            {"Audio_Volume_Dialog"},
+            {"Audio_Volume_Music"},
+            {"Audio_Volume_Ambience"},
+            {"Audio_Volume_Movie"},
+            {"ReadMainIni"}
+        };
         Glacier::ZGEOM* m_Geoms[4]{};
         int m_iNumGeoms{};
         int32_t m_PreviousElementCount{};

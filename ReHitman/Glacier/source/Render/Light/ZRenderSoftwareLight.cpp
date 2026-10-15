@@ -475,12 +475,24 @@ namespace Glacier
                         const __m128 colorSumRed = _mm_add_ps(_mm_load_ps(light.cRed1), _mm_load_ps(light.cRed2));
                         const __m128 colorSumGreen = _mm_add_ps(_mm_load_ps(light.cGreen1), _mm_load_ps(light.cGreen2));
                         const __m128 colorSumBlue = _mm_add_ps(_mm_load_ps(light.cBlue1), _mm_load_ps(light.cBlue2));
-                        red = _mm_add_ps(red, _mm_add_ps(_mm_load_ps(light.cRed1), _mm_mul_ps(colorSumRed, positiveDot)));
-                        green = _mm_add_ps(green, _mm_add_ps(_mm_load_ps(light.cGreen1), _mm_mul_ps(colorSumGreen, positiveDot)));
-                        blue = _mm_add_ps(blue, _mm_add_ps(_mm_load_ps(light.cBlue1), _mm_mul_ps(colorSumBlue, positiveDot)));
-
-                        if (!bAmbient)
+                        if (bAmbient)
                         {
+                            red = _mm_add_ps(red, _mm_add_ps(_mm_load_ps(light.cRed1), _mm_mul_ps(colorSumRed, positiveDot)));
+                            green = _mm_add_ps(green, _mm_add_ps(_mm_load_ps(light.cGreen1), _mm_mul_ps(colorSumGreen, positiveDot)));
+                            blue = _mm_add_ps(blue, _mm_add_ps(_mm_load_ps(light.cBlue1), _mm_mul_ps(colorSumBlue, positiveDot)));
+                        }
+                        else
+                        {
+                            red = _mm_add_ps(red, _mm_mul_ps(colorSumRed, positiveDot));
+                            green = _mm_add_ps(green, _mm_mul_ps(colorSumGreen, positiveDot));
+                            blue = _mm_add_ps(blue, _mm_mul_ps(colorSumBlue, positiveDot));
+                            // PC 0x47F110 keeps the directional back color in ambient, outside direct normalization.
+                            _mm_storeu_ps(m_SSEArrays.aAmbCR + offset,
+                                _mm_add_ps(_mm_loadu_ps(m_SSEArrays.aAmbCR + offset), _mm_load_ps(light.cRed1)));
+                            _mm_storeu_ps(m_SSEArrays.aAmbCG + offset,
+                                _mm_add_ps(_mm_loadu_ps(m_SSEArrays.aAmbCG + offset), _mm_load_ps(light.cGreen1)));
+                            _mm_storeu_ps(m_SSEArrays.aAmbCB + offset,
+                                _mm_add_ps(_mm_loadu_ps(m_SSEArrays.aAmbCB + offset), _mm_load_ps(light.cBlue1)));
                             const __m128 colorAverage = _mm_mul_ps(_mm_add_ps(_mm_add_ps(colorSumRed, colorSumGreen), colorSumBlue), _mm_set1_ps(1.0f / 3.0f));
                             const __m128 directionScale = _mm_or_ps(
                                 _mm_and_ps(_mm_cmpgt_ps(lightDot, zero), _mm_sub_ps(zero, _mm_mul_ps(lightDot, colorAverage))),

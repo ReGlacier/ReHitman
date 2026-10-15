@@ -119,7 +119,7 @@ namespace Glacier
         void RemapRefs(uint32_t* pRemapTable, uint32_t lCount);
         void FreeGeomsLists();
         void FreeDynamicGeomList();
-        void SetAttachedRoom(ZROOM* pRoom);
+        void SetAttachedRoom(ZBaseGeom* pRoom);
         void CalcBoundFromExit(const ZROOM::ZExit* pExit, ZMat3x3& mMat, ZVector3& vPos, ZVector3& vSize);
         uint32_t GetExitsIndicesInsideBox(uint16_t* pExitIndices, uint32_t maxCount, const ZMat3x3& mMat, const ZVector3& vPos, const ZVector3& vSize);
         void SetFogColor(uint32_t lColor);

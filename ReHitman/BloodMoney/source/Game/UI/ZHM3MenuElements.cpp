@@ -73,6 +73,8 @@ namespace Hitman
             apszFiles[iFileCount++] = "ingame.xml";
         }
 
+        // DronCode: Here we have a pretty hack from IOI, but I'll keep this for some time
+        //           Replace string to "online.xml" after all online widgets will be done.
         apszFiles[iFileCount++] = "_nline.xml";
         ZASSERT(iFileCount < static_cast<int>(sizeof(apszFiles) / sizeof(apszFiles[0])));
         apszFiles[iFileCount] = nullptr;

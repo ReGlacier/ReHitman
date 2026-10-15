@@ -1,5 +1,5 @@
 #include <Glacier/Geom/ZBackdrop.h>
-#include <Glacier/Geom/ZGeomBuffer.h>
+#include <Glacier/Geom/ZBaseGeom.h>
 #include <Glacier/RTP/VirtualTables.h>
 #include <Glacier/ZSTL/REFTAB32.h>
 
@@ -45,50 +45,46 @@ namespace Glacier
 
         if (mRoot.data[6] == 1.0f && mRoot.data[4] == 1.0f && mRoot.data[2] == 1.0f && vzero(vRoot))
         {
-            for (uint32_t lEntryNr = 0; lEntryNr < m_Groups.Count(); ++lEntryNr)
+            for (uint32_t lEntryNr = 0; lEntryNr != m_Groups.Count(); ++lEntryNr)
             {
                 auto* pEntry = *m_Groups.Get(lEntryNr);
 
                 for (const auto* pBaseGeom = pEntry->BaseGeom(); pBaseGeom; pEntry->RecurGetNextGroup(&pBaseGeom))
                 {
-                    auto* pParentGroup = pBaseGeom->ParentGroup();
+                    auto* pParentGroup = pEntry->BaseGeom()->ParentGroup();
                     if (pBaseGeom == pParentGroup->BaseGeom())
                         break;
 
                     auto* pRoom = pBaseGeom->GetGeom();
-                    if (pBaseGeom->IsDerivedFrom<ZROOM>())
+                    if (pRoom ? pRoom->IsDerivedFrom<ZROOM>() : pBaseGeom->IsDerivedFromStdObj(ZROOM::m_Id))
                     {
-                        SetAttachedRoom(static_cast<ZROOM*>(pRoom));
+                        static_cast<ZROOM*>(pRoom)->SetAttachedRoom(BaseGeom());
                     }
                 }
-            }
-
-            if (m_Groups.IsEmpty())
-            {
-                ZWARN2("GeomList in ZBackdrop is empty - backdrop will never be drawn!");
             }
         }
     }
 
     void ZBackdrop::SetDynamicContainer(const bool& dynamic_container)
     {
-        // DronCode: weird shit
         MakeDynamicContainer(false);
     }
 
     void ZBackdrop::GetGeomList(REFTAB32& aGeomList)
     {
-        ZASSERT(false); // Not implemented by IOI or removed from prod build (weird, because in PS2 0.5 debug build it's still 'assert')
+        ZASSERT(false);
     }
 
     void ZBackdrop::SetGeomList(const REFTAB32& aGeomList)
     {
-        for (auto rGeom : aGeomList.As<ZREF>())
+        RefRun run;
+        aGeomList.RunInitNxtRef(&run);
+        for (ZREF rGeom = aGeomList.RunNxtRef(&run); run; rGeom = aGeomList.RunNxtRef(&run))
         {
             auto* pGeom = ZGEOM::RefToPtr(rGeom);
             if (pGeom && pGeom->IsDerivedFrom<ZGROUP>())
             {
-                auto* pGroup = reinterpret_cast<ZGROUP*>(pGeom);
+                auto* pGroup = static_cast<ZGROUP*>(pGeom);
                 m_Groups.Add(&pGroup);
             }
         }

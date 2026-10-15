@@ -19,6 +19,7 @@ namespace Glacier
 namespace Hitman
 {
     // fwds
+    class ZHitman3;
     class ZHM3HmAs;
     class ZHM3ItemWeapon;
     class ZHM3ItemTemplateWeapon;
@@ -327,8 +328,8 @@ namespace Hitman
         static bool CreateBloodSplatter(Glacier::ZGEOM* splatters, const Glacier::ZVector3& position, const Glacier::ZVector3& direction, int bone, Glacier::ZIKLNKOBJ* hitObject, uint32_t prim, bool alternate); // 0x639D50
         static Glacier::ZGEOM* GetBloodSpurtAllocator(EBloodSpurtType type); // 0x639EA0
         bool HandleSpecialPush(Glacier::ZItem* item);                    // 0x639FE0
-        void BeginBodyPlacement(int arg1, const Glacier::ZVector3& position, bool removeSeeable); // 0x63A120
-        void PlayBodyPlacementAnim(int arg1, int placementType, int arg3, const Glacier::ZVector3& position); // 0x63A1F0
+        void BeginBodyPlacement(const Glacier::ZMat3x3& matrix, const Glacier::ZVector3& position, bool removeSeeable); // 0x63A120
+        void PlayBodyPlacementAnim(ZHitman3* hitman, int placementType, const Glacier::ZMat3x3& matrix, const Glacier::ZVector3& position); // 0x63A1F0
         bool IsStoredBody(Glacier::ZREF actorRef) const;                 // 0x63A330
         void StoreBody(Glacier::ZREF actorRef);                          // 0x63A3F0
         bool ConcealWeaponInHand();                                      // 0x63A640

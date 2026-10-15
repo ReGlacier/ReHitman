@@ -1193,6 +1193,8 @@ namespace Glacier
             ZQuat quat { packed[1] / 112.0f, packed[2] / 112.0f, packed[3] / 112.0f, packed[0] / 112.0f };
             if (!m_pMotions2[i].m_PackedQuat)
                 quat = {};
+            else
+                qnorm(quat);
             quattomat(pBones[i]._Mat, quat);
             pBones[i]._Pos = pLocalBones[i]._Pos;
             const uint32_t parent = pDefinitions[i].lPrevBoneNr;
@@ -1207,7 +1209,7 @@ namespace Glacier
             ZPrimControlBase::Instance()->GetLocalPrimBonesQuats(Prim()));
         for (uint32_t i = std::max(first, packedCount); i < count; ++i)
         {
-            pBones[i]._Quat = pLocalQuats[i].m_Quat;
+            quattomat(pBones[i]._Mat, pLocalQuats[i].m_Quat);
             pBones[i]._Pos = pLocalQuats[i].m_Pos;
             const uint32_t parent = pDefinitions[i].lPrevBoneNr;
             pBones[i]._Mat *= pBones[parent]._Mat;

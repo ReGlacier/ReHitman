@@ -11,6 +11,7 @@
 #include <Glacier/Geom/ZGROUP.h>
 #include <Glacier/Geom/ZLIGHT.h>
 #include <Glacier/Geom/ZENVIRONMENT.h>
+#include <Glacier/Geom/ZParticleEmitter.h>
 #include <Glacier/Geom/ZGateLightOmni.h>
 #include <Glacier/Geom/ZGateLightSpot.h>
 #include <Glacier/Geom/ZGateLightSpotSquare.h>
@@ -49,7 +50,7 @@ namespace Glacier
 
             int lNrGroups = 0;
 
-            if ((pBaseGeom->Control() & (ZCOWNERDRAW | ZCROOMASSIGN | ZCHASDYNAMICPARENT | ZCDYNAMIC)) != 0)
+            if ((pBaseGeom->Control() & (ZCHASDYNAMICPARENT | ZCDYNAMIC)) != 0)
             {
                 const ZBaseGeom* pCur = pBaseGeom;
                 while (pCur)
@@ -132,7 +133,7 @@ namespace Glacier
                 return false;
             }
 
-            if ((pObject->Control() & (ZCOWNERDRAW | ZCROOMASSIGN | ZCHASDYNAMICPARENT | ZCDYNAMIC)) != 0)
+            if ((pObject->Control() & (ZCHASDYNAMICPARENT | ZCDYNAMIC)) != 0)
             {
                 const ZBaseGeom* pCur = pObject;
                 while (pCur)
@@ -2423,6 +2424,8 @@ void ZBaseGeom::RemoveDynamicParent()
 
     void ZBaseGeom::UpdateLightListForLight()
     {
+        ZASSERT(m_lPotentialLightListChange == 0);
+
         if (IsDerivedFrom<ZENVIRONMENT>())
         {
             return;
@@ -2455,7 +2458,7 @@ void ZBaseGeom::RemoveDynamicParent()
         ZROOM* pSingleRoom = nullptr;
         uint32_t lNrRooms = 0;
 
-        if ((Control() & (ZCOWNERDRAW | ZCROOMASSIGN | ZCHASDYNAMICPARENT | ZCDYNAMIC)) != 0)
+        if ((Control() & (ZCHASDYNAMICPARENT | ZCDYNAMIC)) != 0)
         {
             auto* pDynamicParent = (Control() & ZCHASDYNAMICPARENT) ? GetDynamicParent() : this;
             pRoomList = pDynamicParent->GetRoomListPtr();
@@ -2620,7 +2623,7 @@ void ZBaseGeom::RemoveDynamicParent()
         ZGEOM* pRoomGeom = nullptr;
         ZBaseGeomRoomList* pRoomList = nullptr;
 
-        if ((Control() & (ZCOWNERDRAW | ZCROOMASSIGN | ZCHASDYNAMICPARENT | ZCDYNAMIC)) != 0)
+        if ((Control() & (ZCHASDYNAMICPARENT | ZCDYNAMIC)) != 0)
         {
             auto* pDynamicParent = (Control() & ZCHASDYNAMICPARENT) ? GetDynamicParent() : this;
             pRoomList = pDynamicParent->GetRoomListPtr();
@@ -2764,9 +2767,8 @@ void ZBaseGeom::RemoveDynamicParent()
             }
         }
 
-        if (lNrLights >= 13)
+        if (lNrLights > 12)
         {
-            printf("WARNING: Geom '%s' is hit by %d lights! Truncating list to %d lights!\n", Name(), lNrLights, 12);
             lNrLights = 12;
         }
 
@@ -2818,4 +2820,5 @@ void ZBaseGeom::RemoveDynamicParent()
     template bool ZBaseGeom::IsDerivedFrom<ZWINOBJ>() const;
     template bool ZBaseGeom::IsDerivedFrom<ZCHAROBJ>() const;
     template bool ZBaseGeom::IsDerivedFrom<ZWINGROUP>() const;
+    template bool ZBaseGeom::IsDerivedFrom<ZParticleEmitter>() const;
 }

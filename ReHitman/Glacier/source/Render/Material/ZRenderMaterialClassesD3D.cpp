@@ -88,13 +88,67 @@ namespace Glacier
         const D3DVERTEXELEMENT9 s_aStandardMeshWeightedExtraDecl[] =
         {
             { 0, 0,  D3DDECLTYPE_FLOAT3,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0 },
-            { 0, 12, D3DDECLTYPE_FLOAT2,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_BLENDWEIGHT, 0 },
+            { 0, 12, D3DDECLTYPE_FLOAT3,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_BLENDWEIGHT, 0 },
             { 0, 24, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_BLENDINDICES, 0 },
             { 0, 28, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_NORMAL, 0 },
             { 0, 32, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 0 },
             { 0, 36, D3DDECLTYPE_FLOAT2,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 0 },
             { 0, 44, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TANGENT, 0 },
             { 0, 48, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_BINORMAL, 0 },
+            D3DDECL_END()
+        };
+
+        // PC 0x765368: source color is COLOR3; the lighting stream supplies COLOR0..2.
+        const D3DVERTEXELEMENT9 s_aStandardMeshHQDecl[] =
+        {
+            { 0, 0,  D3DDECLTYPE_FLOAT3,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0 },
+            { 0, 12, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_NORMAL, 0 },
+            { 0, 16, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 3 },
+            { 0, 20, D3DDECLTYPE_FLOAT2,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 0 },
+            { 0, 28, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TANGENT, 0 },
+            { 0, 32, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_BINORMAL, 0 },
+            { 0, 36, D3DDECLTYPE_SHORT2,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 1 },
+            { 1, 0,  D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 0 },
+            { 1, 4,  D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 1 },
+            { 1, 8,  D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 2 },
+            D3DDECL_END()
+        };
+
+        // PC 0x7652C8: interleaved counterpart of the same HQ lighting format.
+        const D3DVERTEXELEMENT9 s_aStandardMeshInterleavedHQDecl[] =
+        {
+            { 0, 0,  D3DDECLTYPE_FLOAT3,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0 },
+            { 0, 12, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_NORMAL, 0 },
+            { 0, 16, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 3 },
+            { 0, 20, D3DDECLTYPE_FLOAT2,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 0 },
+            { 0, 28, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TANGENT, 0 },
+            { 0, 32, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_BINORMAL, 0 },
+            { 0, 36, D3DDECLTYPE_SHORT2,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 1 },
+            { 0, 40, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 0 },
+            { 0, 44, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 1 },
+            { 0, 48, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 2 },
+            D3DDECL_END()
+        };
+
+        // PC 0x7651F8: current/next geometry and lighting streams for tweened meshes.
+        const D3DVERTEXELEMENT9 s_aStandardMeshTweenedHQDecl[] =
+        {
+            { 0, 0,  D3DDECLTYPE_FLOAT3,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0 },
+            { 0, 12, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_NORMAL, 0 },
+            { 0, 16, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 3 },
+            { 0, 20, D3DDECLTYPE_FLOAT2,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 0 },
+            { 0, 28, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TANGENT, 0 },
+            { 0, 32, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_BINORMAL, 0 },
+            { 1, 0,  D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 0 },
+            { 1, 4,  D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 1 },
+            { 1, 8,  D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 2 },
+            { 2, 0,  D3DDECLTYPE_FLOAT3,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 1 },
+            { 2, 12, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_NORMAL, 1 },
+            { 2, 16, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 7 },
+            { 2, 28, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TANGENT, 1 },
+            { 2, 32, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_BINORMAL, 1 },
+            { 3, 0,  D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 4 },
+            { 3, 4,  D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 5 },
             D3DDECL_END()
         };
 
@@ -227,14 +281,14 @@ namespace Glacier
         m_pszName = "Standard";
         m_pszType = "Standard";
 
-        m_bHighQualityShaders = false;
-        g_pd3dDevice->CreateVertexDeclaration(s_aStandardMeshDecl,
+        m_bHighQualityShaders = ZSharedResourcesD3D::g_pInstance->m_lShaderQuality >= ZSharedResourcesD3D::SHADERQUALITY_HIGH;
+        g_pd3dDevice->CreateVertexDeclaration(m_bHighQualityShaders ? s_aStandardMeshHQDecl : s_aStandardMeshDecl,
             reinterpret_cast<IDirect3DVertexDeclaration9**>(&m_pVertexDeclarations[0]));
-        g_pd3dDevice->CreateVertexDeclaration(s_aStandardMeshRigidDecl,
+        g_pd3dDevice->CreateVertexDeclaration(m_bHighQualityShaders ? s_aStandardMeshInterleavedHQDecl : s_aStandardMeshRigidDecl,
             reinterpret_cast<IDirect3DVertexDeclaration9**>(&m_pVertexDeclarations[1]));
-        g_pd3dDevice->CreateVertexDeclaration(s_aStandardMeshWeightedDecl,
+        g_pd3dDevice->CreateVertexDeclaration(m_bHighQualityShaders ? s_aStandardMeshTweenedHQDecl : s_aStandardMeshTweenedDecl,
             reinterpret_cast<IDirect3DVertexDeclaration9**>(&m_pVertexDeclarations[2]));
-        g_pd3dDevice->CreateVertexDeclaration(s_aStandardMeshTweenedDecl,
+        g_pd3dDevice->CreateVertexDeclaration(s_aStandardMeshWeightedDecl,
             reinterpret_cast<IDirect3DVertexDeclaration9**>(&m_pVertexDeclarations[3]));
         g_pd3dDevice->CreateVertexDeclaration(s_aStandardMeshWeightedExtraDecl,
             reinterpret_cast<IDirect3DVertexDeclaration9**>(&m_pVertexDeclarations[4]));
@@ -285,7 +339,7 @@ namespace Glacier
                 break;
             case 1u:
                 pVertexDeclaration = static_cast<IDirect3DVertexDeclaration9*>(
-                    pMaterialClass->m_pVertexDeclarations[3]);
+                    pMaterialClass->m_pVertexDeclarations[2]);
                 break;
             default:
                 ZASSERT(false);
@@ -313,7 +367,7 @@ namespace Glacier
             auto* pMaterialClass = static_cast<ZRenderMaterialClassStandardD3D*>(m_pMaterialClass);
             g_pd3dDevice->SetIndices(ZSharedResourcesD3D::g_pInstance->m_pSIB->Interface());
             g_pd3dDevice->SetVertexDeclaration(
-                static_cast<IDirect3DVertexDeclaration9*>(pMaterialClass->m_pVertexDeclarations[2]));
+                static_cast<IDirect3DVertexDeclaration9*>(pMaterialClass->m_pVertexDeclarations[3]));
         }
         return lPasses;
     }

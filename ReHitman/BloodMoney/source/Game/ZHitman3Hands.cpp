@@ -1,6 +1,8 @@
 #include <BloodMoney/Game/ZHitman3.h>
 #include <BloodMoney/Game/Actions/ZHitmanActionDestroyDualWeapons.h>
 #include <BloodMoney/Game/Actions/ZHitmanActionPutItem.h>
+#include <BloodMoney/Game/Actions/ZHitmanActionUseKeyCard.h>
+#include <BloodMoney/Game/Actions/ZHM3ActionControlActions.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <BloodMoney/Game/Items/ZHM3ItemBomb.h>
 #include <BloodMoney/Game/Items/ZHM3ItemTemplateWeapon.h>
@@ -23,8 +25,28 @@ namespace Hitman
 
     Glacier::ZLnkAction* ZHitman3::CreateLnkAction(uint32_t actionId)
     {
-        if (actionId == 0x10000037u)
-            return ZUniMemory::New<ZHitmanActionDestroyDualWeapons>(this);
+        switch (actionId)
+        {
+        case 0x10000003u: return ZUniMemory::New<ZHitmanActionPushActor>(this);
+        case 0x10000005u: return ZUniMemory::New<ZHitmanActionPickLock>(this);
+        case 0x10000009u: return ZUniMemory::New<ZHitmanActionDropDeadBody>(this);
+        case 0x1000000Au: return ZUniMemory::New<ZHitmanActionHumanShield>(this);
+        case 0x1000000Du: return ZUniMemory::New<ZHitmanActionHideWeapon>(this);
+        case 0x1000000Fu: return ZUniMemory::New<ZHitmanActionUseKeyCard>(actionId, this);
+        case 0x10000012u: return ZUniMemory::New<ZHitmanActionHumanShieldRelease>(this);
+        case 0x10000022u: return ZUniMemory::New<ZHitmanPutDownSuitcase>(actionId);
+        case 0x10000024u: return ZUniMemory::New<ZHitmanActionUseSwitch>(actionId, this);
+        case 0x10000026u: return ZUniMemory::New<ZHitmanActionPlaceItemToPos>(actionId);
+        case 0x10000027u: return ZUniMemory::New<ZHitmanBreakUtilBox>(actionId);
+        case 0x1000002Au: return ZUniMemory::New<ZHitmanUnlockDoor>(actionId);
+        case 0x10000030u: return ZUniMemory::New<ZHitmanActionCloseCombatStunTarget>(this);
+        case 0x10000031u: return ZUniMemory::New<ZHitmanActionCloseCombatDisarmTarget>(this);
+        case 0x10000032u: return ZUniMemory::New<ZHitmanStartStrangleInElev>(actionId);
+        case 0x10000033u: return ZUniMemory::New<ZHitmanActionStartDragBody>(this);
+        case 0x10000037u: return ZUniMemory::New<ZHitmanActionDestroyDualWeapons>(this);
+        case 0x1000003Du: return ZUniMemory::New<ZHitmanBoxToElevator>(actionId);
+        default: break;
+        }
         if (actionId == 5)
         {
             if (GetLHandWeapon() && IsDualWeapon(GetLHandWeapon()))

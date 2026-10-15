@@ -6,10 +6,39 @@
 #include <Glacier/RTP/PropertyTypes.h>
 #include <Glacier/ZSTL/ZRTStringObject.h>
 
+namespace Glacier
+{
+    class ZItemTemplateWeapon;
+    class ZProjectile;
+}
+
 namespace Hitman
 {
 
-    enum class EDoorState : int32_t { Open = 0, Closed = 1, Opening = 2, Closing = 3 };
+    enum class EDoorState : int32_t { Open = 0, Closed = 1, Opening = 2, Closing = 3, CloseWait = 4, Swinging = 5 };
+
+    // PC local type 1249; produced by CDoorBase::Command (0x5BA330).
+    struct SDoorInfoRequest
+    {
+        EDoorState eDoorState;
+        bool bLocked;
+        bool bKeyHole;
+        const char* szKeyName;
+        Glacier::ZREF rKeyCardReader;
+        Glacier::ZREF rKeyCardReader2;
+        Glacier::ZVector3 vReferenceNormal;
+        Glacier::ZVector3 vRootNormal;
+        bool bLockPickable;
+    };
+    RE_VERIFY_SIZE(SDoorInfoRequest, 0x30);
+    RE_VERIFY_OFFSET(SDoorInfoRequest, bLocked, 0x4);
+    RE_VERIFY_OFFSET(SDoorInfoRequest, bKeyHole, 0x5);
+    RE_VERIFY_OFFSET(SDoorInfoRequest, szKeyName, 0x8);
+    RE_VERIFY_OFFSET(SDoorInfoRequest, rKeyCardReader, 0xC);
+    RE_VERIFY_OFFSET(SDoorInfoRequest, rKeyCardReader2, 0x10);
+    RE_VERIFY_OFFSET(SDoorInfoRequest, vReferenceNormal, 0x14);
+    RE_VERIFY_OFFSET(SDoorInfoRequest, vRootNormal, 0x20);
+    RE_VERIFY_OFFSET(SDoorInfoRequest, bLockPickable, 0x2C);
     enum class ESoundState : int32_t { Serial = 0, Parallel = 1, Open = 2, Close = 3, Default = 4 };
     enum class EOpenDirection : int32_t { Away = 0, Towards = 1, In = 2, Out = 3 };
     enum class ELockPickable : int32_t { Impossible = 0, Hard = 1, Easy = 2 };
@@ -30,13 +59,63 @@ namespace Hitman
     };
     RE_VERIFY_SIZE(NearbyUser, 0x10);
 
+    // Shared RegisterNearbyUser/GetUserInFrontOfMe payload (PC 0x5B71E0 / 0x5B6260).
     struct SDoorUserInfo
     {
-        Glacier::ZREF m_rUser;
-        int32_t m_lDirection;
-        bool m_bKeepDoorOpen;
-        RE_ADD_PADDING(3);
+        Glacier::ZGEOM* pUser;
+        Glacier::ZVector3 vPosition;
+        float fDistance;
+        uint32_t lDirection;
+        uint32_t lKeepDoorOpen;
     };
+    RE_VERIFY_SIZE(SDoorUserInfo, 0x1C);
+    RE_VERIFY_OFFSET(SDoorUserInfo, lDirection, 0x14);
+    RE_VERIFY_OFFSET(SDoorUserInfo, lKeepDoorOpen, 0x18);
+
+    struct SPeekKeyHoleRequest
+    {
+        Glacier::ZREF rPeeker;
+        Glacier::ZREF rDoor;
+        Glacier::ZVector3 vCamPos;
+        Glacier::ZMat3x3 mCamMat;
+        bool bDeny;
+    };
+    RE_VERIFY_SIZE(SPeekKeyHoleRequest, 0x3C);
+    RE_VERIFY_OFFSET(SPeekKeyHoleRequest, vCamPos, 0x8);
+    RE_VERIFY_OFFSET(SPeekKeyHoleRequest, mCamMat, 0x14);
+    RE_VERIFY_OFFSET(SPeekKeyHoleRequest, bDeny, 0x38);
+
+    // PC 0x606B60 allocates 0x18 bytes and initializes only offsets 0, 4 and 0x14.
+    struct SDoorPickLockRequest
+    {
+        Glacier::ZREF rPicker;
+        bool bAdvance;
+        uint8_t reserved[15];
+        bool bUnlocked;
+    };
+    RE_VERIFY_SIZE(SDoorPickLockRequest, 0x18);
+    RE_VERIFY_OFFSET(SDoorPickLockRequest, bUnlocked, 0x14);
+
+    // PC projectile producer 0x540C10 and door consumer 0x5BA330.
+    struct SDoorPenetrationRequest
+    {
+        Glacier::ZItemTemplateWeapon* pWeaponTemplate;
+        Glacier::ZProjectile* pProjectile;
+        bool bCanPenetrate;
+        int32_t iPenetrationCount;
+        Glacier::ZGEOM* pWeapon;
+    };
+    RE_VERIFY_SIZE(SDoorPenetrationRequest, 0x14);
+    RE_VERIFY_OFFSET(SDoorPenetrationRequest, bCanPenetrate, 0x8);
+    RE_VERIFY_OFFSET(SDoorPenetrationRequest, iPenetrationCount, 0xC);
+    RE_VERIFY_OFFSET(SDoorPenetrationRequest, pWeapon, 0x10);
+
+    struct SDoorBlockedRequest
+    {
+        int32_t iDirection;
+        Glacier::ZREF rBlocker;
+    };
+    RE_VERIFY_SIZE(SDoorBlockedRequest, 0x8);
 
     class CDoorBase : public ZOpeningBase
     {
@@ -119,6 +198,11 @@ namespace Hitman
 
     private:
         void ExchangeState(Glacier::ISerializerStream& stream);
+        void UpdateOpenTime(Glacier::ZGEOM* user); // PC 0x5B6B70
+        bool AdvancePickLock(Glacier::ZGEOM* user); // PC 0x5B6080
+        void GetKeyholePosition(Glacier::ZVector3& position); // PC 0x5B5E90
+        void GetPeekKeyholeRequest(SPeekKeyHoleRequest& request); // PC 0x5B6E00
+        void ForceFastCloseDoor(); // PC 0x5B9CC0
 
     protected:
         Glacier::ZAction* m_pAction;

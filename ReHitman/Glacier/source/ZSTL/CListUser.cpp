@@ -50,29 +50,14 @@ namespace Glacier
             return static_cast<uint32_t>(value) | (attribs & LIST_ATTRIBS);
         }
 
-        uint32_t& NodeListWord(void* pNode)
-        {
-            return *reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(pNode) + 0x54);
-        }
-
-        uint32_t NodeListWord(const void* pNode)
-        {
-            return *reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(pNode) + 0x54);
-        }
-
         uint32_t NodeListId(const void* pNode)
         {
-            return NodeListWord(pNode) & LIST_ID_MASK;
-        }
-
-        uint8_t NodeListWordHighByte(const void* pNode)
-        {
-            return *(static_cast<const uint8_t*>(pNode) + 0x57);
+            return static_cast<const ZBaseGeom*>(pNode)->ListId();
         }
 
         void ResetRuntimeListWord(void* pNode)
         {
-            NodeListWord(pNode) = NodeListWordHighByte(pNode);
+            static_cast<ZBaseGeom*>(pNode)->m_uListID = 0;
         }
 
         void MarkNodeListDirty(void* pNode)
@@ -174,7 +159,17 @@ namespace Glacier
         if (uNumNodesLeft)
         {
             const uint32_t uLenSuccess = ConnectBatchToList(uListID, m_pCollidedWith, uNumNodesLeft);
-            ZASSERT(uLenSuccess == uNumNodesLeft);
+            if (uLenSuccess < uNumNodesLeft)
+            {
+                // PC rolls back the input prefix covered by the returned count.
+                for (uint32_t i = 0; i < uLenSuccess; ++i)
+                {
+                    auto* pMember = reinterpret_cast<ZBaseGeom*>(m_pCollidedWith[i]);
+                    MarkNodeListDirty(pMember);
+                    DisconnectFromList(uListID, pMember);
+                }
+                uNumNodesLeft = 0;
+            }
         }
 
         for (uint32_t i = 0; i < uNumNodesLeft; ++i)
@@ -182,7 +177,11 @@ namespace Glacier
             auto* pMember = reinterpret_cast<ZBaseGeom*>(m_pCollidedWith[i]);
             const bool bConnected = ConnectToList(pMember->ListId(), pCallerNode);
             pMember->m_lControl |= 0x1000000u;
-            ZASSERT(bConnected == true);
+            if (!bConnected)
+            {
+                DisconnectFromList(pMember->ListId(), pCallerNode);
+                DisconnectFromList(uListID, pMember);
+            }
         }
 
         MarkNodeListDirty(pCallerNode);
@@ -326,7 +325,7 @@ namespace Glacier
     void CListUser::RemoveRuntimeMember(void* pNode) 
     {
         DisconnectFromAllMembers(pNode);
-        m_pGetDynEntryPool->DeAlloc(reinterpret_cast<uint8_t*>(m_pStaticBuf) + ((NodeListWord(pNode) >> 6) & 0x3FFFFFCu));
+        m_pGetDynEntryPool->DeAlloc(&m_pStaticBuf[NodeListId(pNode)]);
         ResetRuntimeListWord(pNode);
     }
 
@@ -356,10 +355,11 @@ namespace Glacier
         m_pGetDynEntryPool->Init(8, (m_uSizeOfRuntimeBuf >> 1) & 0x1FFFFFFFu, &m_pStaticBuf[m_uSizeOfStaticBuf], 1);
 
         m_pCollidedWith = nullptr;
-        m_uMaxLength = 1024;
+        m_uMaxLength = 512;
         m_pDynamicBuf = static_cast<SDynBlock*>(GetPtrFromBlockNum(0));
 
-        m_pCollidedWith = reinterpret_cast<uint32_t*>(ZUniMemory::Allocate(sizeof(uint32_t) * 0xC00));
+        m_pCollidedWith = static_cast<uint32_t*>(ZUniMemory::Allocate(sizeof(uint32_t) * 3 * m_uMaxLength));
+        ZASSERT(m_pCollidedWith != nullptr);
         m_pInternalListUnfold = &m_pCollidedWith[m_uMaxLength];
         m_pInternalOutBuf = &m_pInternalListUnfold[m_uMaxLength];
 
@@ -565,8 +565,9 @@ namespace Glacier
             if (pDynamicEntry[2])
             {
                 auto* pNextEntry = static_cast<uint32_t*>(Alloc());
-                ZASSERT(pNextEntry != nullptr);
                 SetDynamicBlockNext(pDynamicEntry, pNextEntry);
+                if (!pNextEntry)
+                    return 0;
                 pDynamicEntry = pNextEntry;
                 ClearDynamicBlock(pDynamicEntry);
             }
@@ -576,7 +577,8 @@ namespace Glacier
         else
         {
             pDynamicEntry = static_cast<uint32_t*>(Alloc());
-            ZASSERT(pDynamicEntry != nullptr);
+            if (!pDynamicEntry)
+                return 0;
             *pListHead = pDynamicEntry;
             ClearDynamicBlock(pDynamicEntry);
         }
@@ -610,7 +612,8 @@ namespace Glacier
                 auto* pNextEntry = static_cast<uint32_t*>(Alloc());
                 SetDynamicBlockNext(pDynamicEntry, pNextEntry);
                 pDynamicEntry = pNextEntry;
-                ZASSERT(pDynamicEntry != nullptr);
+                if (!pDynamicEntry)
+                    return static_cast<uint32_t>(iLength - iNumToGo);
                 ClearDynamicBlock(pDynamicEntry);
                 uWriteSlot = 0;
             }

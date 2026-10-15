@@ -1,0 +1,949 @@
+#include <BloodMoney/Game/UI/CMainMenu.h>
+#include <BloodMoney/Game/UI/Elements/ZBackgroundCameraClear.h>
+#include <Glacier/Com/CCom.h>
+#include <Glacier/Com/CGlobalCom.h>
+#include <Glacier/Com/CCOMFormat.h>
+#include <Glacier/Com/CCOMTypeCast.h>
+#include <Glacier/Data/ZEngineDataBase.h>
+#include <Glacier/Data/ZGameData.h>
+#include <Glacier/Data/ZScene.h>
+#include <Glacier/Debug/Console.h>
+#include <Glacier/Geom/ZCAMERA.h>
+#include <Glacier/Geom/ZVideoPlayer.h>
+#include <Glacier/Geom/ZGeomBuffer.h>
+#include <Glacier/Geom/ZROOM.h>
+#include <Glacier/GUI/XMLInterface/System/ZMenuElements.h>
+#include <Glacier/Render/View/IView.h>
+#include <Glacier/Render/ZRender.h>
+#include <Glacier/Render/Video/ZBaseVideo.h>
+#include <Tests/EngineFixture.h>
+
+#include <gtest/gtest.h>
+#include <climits>
+#include <cstring>
+#include <string>
+#include <type_traits>
+
+namespace Glacier
+{
+    extern CCOMTypeCast CCOMTypeTable[18];
+}
+
+namespace
+{
+    using namespace Glacier;
+    using Hitman::CMainMenu;
+
+    static_assert(sizeof(CMainMenu) == 0xAC);
+    static_assert(std::is_same_v<decltype(&CMainMenu::SetDebugCamera), bool (CMainMenu::*)(int)>);
+
+    template <typename T>
+    class ScopedValue
+    {
+    public:
+        ScopedValue(T& value, T replacement) : Value(value), Previous(value) { Value = replacement; }
+        ~ScopedValue() { Value = Previous; }
+        ScopedValue(const ScopedValue&) = delete;
+        ScopedValue& operator=(const ScopedValue&) = delete;
+    private:
+        T& Value;
+        T Previous;
+    };
+
+    ZDebugCommand* FindCommand(int* count = nullptr)
+    {
+        ZDebugCommand* result = nullptr;
+        int matches = 0;
+        for (auto* command = ZDebugCommand::First(); command; command = command->Next())
+        {
+            if (std::strcmp(command->Name(), "MainMenuCamera") == 0)
+            {
+                result = command;
+                ++matches;
+            }
+        }
+        if (count)
+            *count = matches;
+        return result;
+    }
+
+    template <typename T>
+    void AppendState(std::string& state, const T& value)
+    {
+        static_assert(std::is_trivially_copyable_v<T>);
+        constexpr auto byteCount = sizeof(T);
+        state.append(reinterpret_cast<const char*>(&value), byteCount);
+    }
+
+    void AppendTable(std::string& state, const REFTAB& table)
+    {
+        AppendState(state, table.Count());
+        for (int i = 0; i < table.Count(); ++i)
+            AppendState(state, table.GetRefNr(i));
+    }
+
+    class CameraView final : public IView
+    {
+    public:
+        explicit CameraView(ZRender* render) : Renderer(render) {}
+        ZRender* Render() override { return Renderer; }
+        void Init() override {}
+        void End() override {}
+        const uint32_t* Viewport() override { return Bounds; }
+        void EnablePostfilter() override {}
+        void RemoveCameras() override { ++ClearCalls; Count = 0; }
+        void SetViewport(const uint32_t* viewport) override { std::memcpy(Bounds, viewport, sizeof(Bounds)); }
+        void SetOverrideScissor(const uint32_t*) override {}
+        void AddCamera(ZCAMERA* camera) override
+        {
+            ASSERT_LT(Count, 96);
+            if (MenuOnAdd)
+            {
+                for (int i = 0; i < MenuOnAdd->m_rtCameras.Count(); ++i)
+                {
+                    auto* other = static_cast<ZCAMERA*>(ZGEOM::RefToPtr(MenuOnAdd->m_rtCameras.GetRefNr(i)));
+                    if (other == camera)
+                        continue;
+                    EXPECT_FALSE(other->IsActive());
+                    EXPECT_FALSE(IsCameraInView(other->BaseGeom()));
+                    EXPECT_FALSE(Renderer->ChkCamera(other));
+                }
+            }
+            ++AddCalls;
+            Cameras[Count++] = camera;
+        }
+        void RemoveCamera(ZCAMERA* camera) override
+        {
+            ++RemoveCalls;
+            // Deliberately remove just one occurrence, like a view with duplicate registrations.
+            for (int i = 0; i < Count; ++i)
+            {
+                if (Cameras[i] != camera)
+                    continue;
+                for (int j = i + 1; j < Count; ++j)
+                    Cameras[j - 1] = Cameras[j];
+                Cameras[--Count] = nullptr;
+                return;
+            }
+        }
+        ZCAMERA* GetCamera(int index) override { return index >= 0 && index < Count ? Cameras[index] : nullptr; }
+        void CreateSurface(ZDrawSurface::TARGET) override {}
+        void GetDrawInfo(ZOldDrawInfo*) override {}
+        bool IsCameraInView(ZBaseGeom* base) override
+        {
+            for (int i = 0; i < Count; ++i)
+                if (Cameras[i]->BaseGeom() == base)
+                    return true;
+            return false;
+        }
+        int Occurrences(ZCAMERA* camera) const
+        {
+            int result = 0;
+            for (int i = 0; i < Count; ++i)
+                result += Cameras[i] == camera;
+            return result;
+        }
+        void AppendSnapshot(std::string& state) const
+        {
+            AppendState(state, Count);
+            AppendState(state, AddCalls);
+            AppendState(state, RemoveCalls);
+            AppendState(state, ClearCalls);
+            AppendState(state, Bounds);
+            for (int i = 0; i < Count; ++i)
+                AppendState(state, Cameras[i]);
+        }
+
+        ZRender* Renderer;
+        CMainMenu* MenuOnAdd = nullptr;
+        ZCAMERA* Cameras[96]{};
+        uint32_t Bounds[4]{};
+        int Count = 0;
+        int AddCalls = 0;
+        int RemoveCalls = 0;
+        int ClearCalls = 0;
+    };
+
+    class CameraRender final : public ZRender
+    {
+    public:
+        CameraRender() : ZRender(0, nullptr) {}
+        void Flip() override {}
+        void DrawMouse(int) override {}
+        void ForceAllLeave() override { ++LeaveCalls; }
+        IView* FindView(unsigned int index) override { return index < 3 ? Views[index] : nullptr; }
+        IView* Views[3]{};
+        int LeaveCalls = 0;
+    };
+
+    // Views have no virtual destructor and must never be handed to renderer ownership.
+    struct ScopedViews
+    {
+        explicit ScopedViews(CMainMenu& menu)
+            : First(&Renderer), Scope(&Renderer), Logo(&Renderer),
+              FirstBinding(menu.m_pView1, &First), ScopeBinding(menu.m_pView2, &Scope),
+              LogoBinding(menu.m_pView3, &Logo)
+        {
+            Renderer.Views[0] = &First;
+            Renderer.Views[1] = &Scope;
+            Renderer.Views[2] = &Logo;
+        }
+        CameraRender Renderer;
+        CameraView First;
+        CameraView Scope;
+        CameraView Logo;
+        ScopedValue<IView*> FirstBinding;
+        ScopedValue<IView*> ScopeBinding;
+        ScopedValue<IView*> LogoBinding;
+    };
+
+    class CameraLifecycleVideo final : public ZBaseVideo
+    {
+    public:
+        void SetFileName(const char* filename) override { ZBaseVideo::SetFileName(filename); }
+        void ShowNextFrame() override {}
+        bool IsLastFrame() override { return false; }
+    };
+
+    class WrongMenuEvent final : public ZEventBase
+    {
+    public:
+        const char* EventName() override { return "MainMenu"; }
+        // Inherited GetProperties deliberately returns ZEventBase::Info, not CMainMenu::Info.
+    };
+
+    class MainMenuCameraTest : public Tests::EngineFixture
+    {
+    protected:
+        void SetUp() override
+        {
+            PreviousBuffer = ZGeomBuffer::m_Instance;
+            PreviousEvents = ZEventBuffer::m_Instance;
+            PreviousDeleteType = ZGeomBuffer::m_lDeleteGeomType;
+
+            PreviousGame = g_pGameData;
+            PreviousConsole = g_pConsole;
+            PreviousName = g_pGeomName;
+            PreviousBase = g_pBaseGeom;
+            g_pConsole = nullptr;
+            EngineFixture::SetUp();
+            g_pSysInterface = &SysInterface();
+            g_pGameData = nullptr;
+            EngineData().m_pGeomBuffer = ZUniMemory::New<ZGeomBuffer>(sizeof(ZBaseGeom) * 128, 65536, 8192, 32768);
+            ASSERT_EQ(SysInterface().m_pEngineData, &EngineData());
+            ASSERT_NE(EngineData().m_pScene, nullptr);
+            Root = Make<ZROOM>("MainMenuTestRoot");
+            EngineData().m_pRoot = Root;
+            auto* branch = Make<ZGROUP>("MenuBranch");
+            Append(Root, branch);
+            Owner = Make<ZGROUP>("MainMenu_CameraSetup");
+            Append(branch, Owner);
+            Menu = MakeMenu(Owner);
+            ASSERT_EQ(Owner->FindEvent("MainMenu"), Menu);
+            ASSERT_EQ(&Menu->GetProperties(), &CMainMenu::Info);
+
+            const char* names[] = {"MenuCamera_A", "MenuCamera_B", "MenuCamera_C"};
+            for (int i = 0; i < 3; ++i)
+            {
+                Cameras[i] = Make<ZCAMERA>(names[i]);
+                Cameras[i]->CameraCon &= ~0x20;
+                Menu->m_rtCameras.Add(Cameras[i]->GetRef());
+                Overlays[i] = Make<ZGROUP>("menu overlay");
+                Overlays[i]->Hide(i != 0);
+                Menu->m_rtOverlays.Add(Overlays[i]->GetRef());
+            }
+            Target = Make<ZGROUP>("Target!DeathOfAShowman");
+            Target->Hide(true);
+            Menu->m_rtTargets.Add(Target->GetRef());
+            ScopeCamera = Make<ZCAMERA>("scope camera");
+            LogoCamera = Make<ZCAMERA>("logo camera");
+            OtherCamera = Make<ZCAMERA>("unrelated camera");
+            Menu->m_pOverlayCamera = ScopeCamera;
+            Menu->m_pLogoCamera = LogoCamera;
+            Menu->m_rScopeCamera = ScopeCamera->GetRef();
+            Menu->m_rLogoCamera = LogoCamera->GetRef();
+            Menu->m_rScopeGroup = Overlays[0]->GetRef();
+            Menu->m_rLogoGroup = Overlays[1]->GetRef();
+        }
+
+        void TearDown() override
+        {
+            // Delete heap events while their real owner/event-list/ref metadata is still valid.
+            for (int i = EventCount - 1; i >= 0; --i)
+                ZUniMemory::Delete(Events[i]);
+            EngineData().m_pRoot = nullptr;
+            for (int i = 0; i < GeomCount; ++i)
+            {
+                if (!Geoms[i])
+                    continue;
+                auto* base = Geoms[i]->BaseGeom();
+                base->SetParent(nullptr);
+                base->SetPrev(nullptr);
+                base->SetNext(nullptr);
+                if (auto* group = geom_cast<ZGROUP>(Geoms[i]))
+                {
+                    group->m_pGroupFirst = group->m_pGroupLast = nullptr;
+                    group->m_NrAttachGeom = 0;
+                }
+            }
+            for (int i = GeomCount - 1; i >= 0; --i)
+                DestroyGeom(i);
+            // Also release constructed base-only slots used by the guarded-reference tests.
+            auto* memory = EngineData().m_pGeomBuffer->m_BaseGeomMemoryManager;
+            while (memory->Count())
+                (*memory->Begin())->~ZBaseGeom();
+            g_pGameData = PreviousGame;
+            EngineFixture::TearDown();
+            ZGeomBuffer::m_Instance = PreviousBuffer;
+            ZEventBuffer::m_Instance = PreviousEvents;
+            ZGeomBuffer::m_lDeleteGeomType = PreviousDeleteType;
+
+            g_pConsole = PreviousConsole;
+            g_pGeomName = PreviousName;
+            g_pBaseGeom = PreviousBase;
+        }
+
+        template <typename T>
+        T* Make(const char* name)
+        {
+            auto* base = znew_placement(EngineData().m_pGeomBuffer->AllocBaseGeom());
+            auto* geom = ZUniMemory::New<T>(name, base);
+            geom->m_eStatus = ZGEOM::STATUS_New;
+            if constexpr (std::is_base_of_v<ZGROUP, T>)
+            {
+                geom->m_pGroupFirst = geom->m_pGroupLast = nullptr;
+                geom->m_NrAttachGeom = 0;
+            }
+            Geoms[GeomCount++] = geom;
+            return geom;
+        }
+
+        CMainMenu* MakeMenu(ZGROUP* owner)
+        {
+            auto* menu = ZUniMemory::New<CMainMenu>();
+            menu->InitBaseConRout(&CMainMenu::CMainMenu_Producer.m_Data);
+            owner->AttachEvent(*menu);
+            Events[EventCount++] = menu;
+            return menu;
+        }
+
+        void DestroyGeom(int index)
+        {
+            if (!Geoms[index])
+                return;
+            auto* base = Geoms[index]->BaseGeom();
+            // Heap extras are not owned by ZGeomBuffer; base slots are.
+            base->m_lControl |= 0x80000000u;
+            ZUniMemory::Delete(Geoms[index]);
+            base->m_pExtraGeom = nullptr;
+            base->~ZBaseGeom();
+            Geoms[index] = nullptr;
+        }
+
+        void Append(ZGROUP* parent, ZGEOM* child)
+        {
+            auto* base = child->BaseGeom();
+            base->SetParent(parent->BaseGeom());
+            base->SetPrev(parent->m_pGroupLast);
+            if (parent->m_pGroupLast)
+                parent->m_pGroupLast->SetNext(base);
+            else
+                parent->m_pGroupFirst = base;
+            parent->m_pGroupLast = base;
+            ++parent->m_NrAttachGeom;
+        }
+
+        std::string Run(const char* command)
+        {
+            CConsole console;
+            ScopedValue<CConsole*> binding(g_pConsole, &console);
+            testing::internal::CaptureStdout();
+            console.ExecuteCommand(command);
+            return testing::internal::GetCapturedStdout();
+        }
+
+        std::string ComState()
+        {
+            std::string state;
+            auto* sceneCom = EngineData().GetSceneCom();
+            AppendState(state, sceneCom->m_ComDat.Count());
+            state.append(sceneCom->m_Memory, sizeof(sceneCom->m_Memory));
+            auto* globalCom = ZEngineDataBase::GetGlobalCom();
+            AppendState(state, globalCom->memoryWritePtr);
+            if (globalCom->memory && globalCom->memoryWritePtr > 0)
+                state.append(reinterpret_cast<const char*>(globalCom->memory), globalCom->memoryWritePtr);
+            return state;
+        }
+
+        std::string Snapshot(const ScopedViews& views)
+        {
+            std::string state = ComState();
+            AppendState(state, Menu->m_pAnimCamera);
+            AppendState(state, Menu->m_pOverlayCamera);
+            AppendState(state, Menu->m_pLogoCamera);
+            AppendState(state, Menu->m_pView1);
+            AppendState(state, Menu->m_pView2);
+            AppendState(state, Menu->m_pView3);
+            AppendState(state, Menu->m_rScopeCamera);
+            AppendState(state, Menu->m_rLogoCamera);
+            AppendState(state, Menu->m_rScopeGroup);
+            AppendState(state, Menu->m_rLogoGroup);
+            AppendTable(state, Menu->m_rtCameras);
+            AppendTable(state, Menu->m_rtOverlays);
+            AppendTable(state, Menu->m_rtTargets);
+            for (int i = 0; i < GeomCount; ++i)
+            {
+                if (!Geoms[i])
+                    continue;
+                AppendState(state, Geoms[i]->BaseGeom()->Control());
+                if (auto* camera = geom_cast<ZCAMERA>(Geoms[i]))
+                    AppendState(state, camera->CameraCon);
+            }
+            views.First.AppendSnapshot(state);
+            views.Scope.AppendSnapshot(state);
+            views.Logo.AppendSnapshot(state);
+            AppendState(state, views.Renderer.LeaveCalls);
+            AppendTable(state, views.Renderer.m_Camera);
+            return state;
+        }
+
+        void ExpectOverlays(int selected)
+        {
+            for (int i = 0; i < 3; ++i)
+            {
+                SCOPED_TRACE(i);
+                EXPECT_EQ(Overlays[i]->BaseGeom()->IsHidden(), i != selected);
+            }
+        }
+
+        ZGeomBuffer* PreviousBuffer = nullptr;
+        ZEventBuffer* PreviousEvents = nullptr;
+        uint32_t PreviousDeleteType = 0;
+
+        ZGameData* PreviousGame = nullptr;
+        CConsole* PreviousConsole = nullptr;
+        const char* PreviousName = nullptr;
+        ZBaseGeom* PreviousBase = nullptr;
+        ZGEOM* Geoms[128]{};
+        int GeomCount = 0;
+        ZEventBase* Events[8]{};
+        int EventCount = 0;
+        ZROOM* Root = nullptr;
+        ZGROUP* Owner = nullptr;
+        CMainMenu* Menu = nullptr;
+        ZCAMERA* Cameras[3]{};
+        ZGROUP* Overlays[3]{};
+        ZGROUP* Target = nullptr;
+        ZCAMERA* ScopeCamera = nullptr;
+        ZCAMERA* LogoCamera = nullptr;
+        ZCAMERA* OtherCamera = nullptr;
+        // CComTest replaces the native REF entry with a string cast and leaves it installed.
+        // SubtitleWindow must still be published/read as a REF; restore the incoming table afterwards.
+        ScopedValue<CCOMTypeCast> ReferenceTypeCast{
+            CCOMTypeTable[4], {('r' << 24) | (' ' << 16) | (' ' << 8) | ' ', 1,
+                CCOM_TYPE_REF, 4, CCOM_FORMAT_int32}};
+    };
+}
+
+using BackgroundCameraClearParameters = Tests::EngineFixture;
+
+TEST_F(BackgroundCameraClearParameters, MissingAttributesPreservePCDefaults)
+{
+    class ParameterMenuElements final : public ZMenuElements
+    {
+    public:
+        void ReadXML() override {}
+    } elements;
+    Hitman::ZBackgroundCameraClear element;
+    const char* empty[] = {nullptr};
+    element.readParams(empty, &elements);
+    EXPECT_FALSE(element.m_bUseAlways);
+    EXPECT_TRUE(element.m_bClear);
+    EXPECT_FALSE(element.m_bRestore);
+    EXPECT_FALSE(element.m_bPreviousClear);
+
+    const char* params[] = {"Clear", "False", "Restore", "True", "UseAlways", "True", nullptr};
+    element.readParams(params, &elements);
+    EXPECT_TRUE(element.m_bUseAlways);
+    EXPECT_FALSE(element.m_bClear);
+    EXPECT_TRUE(element.m_bRestore);
+}
+
+TEST_F(MainMenuCameraTest, MovieIsolatesEveryViewAndRestoresOnlyPreviouslyActiveCameras)
+{
+    ScopedViews views(*Menu);
+    ScopedValue<ZRender*> renderer(SysInterface().WindowFirst, &views.Renderer);
+    auto* subtitleWindow = Make<ZGROUP>("SubtitleWindow");
+    auto* subtitleCamera = Make<ZCAMERA>("subtitle camera");
+    Append(subtitleWindow, subtitleCamera);
+    EngineData().GetSceneCom()->SetVal("SubtitleWindow", subtitleWindow->GetRef(), CCOM_TYPE_REF);
+    subtitleCamera->DeactivateCam();
+    subtitleCamera->SetCameraRoot(Root->GetRef());
+    Cameras[0]->ActivateCam();
+    OtherCamera->DeactivateCam();
+    views.First.AddCamera(Cameras[0]);
+    views.Scope.AddCamera(ScopeCamera);
+    views.Scope.AddCamera(Cameras[0]);
+    views.Scope.AddCamera(OtherCamera);
+    views.Logo.AddCamera(LogoCamera);
+
+    CameraLifecycleVideo video;
+    for (int playback = 0; playback < 2; ++playback)
+    {
+        video.OnBeginPlay();
+        EXPECT_EQ(views.Renderer.m_lInCutSequence, 1);
+        EXPECT_FALSE(Cameras[0]->IsActive());
+        EXPECT_FALSE(ScopeCamera->IsActive());
+        EXPECT_FALSE(LogoCamera->IsActive());
+        EXPECT_FALSE(OtherCamera->IsActive());
+        EXPECT_EQ(video.m_rtDisabledCameras.Count(), 3);
+        EXPECT_TRUE(subtitleCamera->IsActive());
+        EXPECT_EQ(subtitleCamera->m_rCameraRoot, subtitleWindow->GetRef());
+        EXPECT_EQ(subtitleCamera->CameraCon & 0x298000, 0x298000);
+        EXPECT_EQ(views.First.Occurrences(subtitleCamera), 1);
+        EXPECT_EQ(views.Renderer.m_Camera.Count(), 0);
+
+        video.OnEndPlay();
+        EXPECT_EQ(views.Renderer.m_lInCutSequence, 0);
+        EXPECT_TRUE(Cameras[0]->IsActive());
+        EXPECT_TRUE(ScopeCamera->IsActive());
+        EXPECT_TRUE(LogoCamera->IsActive());
+        EXPECT_FALSE(OtherCamera->IsActive());
+        EXPECT_EQ(video.m_rtDisabledCameras.Count(), 0);
+        EXPECT_EQ(views.First.Occurrences(subtitleCamera), 0);
+        EXPECT_EQ(views.First.Occurrences(Cameras[0]), 1);
+        EXPECT_EQ(views.Scope.Occurrences(Cameras[0]), 1);
+    }
+}
+
+TEST_F(MainMenuCameraTest, VideoPlayerStopRestoresCameraActivityWithoutChangingGeomActivity)
+{
+    ScopedViews views(*Menu);
+    ScopedValue<ZRender*> renderer(SysInterface().WindowFirst, &views.Renderer);
+    Cameras[0]->DeactivateCam();
+    Cameras[0]->MakeInactive();
+    ScopeCamera->DeactivateCam();
+    OtherCamera->DeactivateCam();
+    const auto geomControl = Cameras[0]->BaseGeom()->Control();
+    const auto eventRefBaseline = ZEventBuffer::Instance().m_EventRefs->Count();
+    {
+        ZVideoPlayer player;
+        // Stack construction bypasses the factory's required rout-metadata setup.
+        player.InitBaseConRout(&ZVideoPlayer::ZVideoPlayer_Producer.m_Data);
+        EXPECT_EQ(player.GetRoutClassInfo(), &ZVideoPlayer::ZVideoPlayer_Producer.m_Data);
+        EXPECT_NE(player.GetRef(), 0u);
+        EXPECT_EQ(ZEventBuffer::Instance().m_EventRefs->Count(), eventRefBaseline + 1);
+        player.m_rtDisabledCameras.Add(Cameras[0]->GetRef());
+        player.m_rtDisabledCameras.Add(ScopeCamera->GetRef());
+        EngineData().PauseScene(true);
+        EngineData().SetOnlyEventUpdate(&player);
+        SysInterface().m_bMoviePlaying = true;
+
+        player.StopPlaying();
+
+        EXPECT_TRUE(Cameras[0]->IsActive());
+        EXPECT_TRUE(ScopeCamera->IsActive());
+        EXPECT_FALSE(OtherCamera->IsActive());
+        EXPECT_EQ(Cameras[0]->BaseGeom()->Control(), geomControl);
+        EXPECT_EQ(player.m_rtDisabledCameras.Count(), 0);
+        EXPECT_TRUE(player.m_bVideoHasPlayed);
+        EXPECT_FALSE(EngineData().IsPaused());
+        EXPECT_EQ(EngineData().GetOnlyEventUpdate(), nullptr);
+        EXPECT_FALSE(SysInterface().m_bMoviePlaying);
+    }
+    EXPECT_EQ(ZEventBuffer::Instance().m_EventRefs->Count(), eventRefBaseline);
+}
+
+TEST_F(MainMenuCameraTest, MovieWithoutSubtitleWindowDoesNotChangeViewCameras)
+{
+    ScopedViews views(*Menu);
+    ScopedValue<ZRender*> renderer(SysInterface().WindowFirst, &views.Renderer);
+    Cameras[0]->ActivateCam();
+    views.First.AddCamera(Cameras[0]);
+    views.Scope.AddCamera(ScopeCamera);
+    views.Logo.AddCamera(LogoCamera);
+    CameraLifecycleVideo video;
+    video.OnBeginPlay();
+    EXPECT_EQ(views.Renderer.m_lInCutSequence, 1);
+    EXPECT_EQ(video.m_rtDisabledCameras.Count(), 0);
+    EXPECT_TRUE(Cameras[0]->IsActive());
+    EXPECT_TRUE(ScopeCamera->IsActive());
+    EXPECT_TRUE(LogoCamera->IsActive());
+    video.OnEndPlay();
+    EXPECT_EQ(views.Renderer.m_lInCutSequence, 0);
+}
+
+TEST(MainMenuCameraRegistration, RegisteredExactlyOnceBeforeConsoleConstruction)
+{
+    int count = 0;
+    auto* command = FindCommand(&count);
+    ASSERT_NE(command, nullptr);
+    EXPECT_EQ(count, 1);
+    CConsole first;
+    CConsole second;
+    EXPECT_EQ(FindCommand(&count), command);
+    EXPECT_EQ(count, 1);
+}
+
+TEST_F(MainMenuCameraTest, ConsoleListsOnlyLoadedCamerasInZeroBasedOrderWithoutMutation)
+{
+    ASSERT_NE(FindCommand(), nullptr);
+    ScopedViews views(*Menu);
+    const auto before = Snapshot(views);
+    const auto output = Run("MainMenuCamera");
+    EXPECT_EQ(Snapshot(views), before);
+    size_t previous = 0;
+    for (int i = 0; i < 3; ++i)
+    {
+        const auto position = output.find(Cameras[i]->BaseGeom()->Name());
+        ASSERT_NE(position, std::string::npos) << output;
+        EXPECT_GE(position, previous);
+        const auto lineStart = output.rfind('\n', position);
+        const auto lineEnd = output.find('\n', position);
+        const auto start = lineStart == std::string::npos ? 0 : lineStart + 1;
+        EXPECT_NE(output.substr(start, lineEnd - start).find(std::to_string(i)), std::string::npos) << output;
+        previous = position;
+    }
+    EXPECT_EQ(output.find("unrelated camera"), std::string::npos);
+    EXPECT_EQ(output.find("scope camera"), std::string::npos);
+    EXPECT_EQ(output.find("logo camera"), std::string::npos);
+}
+
+TEST_F(MainMenuCameraTest, ConsoleSelectsCameraTwoWithoutAnOpenFlagOrGameData)
+{
+    ScopedViews views(*Menu);
+    EXPECT_FALSE(Cameras[2]->IsActive());
+    const auto com = ComState();
+    Run("MainMenuCamera 2");
+    EXPECT_EQ(Menu->m_pAnimCamera, Cameras[2]);
+    EXPECT_TRUE(Cameras[2]->IsActive());
+    EXPECT_NE(Cameras[2]->CameraCon & 0x400000, 0);
+    EXPECT_EQ(views.First.Occurrences(Cameras[2]), 1);
+    EXPECT_EQ(views.Renderer.LeaveCalls, 1);
+    ExpectOverlays(2);
+    EXPECT_TRUE(Target->BaseGeom()->IsHidden());
+    EXPECT_EQ(ComState(), com);
+    EXPECT_EQ(g_pGameData, nullptr);
+}
+
+TEST_F(MainMenuCameraTest, SelectingZeroAndRepeatingSelectionDoesNotDuplicateTheViewEntry)
+{
+    ScopedViews views(*Menu);
+    ASSERT_TRUE(Menu->SetDebugCamera(0));
+    EXPECT_EQ(Menu->m_pAnimCamera, Cameras[0]);
+    EXPECT_TRUE(Cameras[0]->IsActive());
+    ExpectOverlays(0);
+    const int adds = views.First.AddCalls;
+    ASSERT_TRUE(Menu->SetDebugCamera(0));
+    Run("MainMenuCamera 0");
+    EXPECT_EQ(views.First.Occurrences(Cameras[0]), 1);
+    EXPECT_EQ(views.First.AddCalls, adds);
+    EXPECT_EQ(views.First.ClearCalls, 0);
+}
+
+TEST_F(MainMenuCameraTest, AlreadyPresentButInactiveSelectionIsActivatedUnconditionally)
+{
+    ScopedViews views(*Menu);
+    views.First.AddCamera(Cameras[1]);
+    const int adds = views.First.AddCalls;
+    ASSERT_TRUE(Menu->SetDebugCamera(1));
+    EXPECT_EQ(views.First.AddCalls, adds);
+    EXPECT_EQ(views.First.Occurrences(Cameras[1]), 1);
+    EXPECT_TRUE(Cameras[1]->IsActive());
+    EXPECT_EQ(views.Renderer.LeaveCalls, 1);
+    ExpectOverlays(1);
+}
+
+TEST_F(MainMenuCameraTest, SwitchingRemovesEveryOtherLoadedCameraIncludingDuplicates)
+{
+    ScopedViews views(*Menu);
+    ASSERT_TRUE(Menu->SetDebugCamera(0));
+    Cameras[1]->ActivateCam();
+    views.First.AddCamera(Cameras[0]);
+    views.First.AddCamera(Cameras[1]);
+    views.First.AddCamera(Cameras[1]);
+    ASSERT_NE(views.Renderer.m_Camera.AddSort(Cameras[0]->GetRef(), 0.0f, 0), nullptr);
+    ASSERT_NE(views.Renderer.m_Camera.AddSort(Cameras[1]->GetRef(), 0.0f, 0), nullptr);
+    views.First.AddCamera(OtherCamera);
+    views.Scope.AddCamera(ScopeCamera);
+    views.Logo.AddCamera(LogoCamera);
+    ASSERT_NE(views.Renderer.m_Camera.AddSort(OtherCamera->GetRef(), 0.0f, 0), nullptr);
+    ASSERT_EQ(views.Renderer.m_Camera.Count(), 3);
+    ASSERT_NE(views.Renderer.m_Camera.Find(Cameras[0]->GetRef()), nullptr);
+    ASSERT_NE(views.Renderer.m_Camera.Find(Cameras[1]->GetRef()), nullptr);
+    ASSERT_NE(views.Renderer.m_Camera.Find(OtherCamera->GetRef()), nullptr);
+    // Prove registration is visible before testing whether switching preserves it.
+    ASSERT_TRUE(views.Renderer.ChkCamera(OtherCamera));
+    ASSERT_TRUE(views.Renderer.ChkCamera(Cameras[0]));
+    ASSERT_TRUE(views.Renderer.ChkCamera(Cameras[1]));
+    const int otherCon = OtherCamera->CameraCon;
+    const int scopeCon = ScopeCamera->CameraCon;
+    const int logoCon = LogoCamera->CameraCon;
+    const int scopeAdds = views.Scope.AddCalls;
+    const int logoAdds = views.Logo.AddCalls;
+    const auto targetControl = Target->BaseGeom()->Control();
+    const auto com = ComState();
+    const int leaves = views.Renderer.LeaveCalls;
+    views.First.MenuOnAdd = Menu;
+
+    ASSERT_TRUE(Menu->SetDebugCamera(2));
+    EXPECT_EQ(Menu->m_pAnimCamera, Cameras[2]);
+    EXPECT_FALSE(Cameras[0]->IsActive());
+    EXPECT_FALSE(Cameras[1]->IsActive());
+    EXPECT_TRUE(Cameras[2]->IsActive());
+    EXPECT_NE(Cameras[2]->CameraCon & 0x400000, 0);
+    EXPECT_EQ(views.First.Occurrences(Cameras[0]), 0);
+    EXPECT_EQ(views.First.Occurrences(Cameras[1]), 0);
+    EXPECT_EQ(views.First.Occurrences(Cameras[2]), 1);
+    EXPECT_FALSE(views.Renderer.ChkCamera(Cameras[0]));
+    EXPECT_FALSE(views.Renderer.ChkCamera(Cameras[1]));
+    EXPECT_EQ(views.Renderer.LeaveCalls, leaves + 3);
+    EXPECT_EQ(views.First.Occurrences(OtherCamera), 1);
+    EXPECT_TRUE(views.Renderer.ChkCamera(OtherCamera));
+    EXPECT_EQ(OtherCamera->CameraCon, otherCon);
+    EXPECT_EQ(ScopeCamera->CameraCon, scopeCon);
+    EXPECT_EQ(LogoCamera->CameraCon, logoCon);
+    EXPECT_EQ(views.Scope.Occurrences(ScopeCamera), 1);
+    EXPECT_EQ(views.Logo.Occurrences(LogoCamera), 1);
+    EXPECT_EQ(views.Scope.AddCalls, scopeAdds);
+    EXPECT_EQ(views.Logo.AddCalls, logoAdds);
+    EXPECT_EQ(views.Scope.RemoveCalls, 0);
+    EXPECT_EQ(views.Logo.RemoveCalls, 0);
+    EXPECT_EQ(views.Scope.ClearCalls, 0);
+    EXPECT_EQ(views.Logo.ClearCalls, 0);
+    EXPECT_EQ(Target->BaseGeom()->Control(), targetControl);
+    EXPECT_EQ(ComState(), com);
+    ExpectOverlays(2);
+
+    ASSERT_TRUE(Menu->SetDebugCamera(1));
+    EXPECT_FALSE(Cameras[2]->IsActive());
+    EXPECT_EQ(views.First.Occurrences(Cameras[2]), 0);
+    EXPECT_EQ(views.First.Occurrences(Cameras[1]), 1);
+    ExpectOverlays(1);
+}
+
+TEST_F(MainMenuCameraTest, InvalidIndicesDoNotMutateAnyMenuCameraOrViewState)
+{
+    ScopedViews views(*Menu);
+    ASSERT_TRUE(Menu->SetDebugCamera(1));
+    const int indices[] = {-1, INT_MIN, Menu->m_rtCameras.Count(), INT_MAX};
+    for (int index : indices)
+    {
+        SCOPED_TRACE(index);
+        const auto before = Snapshot(views);
+        EXPECT_FALSE(Menu->SetDebugCamera(index));
+        EXPECT_EQ(Snapshot(views), before);
+    }
+}
+
+TEST_F(MainMenuCameraTest, ConsoleRejectsOutOfRangeOverflowMalformedAndExtraArguments)
+{
+    ASSERT_NE(FindCommand(), nullptr);
+    ScopedViews views(*Menu);
+    ASSERT_TRUE(Menu->SetDebugCamera(1));
+    const char* commands[] = {
+        "MainMenuCamera -1", "MainMenuCamera 3", "MainMenuCamera 2147483647",
+        "MainMenuCamera 999999999999999999999999999999999999",
+        "MainMenuCamera -999999999999999999999999999999999999",
+        "MainMenuCamera nope", "MainMenuCamera 2junk", "MainMenuCamera 1.5",
+        "MainMenuCamera 0x2", "MainMenuCamera --1", "MainMenuCamera 2 0"
+    };
+    for (const char* command : commands)
+    {
+        SCOPED_TRACE(command);
+        const auto before = Snapshot(views);
+        Run(command);
+        EXPECT_EQ(Snapshot(views), before);
+    }
+}
+
+TEST_F(MainMenuCameraTest, MissingRendererSystemOrFirstViewRejectsBeforeMutation)
+{
+    ScopedViews views(*Menu);
+    ASSERT_TRUE(Menu->SetDebugCamera(0));
+    {
+        ScopedValue<IView*> binding(Menu->m_pView1, nullptr);
+        const auto before = Snapshot(views);
+        EXPECT_FALSE(Menu->SetDebugCamera(2));
+        Run("MainMenuCamera 2");
+        EXPECT_EQ(Snapshot(views), before);
+    }
+    {
+        ScopedValue<ZRender*> binding(SysInterface().WindowFirst, nullptr);
+        const auto before = Snapshot(views);
+        EXPECT_FALSE(Menu->SetDebugCamera(2));
+        Run("MainMenuCamera 2");
+        EXPECT_EQ(Snapshot(views), before);
+    }
+    {
+        ScopedValue<ZSysInterface*> binding(g_pSysInterface, nullptr);
+        const auto before = Snapshot(views);
+        EXPECT_FALSE(Menu->SetDebugCamera(2));
+        Run("MainMenuCamera 2");
+        EXPECT_EQ(Snapshot(views), before);
+    }
+}
+
+TEST_F(MainMenuCameraTest, EmptyCameraTableRejectsSelectionAndListingDoesNotMutate)
+{
+    ScopedViews views(*Menu);
+    Menu->m_rtCameras.Clear();
+    const auto before = Snapshot(views);
+    EXPECT_FALSE(Menu->SetDebugCamera(0));
+    Run("MainMenuCamera 0");
+    Run("MainMenuCamera");
+    EXPECT_EQ(Snapshot(views), before);
+}
+
+TEST_F(MainMenuCameraTest, RejectsWrongTypeBaseOnlyStaleAndOutOfPoolCameraReferences)
+{
+    ScopedViews views(*Menu);
+    ASSERT_TRUE(Menu->SetDebugCamera(0));
+    auto* bare = znew_placement(EngineData().m_pGeomBuffer->AllocBaseGeom());
+    ASSERT_NE(bare, nullptr);
+    auto* doomed = Make<ZCAMERA>("stale camera");
+    const ZREF stale = doomed->GetRef();
+    DestroyGeom(GeomCount - 1);
+    auto* replacement = Make<ZCAMERA>("replacement camera");
+    EXPECT_NE(replacement->GetRef(), stale);
+    auto* memory = EngineData().m_pGeomBuffer->m_BaseGeomMemoryManager;
+    // GeomRefToBasePtr's direct-offset path does not itself guard pool bounds.
+    const ZREF outside = 0x40000000u | (memory->GetCapacity() * sizeof(ZBaseGeom));
+    const ZREF refs[] = {0, Overlays[0]->GetRef(), bare->GetRef(), stale, outside, 0xFFFFFFFFu};
+    const ZREF original[] = {
+        Menu->m_rtCameras.GetRefNr(0), Menu->m_rtCameras.GetRefNr(1), Menu->m_rtCameras.GetRefNr(2)
+    };
+    const auto rebuildCameras = [&](ZREF third)
+    {
+        Menu->m_rtCameras.Clear();
+        Menu->m_rtCameras.Add(original[0]);
+        Menu->m_rtCameras.Add(original[1]);
+        Menu->m_rtCameras.Add(third);
+    };
+    for (ZREF ref : refs)
+    {
+        SCOPED_TRACE(ref);
+        rebuildCameras(ref);
+        ASSERT_EQ(Menu->m_rtCameras.Count(), 3);
+        ASSERT_EQ(Menu->m_rtCameras.GetRefNr(0), original[0]);
+        ASSERT_EQ(Menu->m_rtCameras.GetRefNr(1), original[1]);
+        ASSERT_EQ(Menu->m_rtCameras.GetRefNr(2), ref);
+        const auto before = Snapshot(views);
+        EXPECT_FALSE(Menu->SetDebugCamera(2));
+        Run("MainMenuCamera 2");
+        Run("MainMenuCamera");
+        EXPECT_EQ(Snapshot(views), before);
+    }
+    rebuildCameras(original[2]);
+}
+
+TEST_F(MainMenuCameraTest, CameraBlockSizeSixteenIsNotALoadedCameraLimit)
+{
+    ScopedViews views(*Menu);
+    ZCAMERA* last = nullptr;
+    while (Menu->m_rtCameras.Count() < 18)
+    {
+        last = Make<ZCAMERA>("extra loaded menu camera");
+        last->CameraCon &= ~0x20;
+        Menu->m_rtCameras.Add(last->GetRef());
+    }
+    ASSERT_NE(last, nullptr);
+    last->BaseGeom()->SetName("MenuCamera_17");
+    const auto beforeListing = Snapshot(views);
+    EXPECT_NE(Run("MainMenuCamera").find("MenuCamera_17"), std::string::npos);
+    EXPECT_EQ(Snapshot(views), beforeListing);
+    Run("MainMenuCamera 17");
+    EXPECT_EQ(Menu->m_pAnimCamera, last);
+    EXPECT_TRUE(last->IsActive());
+    EXPECT_NE(last->CameraCon & 0x400000, 0);
+    EXPECT_EQ(views.First.Occurrences(last), 1);
+    ExpectOverlays(17);
+    const auto before = Snapshot(views);
+    EXPECT_FALSE(Menu->SetDebugCamera(18));
+    EXPECT_EQ(Snapshot(views), before);
+    ASSERT_TRUE(Menu->SetDebugCamera(0));
+    EXPECT_FALSE(last->IsActive());
+    EXPECT_EQ(views.First.Occurrences(last), 0);
+    EXPECT_EQ(views.First.Occurrences(Cameras[0]), 1);
+}
+
+TEST_F(MainMenuCameraTest, LookupRequiresExactOwnerNameAndTheRealMainMenuEvent)
+{
+    ASSERT_NE(FindCommand(), nullptr);
+    ScopedViews views(*Menu);
+    const char* wrongNames[] = {"mainmenu_camerasetup", "MainMenu_CameraSetup_extra", "MainMenu_Camera"};
+    for (const char* name : wrongNames)
+    {
+        Owner->BaseGeom()->SetName(name);
+        const auto before = Snapshot(views);
+        Run("MainMenuCamera 2");
+        EXPECT_EQ(Snapshot(views), before);
+    }
+    Owner->BaseGeom()->SetName("MainMenu_CameraSetup");
+    Owner->RemoveEventFromList(Menu);
+    Menu->m_pBaseGeom = nullptr;
+    ASSERT_EQ(Owner->FindEvent("MainMenu"), nullptr);
+    const auto before = Snapshot(views);
+    Run("MainMenuCamera 2");
+    EXPECT_EQ(Snapshot(views), before);
+
+    auto* wrong = ZUniMemory::New<WrongMenuEvent>();
+    Events[EventCount++] = wrong;
+    Owner->AttachEvent(*wrong);
+    ASSERT_EQ(Owner->FindEvent("MainMenu"), wrong);
+    ASSERT_NE(&wrong->GetProperties(), &CMainMenu::Info);
+    Run("MainMenuCamera 2");
+    EXPECT_EQ(Snapshot(views), before);
+}
+
+TEST_F(MainMenuCameraTest, LookupNeverReusesTheMenuAfterSceneOrRootRemoval)
+{
+    ASSERT_NE(EngineData().m_pScene, nullptr);
+    ASSERT_EQ(EngineData().m_pRoot, Root);
+    ScopedViews views(*Menu);
+    Run("MainMenuCamera 1");
+    ASSERT_EQ(Menu->m_pAnimCamera, Cameras[1]);
+    {
+        ScopedValue<ZScene*> binding(EngineData().m_pScene, nullptr);
+        ASSERT_EQ(EngineData().m_pRoot, Root);
+        const auto before = Snapshot(views);
+        Run("MainMenuCamera 2");
+        EXPECT_EQ(Snapshot(views), before);
+    }
+    {
+        ScopedValue<ZROOM*> binding(EngineData().m_pRoot, nullptr);
+        const auto before = Snapshot(views);
+        Run("MainMenuCamera 2");
+        EXPECT_EQ(Snapshot(views), before);
+    }
+    {
+        auto* otherRoot = Make<ZROOM>("unrelated scene root");
+        ScopedValue<ZROOM*> binding(EngineData().m_pRoot, otherRoot);
+        const auto before = Snapshot(views);
+        Run("MainMenuCamera 2");
+        EXPECT_EQ(Snapshot(views), before);
+    }
+    Run("MainMenuCamera 2");
+    EXPECT_EQ(Menu->m_pAnimCamera, Cameras[2]);
+}
+
+TEST_F(MainMenuCameraTest, EmptyEngineAndGeomPoolAreHandledWithoutCachedReferences)
+{
+    ScopedViews views(*Menu);
+    Run("MainMenuCamera 0");
+    ASSERT_EQ(Menu->m_pAnimCamera, Cameras[0]);
+    {
+        ScopedValue<ZEngineDataBase*> binding(SysInterface().m_pEngineData, nullptr);
+        const auto before = Snapshot(views);
+        Run("MainMenuCamera");
+        Run("MainMenuCamera 2");
+        EXPECT_EQ(Snapshot(views), before);
+    }
+    {
+        ScopedValue<ZGeomBuffer*> binding(ZGeomBuffer::m_Instance, nullptr);
+        const auto before = Snapshot(views);
+        Run("MainMenuCamera");
+        Run("MainMenuCamera 2");
+        EXPECT_EQ(Snapshot(views), before);
+    }
+}

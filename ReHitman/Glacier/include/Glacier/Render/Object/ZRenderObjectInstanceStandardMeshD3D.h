@@ -23,6 +23,9 @@ namespace Glacier
         void CalcLightVertices(SVertexColorD3D* pDstVertices, const SVertexWintelDP3* pSrcVertices, uint32_t lNumVertices, const SUpdateLightData* pLights, uint32_t lNumLights, uint32_t lDrawMode);
         void UnpackVertices(const SVertexWintelDP3* pSrcVertices, uint32_t lNumVertices, uint32_t lDrawMode);
         void PackVertices(SVertexColorD3D* pDstVertices, const SVertexWintelDP3* pSrcVertices, uint32_t lNumVertices);
+        void CalcLightVerticesHQ(SVertexColorD3D* pDstVertices, const SVertexWintelDP3* pSrcVertices, uint32_t lNumVertices, const SUpdateLightData* pLights, uint32_t lNumLights, uint32_t lDrawMode, bool bIncludeHQLights);
+        void PackLightVerticesHQ(SVertexColorD3D* pDstVertices, uint32_t lNumVertices);
+        bool UsesHighQualityShaders() const;
 
         // members
         ZRVertexContainer m_VertexContainer; // +0x18

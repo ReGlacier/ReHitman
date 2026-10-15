@@ -23,5 +23,7 @@ namespace Hitman
 
     RE_VERIFY_SIZE(ZBackgroundCameraClear, 0x6C);
     RE_VERIFY_OFFSET(ZBackgroundCameraClear, m_bUseAlways, 0x68);
+    RE_VERIFY_OFFSET(ZBackgroundCameraClear, m_bClear, 0x69);
+    RE_VERIFY_OFFSET(ZBackgroundCameraClear, m_bRestore, 0x6A);
     RE_VERIFY_OFFSET(ZBackgroundCameraClear, m_bPreviousClear, 0x6B);
 }

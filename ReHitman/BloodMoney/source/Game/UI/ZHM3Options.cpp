@@ -244,11 +244,14 @@ namespace Hitman
             return false;
         }
         case EHM3_OPTION_ANISOTROPY:
-            m_iAnisotropyCaps = static_cast<int32_t>(Glacier::g_lMaxAnisotropy);
+        {
+            const auto* pRender = static_cast<Glacier::ZRenderWintelD3D*>(Glacier::g_pSysInterface->WindowFirst);
+            m_iAnisotropyCaps = static_cast<int32_t>(pRender->m_d3dCaps.MaxAnisotropy);
             rUpper = 0;
-            while (m_iAnisotropyCaps != (1 << rUpper))
+            for (uint32_t lMaximum = pRender->m_d3dCaps.MaxAnisotropy; lMaximum > 1; lMaximum >>= 1)
                 ++rUpper;
             return true;
+        }
         case EHM3_OPTION_ANTIALIAS:
         {
             Glacier::_GLC_RENDERCAPS caps{};

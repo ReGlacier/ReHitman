@@ -1,5 +1,9 @@
 #include <gtest/gtest.h>
 #include <Glacier/ZSTL/ZMath.h>
+#include <Glacier/Geom/ZGeomBuffer.h>
+#include <Glacier/Geom/ZGROUP.h>
+#include <Glacier/Geom/ZROOM.h>
+#include <Tests/EngineFixture.h>
 #include <cmath>
 
 using namespace Glacier;
@@ -346,6 +350,168 @@ TEST(ZMath, TransformRootVector_IsTransposeOfTransformLocalVector)
     EXPECT_NEAR(back[0], v[0], 1.0e-5f);
     EXPECT_NEAR(back[1], v[1], 1.0e-5f);
     EXPECT_NEAR(back[2], v[2], 1.0e-5f);
+}
+
+// PC 0x436DC0 transforms each axis of the first operand through the second.
+// Different rotation axes distinguish this from reversed-order multiplication.
+TEST(ZMath, MmmulMatchesPcNonCommutingComposition)
+{
+    const float rotateX90[9] = {0, -1, 0, 0, 0, 1, 1, 0, 0};
+    const float expected[9] = {1, 0, 0, 0, 0, 1, 0, 1, 0};
+    float result[9];
+    mmmul(result, rotateX90, kRotZ90);
+    for (int i = 0; i < 9; ++i)
+        EXPECT_FLOAT_EQ(result[i], expected[i]);
+
+    ZMat3x3 inPlace(rotateX90);
+    inPlace *= ZMat3x3(kRotZ90);
+    for (int i = 0; i < 9; ++i)
+        EXPECT_FLOAT_EQ(inPlace.data[i], expected[i]);
+}
+
+namespace
+{
+    class CreationPlacementTest : public Tests::EngineFixture
+    {
+    protected:
+        void SetUp() override
+        {
+            PreviousBuffer = ZGeomBuffer::m_Instance;
+            PreviousEvents = ZEventBuffer::m_Instance;
+            PreviousDeleteType = ZGeomBuffer::m_lDeleteGeomType;
+            PreviousName = g_pGeomName;
+            PreviousBase = g_pBaseGeom;
+            EngineFixture::SetUp();
+            g_pSysInterface = &SysInterface();
+            EngineData().m_pGeomBuffer = ZUniMemory::New<ZGeomBuffer>(sizeof(ZBaseGeom) * 8, 4096, 256, 256);
+            BaseCountBeforeTree = EngineData().m_pGeomBuffer->m_BaseGeomMemoryManager->Count();
+            auto* base = ZGeomBuffer::Instance().AllocGeom("ROOT", ZROOM::m_TypeId, nullptr);
+            ASSERT_NE(base, nullptr);
+            Root = static_cast<ZROOM*>(base->GetGeom());
+            EngineData().m_pRoot = Root;
+        }
+
+        void TearDown() override
+        {
+            // EngineFixture clears the global engine binding before destroying EngineData.
+            // Delete the real pooled tree while its engine/list/ref services are still alive.
+            EngineData().m_pRoot = nullptr;
+            if (Root)
+            {
+                Root->Delete();
+                Root = nullptr;
+            }
+            EXPECT_EQ(EngineData().m_pGeomBuffer->m_BaseGeomMemoryManager->Count(), BaseCountBeforeTree);
+            EngineFixture::TearDown();
+            ZGeomBuffer::m_Instance = PreviousBuffer;
+            ZEventBuffer::m_Instance = PreviousEvents;
+            ZGeomBuffer::m_lDeleteGeomType = PreviousDeleteType;
+            g_pGeomName = PreviousName;
+            g_pBaseGeom = PreviousBase;
+        }
+
+        ZGROUP* AddGroup(ZGROUP* parent, const char* name)
+        {
+            return static_cast<ZGROUP*>(parent->CreateGeom(name, ZGROUP::m_TypeId, false));
+        }
+
+        ZROOM* Root = nullptr;
+        uint32_t BaseCountBeforeTree = 0;
+        ZGeomBuffer* PreviousBuffer = nullptr;
+        ZEventBuffer* PreviousEvents = nullptr;
+        uint32_t PreviousDeleteType = 0;
+        const char* PreviousName = nullptr;
+        ZBaseGeom* PreviousBase = nullptr;
+    };
+}
+
+// Actual PRP object #1446, stream offset 0x41802. PC GetRootTM 0x433540
+// and GetRootMat 0x4325E0 preserve this matrix through identity ancestors.
+TEST_F(CreationPlacementTest, MainMenuWheelchairPrpPlacementIsNotTransposed)
+{
+    const float matrix[9] = {0.128529f, 0, 0.991706f, 0, 1, 0, 0.991706f, 0, -0.128529f};
+    const float position[3] = {858.1255f, 40, 1210.325f};
+    auto* characters = AddGroup(Root, "Characters!M13");
+    ASSERT_NE(characters, nullptr);
+    auto* chair = AddGroup(characters, "Wheelchair");
+    ASSERT_NE(chair, nullptr);
+    auto* ground = AddGroup(chair, "Ground");
+    ASSERT_NE(ground, nullptr);
+    chair->SetMatrix(matrix);
+    chair->SetPosition(position);
+
+    ZMat3x3 world;
+    ZVector3 worldPosition;
+    ground->GetRootTM(world, worldPosition);
+    for (int i = 0; i < 9; ++i)
+        EXPECT_FLOAT_EQ(world.data[i], matrix[i]);
+    for (int i = 0; i < 3; ++i)
+        EXPECT_FLOAT_EQ(worldPosition.Get()[i], position[i]);
+
+    ZVector3 point(10, 20, 30);
+    ground->GetRootPoint(point);
+    EXPECT_NEAR(point.x, 871.89843f, 0.001f);
+    EXPECT_FLOAT_EQ(point.y, 60);
+    EXPECT_NEAR(point.z, 1238.79089f, 0.001f);
+}
+
+TEST_F(CreationPlacementTest, RootPlacementUsesPcParentCompositionAndInverse)
+{
+    auto* parent = AddGroup(Root, "parent");
+    ASSERT_NE(parent, nullptr);
+    auto* child = AddGroup(parent, "child");
+    ASSERT_NE(child, nullptr);
+    const ZMat3x3 rotateX90(0, -1, 0, 0, 0, 1, 1, 0, 0);
+    parent->SetMatPos(ZMat3x3(kRotZ90), ZVector3(10, 20, 30));
+    child->SetMatPos(rotateX90, ZVector3(1, 2, 3));
+
+    const float expected[9] = {1, 0, 0, 0, 0, 1, 0, 1, 0};
+    ZMat3x3 world;
+    ZVector3 position;
+    child->GetRootTM(world, position);
+    for (int i = 0; i < 9; ++i)
+        EXPECT_FLOAT_EQ(world.data[i], expected[i]);
+    EXPECT_FLOAT_EQ(position.x, 8);
+    EXPECT_FLOAT_EQ(position.y, 21);
+    EXPECT_FLOAT_EQ(position.z, 33);
+
+    child->SetRootTM(world, position);
+    ZMat3x3 local;
+    ZVector3 localPosition;
+    child->GetMatPos(local, localPosition);
+    for (int i = 0; i < 9; ++i)
+        EXPECT_FLOAT_EQ(local.data[i], rotateX90.data[i]);
+    EXPECT_FLOAT_EQ(localPosition.x, 1);
+    EXPECT_FLOAT_EQ(localPosition.y, 2);
+    EXPECT_FLOAT_EQ(localPosition.z, 3);
+}
+
+TEST_F(CreationPlacementTest, MoveToCreationBoundsExclusionDoesNotRotateChildren)
+{
+    auto* group = AddGroup(Root, "group");
+    ASSERT_NE(group, nullptr);
+    auto* child = AddGroup(group, "chair");
+    ASSERT_NE(child, nullptr);
+    auto* excluded = AddGroup(group, "MOVETOCREATION");
+    ASSERT_NE(excluded, nullptr);
+    child->SetMatPos(ZMat3x3(kRotZ90), ZVector3(10, 20, 30));
+    child->BaseGeom()->SetCen(ZVector3(1, 2, 3));
+    child->BaseGeom()->SetSize(ZVector3(4, 5, 6));
+    child->BaseGeom()->SetRadius(9);
+    excluded->SetPos(ZVector3(1000, 2000, 3000));
+    excluded->BaseGeom()->SetSize(ZVector3(100, 100, 100));
+    excluded->BaseGeom()->SetRadius(200);
+
+    group->CalcCenSize();
+    EXPECT_FLOAT_EQ(group->Cen()[0], 8);
+    EXPECT_FLOAT_EQ(group->Cen()[1], 21);
+    EXPECT_FLOAT_EQ(group->Cen()[2], 33);
+    EXPECT_FLOAT_EQ(group->Size()[0], 5);
+    EXPECT_FLOAT_EQ(group->Size()[1], 4);
+    EXPECT_FLOAT_EQ(group->Size()[2], 6);
+    EXPECT_NEAR(group->Radius(), std::sqrt(77.0f) + 1.0f, 0.00001f);
+    for (int i = 0; i < 9; ++i)
+        EXPECT_FLOAT_EQ(child->Mat()[i], kRotZ90[i]);
 }
 
 TEST(ZMath, Matrix3x3_InPlaceMultiply_MatchesMmmul)

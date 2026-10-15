@@ -274,6 +274,24 @@ namespace Hitman
         return total;
     }
 
+    // PC 0x6B01B0: the first matching available item must actually be in the suitcase.
+    bool ZLevelLinking::GetSuitcaseItem(EHM3ItemType type, sSuitcaseItem& item) const
+    {
+        const auto& difficulty = m_sProfile.m_aDifficulties[m_sProfile.m_iDifficulty];
+        for (int i = 0; i < difficulty.m_iNumAvailableItems; ++i)
+        {
+            const auto& candidate = difficulty.m_aAvailableItems[i];
+            if (candidate.m_eItemType == static_cast<int>(type))
+            {
+                if (!candidate.m_bInSuitcase)
+                    return false;
+                item = candidate;
+                return true;
+            }
+        }
+        return false;
+    }
+
     int ZLevelLinking::GetAvailableItem(int itemType, sSuitcaseItem& item) const
     {
         const int count = ProfileInt(*this, 0x70);

@@ -17,7 +17,7 @@ namespace Glacier
 {
     namespace
     {
-        // KL2 0x822F5D70: append pRoomEnvironment to pEnvironments if not already present.
+        // PC 0x47ABA0: append the environment only if it is not already present.
         uint32_t AddEnvironmentToList(ZBaseGeom* pRoomEnvironment, ZBaseGeom** pEnvironments, uint32_t lNumEnvironments)
         {
             for (uint32_t i = 0; i < lNumEnvironments; ++i)
@@ -33,9 +33,8 @@ namespace Glacier
         }
     }
 
-    // PC 0047B860: "character environment" id = the base geom of the environment's
-    // character light (m_pCharacterLight->m_baseGeom). The decompiler rendered this as
-    // `m_pExtraGeom[2].vftable->PreSave` but it is just two pointer reads.
+    // PC 0x47B860 / 0x47B5A0 read the character environment's base geom,
+    // not the decompiler's apparent virtual PreSave callback.
     ZBaseGeom* GetCharacterEnvironment(ZBaseGeom* pEnvironment)
     {
         ZENVIRONMENT* pEnvGeom = static_cast<ZENVIRONMENT*>(pEnvironment->m_pExtraGeom);
@@ -291,7 +290,7 @@ namespace Glacier
     uint32_t ZRoomGeomVolumes::GetGeomsInRoom(uint32_t* pNumLights, uint32_t* pNumEnvironments, ZBaseGeom** pBaseGeoms, ZBaseGeom** pBaseGeomEnvironments, ZROOM* pRoom, bool bExitsEnabled)
     {
         ZBaseGeom* pEnvironment = pRoom->m_pEnvironment;
-        ZBaseGeom* pEnvironments[72];
+        ZBaseGeom* pEnvironments[32];
         uint32_t lNumEnvironments = 0;
         ZBaseGeom* pCharEnv = nullptr;
 
@@ -329,7 +328,7 @@ namespace Glacier
                 ZBaseGeom* pEnv = nullptr;
                 if (pGeom->IsDerivedFrom<ZLNKOBJ>())
                 {
-                    pEnv = GetCharacterEnvironment(pEnvironment);
+                    pEnv = pCharEnv;
 
                     ZBaseGeom* pParent = pGeom->m_pParent;
                     if ((pParent->m_lControl & 0x40000) != 0 && (pParent->m_lControl & 0x40000000) == 0)
@@ -344,10 +343,6 @@ namespace Glacier
                             }
                         }
                     }
-                }
-                else if ((pGeom->m_lControl & 0x40000000) != 0)
-                {
-                    pEnv = pGeom->GetOwnerRoom()->m_pEnvironment;
                 }
                 else
                 {
@@ -382,7 +377,7 @@ namespace Glacier
         }
         else
         {
-            lNumGeoms = GetGroupGeomsEnvironmentsRecursive(pRoom, pBaseGeoms, pBaseGeomEnvironments, pEnvironment, nullptr);
+            lNumGeoms = GetGroupGeomsEnvironmentsRecursive(pRoom, pBaseGeoms, pBaseGeomEnvironments, pEnvironment, pCharEnv);
         }
 
         // Reorder lights to the back (swap with the tail on each light).

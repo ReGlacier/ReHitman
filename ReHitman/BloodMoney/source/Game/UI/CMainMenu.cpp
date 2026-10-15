@@ -14,6 +14,13 @@
 #include <Glacier/Render/ZRender.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/Debug/ZDebugInt.h>
+#include <Glacier/Debug/ZDebugCommand.h>
+#include <Glacier/Geom/ZGeomBuffer.h>
+#include <Glacier/Geom/ZROOM.h>
+#include <cerrno>
+#include <climits>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 
@@ -24,6 +31,45 @@ namespace Hitman
     namespace
     {
         constexpr int g_iCameraActivationList[]{0, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 6};
+
+        ZGEOM* ResolveMenuGeom(ZREF ref)
+        {
+            auto* buffer = ZGeomBuffer::m_Instance;
+            if (!ref || !buffer || !buffer->m_BaseGeomMemoryManager)
+                return nullptr;
+            auto* memory = buffer->m_BaseGeomMemoryManager;
+            if (!memory->GetCapacity() || !memory->GetBufferPtr() || !memory->m_ID)
+                return nullptr;
+            if (ref & 0x40000000u)
+            {
+                const uint32_t offset = ref & 0x3FFFFFFFu;
+                if (offset % sizeof(ZBaseGeom) || offset / sizeof(ZBaseGeom) >= memory->GetCapacity())
+                    return nullptr;
+            }
+            auto* base = buffer->GeomRefToBasePtr(ref);
+            return base && memory->IsAllocated(base) ? base->GetGeom() : nullptr;
+        }
+
+        CMainMenu* FindDebugMainMenu()
+        {
+            auto* engine = g_pSysInterface ? g_pSysInterface->m_pEngineData : nullptr;
+            if (!engine || !engine->m_pScene || !engine->m_pRoot || !engine->m_pGeomBuffer ||
+                engine->m_pGeomBuffer != ZGeomBuffer::m_Instance)
+                return nullptr;
+
+            // Look up the current scene every time; no debug COM ref survives scene unloading.
+            auto* root = engine->m_pRoot;
+            for (auto* base = root->BaseGeom(); base; root->RecurGetNext(&base))
+            {
+                auto* geom = base->GetGeom();
+                if (!geom || !base->Name() || std::strcmp(base->Name(), "MainMenu_CameraSetup"))
+                    continue;
+                auto* event = geom->FindEvent("MainMenu");
+                if (event && event->m_pBaseGeom == geom && &event->GetProperties() == &CMainMenu::Info)
+                    return static_cast<CMainMenu*>(event);
+            }
+            return nullptr;
+        }
 
         void StopSound(const char* pszComName)
         {
@@ -38,6 +84,57 @@ namespace Hitman
                 ZSoundObject::DestroyAndRelease(pSoundObject);
         }
     }
+
+    class CMainMenuCameraCommand final : public ZDebugCommand
+    {
+    public:
+        CMainMenuCameraCommand()
+            : ZDebugCommand("MainMenuCamera", "Lists menu cameras or activates a loaded zero-based camera index")
+        {
+        }
+
+        void Execute(uint32_t argc, const char** argv) override
+        {
+            if (!argc || !argv || !argv[0])
+                return;
+            int cameraIndex = -1;
+            if (argc != 1)
+            {
+                char* end = nullptr;
+                errno = 0;
+                const long value = argc == 2 && argv[1] ? std::strtol(argv[1], &end, 10) : -1;
+                if (argc != 2 || !argv[1] || end == argv[1] || !end || *end ||
+                    errno == ERANGE || value < 0 || value > INT_MAX)
+                {
+                    printf("Usage: MainMenuCamera [index] (zero-based, loaded menu cameras only)\n");
+                    return;
+                }
+                cameraIndex = static_cast<int>(value);
+            }
+
+            auto* menu = FindDebugMainMenu();
+            if (!menu)
+            {
+                printf("MainMenuCamera: MainMenu_CameraSetup with a MainMenu event is not loaded\n");
+                return;
+            }
+            if (argc == 1)
+            {
+                printf("MainMenuCamera: %d entries (zero-based)\n", menu->m_rtCameras.Count());
+                for (int i = 0; i < menu->m_rtCameras.Count(); ++i)
+                {
+                    auto* camera = geom_cast<ZCAMERA>(ResolveMenuGeom(menu->m_rtCameras.GetRefNr(i)));
+                    printf("  %d: %s%s\n", i, camera ? camera->Name() : "<unavailable>",
+                        camera && camera == menu->m_pAnimCamera ? " (selected)" : "");
+                }
+                printf("Usage: MainMenuCamera [index]\n");
+            }
+            else if (menu->SetDebugCamera(cameraIndex))
+                printf("MainMenuCamera: activated index %d\n", cameraIndex);
+        }
+    };
+    RE_VERIFY_SIZE(CMainMenuCameraCommand, 0x24);
+    static CMainMenuCameraCommand g_MainMenuCameraCommand;
 
     namespace cProperties
     {
@@ -166,6 +263,55 @@ namespace Hitman
         int mariaMusicRef = 0;
         pSceneCom->GetVal("MariaMusic", &mariaMusicRef);
         pSceneCom->SetVal("TitleMusic", mariaMusicRef, CCOM_TYPE_INT32);
+    }
+
+    bool CMainMenu::SetDebugCamera(int cameraIndex)
+    {
+        if (cameraIndex < 0 || cameraIndex >= m_rtCameras.Count())
+        {
+            printf("MainMenuCamera: index %d is outside the loaded list (%d entries)\n",
+                cameraIndex, m_rtCameras.Count());
+            return false;
+        }
+        auto* engine = g_pSysInterface ? g_pSysInterface->m_pEngineData : nullptr;
+        auto* render = g_pSysInterface ? g_pSysInterface->WindowFirst : nullptr;
+        if (!engine || !engine->m_pScene || !engine->m_pRoot || !engine->m_pGeomBuffer ||
+            engine->m_pGeomBuffer != ZGeomBuffer::m_Instance ||
+            !render || !m_pView1)
+        {
+            printf("MainMenuCamera: menu renderer or first view is unavailable\n");
+            return false;
+        }
+        auto* selected = geom_cast<ZCAMERA>(ResolveMenuGeom(m_rtCameras.GetRefNr(cameraIndex)));
+        if (!selected)
+        {
+            printf("MainMenuCamera: index %d has no live camera\n", cameraIndex);
+            return false;
+        }
+
+        // Force only this menu's animation-camera list; scope/logo views and mission state stay intact.
+        for (int i = 0; i < m_rtCameras.Count(); ++i)
+        {
+            auto* camera = geom_cast<ZCAMERA>(ResolveMenuGeom(m_rtCameras.GetRefNr(i)));
+            if (!camera || camera == selected)
+                continue;
+            camera->DeactivateCam();
+            render->RemoveCamera(camera, 0);
+            while (m_pView1->IsCameraInView(camera->BaseGeom()))
+                m_pView1->RemoveCamera(camera);
+        }
+        m_pAnimCamera = selected;
+        selected->CameraCon |= 0x400000;
+        if (!m_pView1->IsCameraInView(selected->BaseGeom()))
+            m_pView1->AddCamera(selected);
+        selected->ActivateCam();
+
+        for (int i = 0; i < m_rtOverlays.Count(); ++i)
+        {
+            if (auto* overlay = ResolveMenuGeom(m_rtOverlays.GetRefNr(i)))
+                overlay->Hide(i != cameraIndex);
+        }
+        return true;
     }
 
     void CMainMenu::OnProfileLoaded()

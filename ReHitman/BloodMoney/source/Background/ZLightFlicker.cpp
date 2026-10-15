@@ -12,45 +12,46 @@
 #include <Glacier/ZUniAssert.h>
 
 #include <cstring>
+#include <cstdlib>
 
 namespace Hitman
 {
     namespace LightFlickerProperties
     {
         static Glacier::RTP::ZDataProperty<float> TimeCounter{
-            .m_Node = {.m_Next = nullptr, .m_Name = "m_fTimeCounter", .m_Filter = 2},
+            .m_Node = {.m_Next = nullptr, .m_Name = nullptr, .m_Filter = 2},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_float,
             .m_Offset = CLASS_PROPERTY(ZLightFlicker, m_fTimeCounter)};
         static Glacier::RTP::ZDataProperty<float> Delay{
-            .m_Node = {.m_Next = TimeCounter, .m_Name = "m_fDelay", .m_Filter = 2},
+            .m_Node = {.m_Next = TimeCounter, .m_Name = nullptr, .m_Filter = 2},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_float,
             .m_Offset = CLASS_PROPERTY(ZLightFlicker, m_fDelay)};
         static Glacier::RTP::ZDataProperty<bool> State{
-            .m_Node = {.m_Next = Delay, .m_Name = "m_bState", .m_Filter = 2},
+            .m_Node = {.m_Next = Delay, .m_Name = nullptr, .m_Filter = 2},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_bool,
             .m_Offset = CLASS_PROPERTY(ZLightFlicker, m_bState)};
         static Glacier::RTP::ZDataProperty<uint8_t> FlickerTime{
-            .m_Node = {.m_Next = State, .m_Name = "m_iFlickerTime", .m_Filter = 1},
+            .m_Node = {.m_Next = State, .m_Name = nullptr, .m_Filter = 1},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_uchar,
             .m_Offset = CLASS_PROPERTY(ZLightFlicker, m_iFlickerTime)};
         static Glacier::RTP::ZDataProperty<float> OffTime{
-            .m_Node = {.m_Next = FlickerTime, .m_Name = "m_fOffTime", .m_Filter = 1},
+            .m_Node = {.m_Next = FlickerTime, .m_Name = nullptr, .m_Filter = 1},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_float,
             .m_Offset = CLASS_PROPERTY(ZLightFlicker, m_fOffTime)};
         static Glacier::RTP::ZDataProperty<float> OnTime{
-            .m_Node = {.m_Next = OffTime, .m_Name = "m_fOnTime", .m_Filter = 1},
+            .m_Node = {.m_Next = OffTime, .m_Name = nullptr, .m_Filter = 1},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_float,
             .m_Offset = CLASS_PROPERTY(ZLightFlicker, m_fOnTime)};
         static Glacier::RTP::ZDataProperty<Glacier::REFTAB> OffGeoms{
-            .m_Node = {.m_Next = OnTime, .m_Name = "m_OffGeoms", .m_Filter = 1},
+            .m_Node = {.m_Next = OnTime, .m_Name = nullptr, .m_Filter = 1},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_REFTAB,
             .m_Offset = CLASS_PROPERTY(ZLightFlicker, m_OffGeoms)};
         static Glacier::RTP::ZDataProperty<Glacier::REFTAB> OnGeoms{
-            .m_Node = {.m_Next = OffGeoms, .m_Name = "m_OnGeoms", .m_Filter = 1},
+            .m_Node = {.m_Next = OffGeoms, .m_Name = nullptr, .m_Filter = 1},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_REFTAB,
             .m_Offset = CLASS_PROPERTY(ZLightFlicker, m_OnGeoms)};
         static Glacier::RTP::ZDataProperty<Glacier::ZAUDIOREF> Sound{
-            .m_Node = {.m_Next = OnGeoms, .m_Name = "m_rSound", .m_Filter = 1},
+            .m_Node = {.m_Next = OnGeoms, .m_Name = nullptr, .m_Filter = 1},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_ZAUDIOREF,
             .m_Offset = CLASS_PROPERTY(ZLightFlicker, m_rSound)};
     }
@@ -58,7 +59,7 @@ namespace Hitman
     ZLightFlicker::ZLightFlicker()
         : m_OnGeoms(1, 0)
         , m_OffGeoms(1, 0)
-        , m_pAffectedByLightSwitch(nullptr)
+
         , m_bState(true)
         , m_fDelay(0.0f)
     {
@@ -75,7 +76,7 @@ namespace Hitman
     {
         ZASSERT(m_pBaseGeom);
         m_pAffectedByLightSwitch = static_cast<ZAffectedByLightSwitch*>(m_pBaseGeom->FindEvent("AffectedByLightSwitch"));
-        if (!m_pAffectedByLightSwitch)
+        if (!m_iFlickerTime)
             ActivateFrameUpdate(false);
     }
 
@@ -102,15 +103,15 @@ namespace Hitman
 
         m_bState = !m_bState;
         Toggle();
-        const float scale = static_cast<float>(Glacier::g_pSysInterface->Rand(const_cast<char*>(__FILE__), __LINE__) % 101) * 0.01f;
-        m_fDelay = scale * (m_bState ? m_fOnTime : m_fOffTime);
+        m_fDelay = static_cast<float>((std::rand() % 101) *
+            static_cast<double>(m_bState ? m_fOnTime : m_fOffTime) * 0.0099999998f);
     }
 
     void ZLightFlicker::SetActive(bool active)
     {
         if (!active || m_fOffTime == 0.0f)
             DeactivateFrameUpdate();
-        else if (!m_pAffectedByLightSwitch || Glacier::g_pSysInterface->m_lFrameCount > 2)
+        else if (!m_iFlickerTime || Glacier::g_pSysInterface->m_lFrameCount > 2)
         {
             m_fTimeCounter = 0.0f;
             ActivateFrameUpdate(false);
@@ -129,7 +130,7 @@ namespace Hitman
         if (geom->IsDerivedFrom<Glacier::ZENVIRONMENT>())
         {
             static_cast<Glacier::ZENVIRONMENT*>(geom)->ToggleColor(active);
-            if (Glacier::g_pSysInterface->m_lFrameCount > 2 && Glacier::g_pSysInterface->WindowFirst)
+            if (Glacier::g_pSysInterface->m_lFrameCount > 2)
                 Glacier::g_pSysInterface->WindowFirst->InvalidateDraw();
             return;
         }
@@ -168,10 +169,8 @@ namespace Hitman
         Glacier::ZVector3 position;
         m_pBaseGeom->GetPos(position);
         Glacier::ZGROUP* group = m_pBaseGeom->Parent();
-        if (!group)
-            return;
-        float direction[3] = {0.0f, -1.0f, 0.0f};
-        const Glacier::SREF ref = group->AddSound3d(direction, &position.x, m_rSound, 0, 0, 0);
+        float orientation[9] = {0.0f, -1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f};
+        const Glacier::SREF ref = group->AddSound3d(orientation, &position.x, m_rSound, 0, 0, 0);
         if (auto* sound = Glacier::g_pEngineData->SRefToPtr(ref))
         {
             sound->m_fInnerConeAngle = 120.0f;
@@ -181,6 +180,6 @@ namespace Hitman
         }
     }
 
-    DEFINE_ROUT_CLASS(ZLightFlicker, ZGEOM, LightFlicker, 0, 0,
-        0x0080B8F8, LightFlickerProperties::Sound, Glacier::ZEventBase);
+    DEFINE_ROUT_CLASS_NAMED(ZLightFlicker, ZGEOM, LightFlicker, 0, 0,
+        0x0080B8F8, LightFlickerProperties::Sound, Glacier::ZEventBase, nullptr);
 }

@@ -1,5 +1,7 @@
 #include <Glacier/Geom/ZGeomBuffer.h>
 #include <Glacier/Geom/ZGEOM.h>
+#include <Glacier/Geom/ZGROUP.h>
+#include <Tests/EngineFixture.h>
 #include <Glacier/ZSTL/ZOffsetAlloc.h>
 #include <gtest/gtest.h>
 
@@ -124,4 +126,132 @@ TEST(ZGeomBuffer, LockAndUnlockGeomCreation)
 
     buffer.UnlockGeomCreation();
     EXPECT_FALSE(buffer.GeomCreationLocked());
+}
+
+TEST(ZGeomBuffer, EmptyExtraPoolReturnsNull)
+{
+    ZGeomBuffer buffer(sizeof(ZBaseGeom) * 2, 0, 128, 128);
+    EXPECT_EQ(buffer.AllocExtraGeom(sizeof(ZGEOM)), nullptr);
+}
+
+namespace
+{
+    class GeomAllocationTest : public Tests::EngineFixture
+    {
+    protected:
+        void SetUp() override
+        {
+            PreviousBuffer = ZGeomBuffer::m_Instance;
+            PreviousEvents = ZEventBuffer::m_Instance;
+            PreviousDeleteType = ZGeomBuffer::m_lDeleteGeomType;
+            PreviousName = g_pGeomName;
+            PreviousBase = g_pBaseGeom;
+            EngineFixture::SetUp();
+            EngineData().m_pGeomBuffer = ZUniMemory::New<ZGeomBuffer>(sizeof(ZBaseGeom) * 4, 512, 256, 256);
+        }
+
+        void TearDown() override
+        {
+            auto* memory = Buffer().m_BaseGeomMemoryManager;
+            while (memory->Count())
+            {
+                auto* base = *memory->Begin();
+                if (auto* geom = base->GetGeom())
+                    geom->Delete();
+                else
+                    base->~ZBaseGeom();
+            }
+            EngineFixture::TearDown();
+            ZGeomBuffer::m_Instance = PreviousBuffer;
+            ZEventBuffer::m_Instance = PreviousEvents;
+            ZGeomBuffer::m_lDeleteGeomType = PreviousDeleteType;
+            g_pGeomName = PreviousName;
+            g_pBaseGeom = PreviousBase;
+        }
+
+        ZGeomBuffer& Buffer() { return *EngineData().m_pGeomBuffer; }
+
+        ZGeomBuffer* PreviousBuffer = nullptr;
+        ZEventBuffer* PreviousEvents = nullptr;
+        uint32_t PreviousDeleteType = 0;
+        const char* PreviousName = nullptr;
+        ZBaseGeom* PreviousBase = nullptr;
+    };
+}
+
+TEST_F(GeomAllocationTest, BaseExhaustionDoesNotCallFactoryAndRetrySucceeds)
+{
+    ZBaseGeom* first = nullptr;
+    for (uint32_t i = 0; i < Buffer().m_BaseGeomMemoryManager->GetCapacity(); ++i)
+    {
+        auto* base = Buffer().AllocGeom("group", ZGROUP::m_TypeId, nullptr);
+        ASSERT_NE(base, nullptr);
+        if (!first)
+            first = base;
+    }
+    const int freeExtra = Buffer().m_pExtraGeomElems->m_pOffsetAlloc->GetFreeTotal();
+    EXPECT_EQ(Buffer().AllocGeom("no base", ZGROUP::m_TypeId, nullptr), nullptr);
+    EXPECT_EQ(Buffer().m_BaseGeomMemoryManager->Count(), 4u);
+    EXPECT_EQ(Buffer().m_pExtraGeomElems->m_pOffsetAlloc->GetFreeTotal(), freeExtra);
+
+    first->GetGeom()->Delete();
+    EXPECT_NE(Buffer().AllocGeom("retry", ZGROUP::m_TypeId, nullptr), nullptr);
+    EXPECT_EQ(Buffer().m_BaseGeomMemoryManager->Count(), 4u);
+}
+
+TEST_F(GeomAllocationTest, ExtraExhaustionReleasesNewBaseAndRetrySucceeds)
+{
+    auto* extra = Buffer().m_pExtraGeomElems;
+    const uint32_t size = extra->m_pOffsetAlloc->GetLargestFreeBlock();
+    auto* reserved = Buffer().AllocExtraGeom(size);
+    ASSERT_NE(reserved, nullptr);
+    EXPECT_EQ(Buffer().AllocGeom("no extra", ZGROUP::m_TypeId, nullptr), nullptr);
+    EXPECT_EQ(Buffer().m_BaseGeomMemoryManager->Count(), 0u);
+    EXPECT_EQ(extra->m_pOffsetAlloc->GetFreeTotal(), 0);
+
+    extra->Remove(reserved, size);
+    EXPECT_NE(Buffer().AllocGeom("retry", ZGROUP::m_TypeId, nullptr), nullptr);
+    EXPECT_EQ(Buffer().m_BaseGeomMemoryManager->Count(), 1u);
+}
+
+TEST_F(GeomAllocationTest, FailedFactoryKeepsCallerBaseAndCanRetryIt)
+{
+    auto* base = znew_placement<ZBaseGeom>(Buffer().AllocBaseGeom());
+    base->SetName("caller-owned name");
+    const ZREF ref = Buffer().GeomPtrToRef(base);
+    EXPECT_EQ(Buffer().AllocGeom("unknown class", 0xFFFFFFFFu, base), nullptr);
+    EXPECT_EQ(Buffer().GeomRefToBasePtr(ref), base);
+    EXPECT_EQ(base->GetGeom(), nullptr);
+    EXPECT_STREQ(base->Name(), "caller-owned name");
+    EXPECT_EQ(Buffer().m_BaseGeomMemoryManager->Count(), 1u);
+    EXPECT_EQ(Buffer().AllocGeom("retry", ZGROUP::m_TypeId, base), base);
+}
+
+TEST_F(GeomAllocationTest, FailedFactoryReleasesOnlyItsOwnConstructedBase)
+{
+    const int freeExtra = Buffer().m_pExtraGeomElems->m_pOffsetAlloc->GetFreeTotal();
+    EXPECT_EQ(Buffer().AllocGeom("unknown class", 0xFFFFFFFFu, nullptr), nullptr);
+    EXPECT_EQ(Buffer().m_BaseGeomMemoryManager->Count(), 0u);
+    EXPECT_EQ(Buffer().m_pExtraGeomElems->m_pOffsetAlloc->GetFreeTotal(), freeExtra);
+    EXPECT_NE(Buffer().AllocGeom("retry", ZGROUP::m_TypeId, nullptr), nullptr);
+}
+
+TEST_F(GeomAllocationTest, ExtraPreflightUsesAlignedLargestBlockNotTotalFreeSpace)
+{
+    auto* extra = Buffer().m_pExtraGeomElems;
+    auto* first = Buffer().AllocExtraGeom(128);
+    auto* second = Buffer().AllocExtraGeom(128);
+    auto* third = Buffer().AllocExtraGeom(128);
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+    ASSERT_NE(third, nullptr);
+    extra->Remove(first, 128);
+    EXPECT_EQ(extra->m_pOffsetAlloc->GetFreeTotal(), 256);
+    EXPECT_EQ(extra->m_pOffsetAlloc->GetLargestFreeBlock(), 128u);
+    EXPECT_EQ(Buffer().AllocExtraGeom(129), nullptr);
+    EXPECT_EQ(Buffer().AllocExtraGeom(0xFFFFFFFFu), nullptr);
+    EXPECT_EQ(extra->m_pOffsetAlloc->GetFreeTotal(), 256);
+    extra->Remove(second, 128);
+    extra->Remove(third, 128);
+    EXPECT_EQ(extra->m_pOffsetAlloc->GetFreeTotal(), 512);
 }

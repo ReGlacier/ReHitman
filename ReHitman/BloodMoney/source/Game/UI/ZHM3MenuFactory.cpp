@@ -1,5 +1,6 @@
 #include <BloodMoney/Game/UI/ZHM3MenuFactory.h>
 #include <BloodMoney/Game/UI/Elements/ZBackgroundCameraClear.h>
+#include <BloodMoney/Game/UI/Elements/ZCloseWindowOptions.h>
 #include <BloodMoney/Game/UI/Elements/ZGeneralTextBlock.h>
 #include <BloodMoney/Game/UI/Elements/ZButtonConfigurationList.h>
 #include <BloodMoney/Game/UI/Elements/ZLoadGameList.h>
@@ -85,6 +86,8 @@ namespace Hitman
             return ZUniMemory::New<ZGeneralTextBlock>();
         if (std::strcmp(pszName, "BackgroundCameraClear") == 0)
             return ZUniMemory::New<ZBackgroundCameraClear>();
+        if (std::strcmp(pszName, "CloseWindowOptions") == 0)
+            return ZUniMemory::New<ZCloseWindowOptions>();
         if (std::strcmp(pszName, "CreateProfile") == 0)
             return ZUniMemory::New<ZCreateProfile>();
         if (std::strcmp(pszName, "EnterProfileName") == 0)

@@ -143,9 +143,9 @@ namespace Hitman
                 uint32_t m_lStatisticCC;
                 uint32_t m_lBodiesFound;
                 uint32_t m_lTargetBodiesFound;
-                uint32_t m_lCoverBlown;
-                uint32_t m_lBloodTrailsFound;
-                uint32_t m_lStatisticE0;
+                uint32_t m_lSedatedBodiesFound; // +0xD8, PC 0x6A90FF -> 0x9B3C10
+                uint32_t m_lCoverBlown; // +0xDC, PC 0x5BE343 -> 0x9B3C14
+                uint32_t m_lBloodTrailsFound; // +0xE0, PC 0x6A911F -> 0x9B3C18
                 uint32_t m_lNotoriety;
                 uint32_t m_lTotalNotoriety;
             };
@@ -160,6 +160,10 @@ namespace Hitman
     RE_VERIFY_OFFSET(SLevelStats, m_iPolicemenCleanedUp, 0x50);
     RE_VERIFY_OFFSET(SLevelStats, m_iCiviliansCleanedUp, 0x58);
     RE_VERIFY_OFFSET(SLevelStats, m_iSuitRetrieval, 0xA4);
+    RE_VERIFY_OFFSET(SLevelStats, m_lSedatedBodiesFound, 0xD8);
+    RE_VERIFY_OFFSET(SLevelStats, m_lCoverBlown, 0xDC);
+    RE_VERIFY_OFFSET(SLevelStats, m_lBloodTrailsFound, 0xE0);
+    RE_VERIFY_OFFSET(SLevelStats, m_lNotoriety, 0xE4);
     RE_VERIFY_OFFSET(SLevelStats, m_iCustomWeapons, 0xF4);
 
     struct SLevelLinkingDifficulty
@@ -265,6 +269,7 @@ namespace Hitman
         uint32_t GetHitmanMoney() const;
         uint32_t GetHitmanTotalMoney() const;
         int GetAvailableItem(int itemType, struct sSuitcaseItem& item) const;
+        bool GetSuitcaseItem(EHM3ItemType type, sSuitcaseItem& item) const; // PC 0x6B01B0
         bool GetAvailableItemByIndex(int index, sSuitcaseItem& item) const;
         int GetNumAvailableItems() const;
         bool IsGameInProgress() const;

@@ -10,6 +10,14 @@
 #include <BloodMoney/Game/ZHM3Actor.h>
 #include <BloodMoney/Game/ZHM3GameData.h>
 #include <BloodMoney/Game/ZHM3Damage.h>
+#include <BloodMoney/Game/ZHM3HitEvent.h>
+#include <BloodMoney/Game/CInventory.h>
+#include <BloodMoney/Game/Items/ZHM3ItemWeapon.h>
+#include <BloodMoney/Engine/ZHM3Camera.h>
+#include <Glacier/GameBase/Boid/ZHumanBoid.h>
+#include <Glacier/GameBase/ZCheckVisible.h>
+#include <Glacier/Items/ZItemTemplateWeapon.h>
+#include <Glacier/Physics/SRigidBodyVelocity.h>
 #include <BloodMoney/Game/ZHitman3.h>
 #include <BloodMoney/Game/LevelControls/ZHM3LevelControlM04.h>
 #include <BloodMoney/Engine/ZHM3CameraEventCameraClass.h>
@@ -24,6 +32,7 @@
 #include <Glacier/Animation/Header.h>
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/Geom/ZGEOM.h>
+#include <Glacier/Geom/ZROOM.h>
 #include <Glacier/Items/ZItem.h>
 #include <Glacier/Physics/COLI.h>
 #include <Glacier/Physics/ZCollisionBase.h>
@@ -483,40 +492,247 @@ namespace Hitman
         m_mRHItemMat.Reset();
     }
 
+    // PC 0x640A80: the first camera follows the actor's head bone.
+    void ZHM3ActorStrangleInElevator::CalculateHeadCamera(Glacier::ZVector3& position, Glacier::ZVector3& focus)
+    {
+        position = Glacier::ZVector3(0.0f, 140.0f, -50.0f);
+        m_pActor->GetRootPoint(position);
+        Glacier::ZMat3x3 matrix;
+        m_pActor->GetBoneMatPos(&matrix, &focus, 4);
+        m_pActor->GetRootMatPos(matrix, focus);
+    }
+
+    // PC 0x640AE0: stored feet-camera points are elevator-local, unlike the head camera.
+    void ZHM3ActorStrangleInElevator::CalculateFeetCamera(Glacier::ZVector3& position, Glacier::ZVector3& focus)
+    {
+        auto* elevator = Glacier::ZGEOM::RefToPtr(m_pActor->m_rContainingElevator);
+        position = Glacier::ZVector3(0.0f, 35.0f, -100.0f);
+        focus = Glacier::ZVector3(0.0f, 20.0f, 0.0f);
+        m_pActor->GetRootPoint(position);
+        m_pActor->GetRootPoint(focus);
+        Glacier::COLI collision;
+        collision.lp = focus;
+        collision.ln = position - focus;
+        collision.m_bBothSides = true;
+        auto* root = Glacier::g_pSysInterface->m_pEngineData->m_pRoot;
+        if (root->ChkLineColi(&collision, Glacier::GT_StdObjs, 96, -1, true, true))
+        {
+            float fraction = collision.t;
+            position = Glacier::ZVector3(0.0f, 35.0f, 100.0f);
+            m_pActor->GetRootPoint(position);
+            collision.t = 1.0f;
+            collision.lp = focus;
+            collision.ln = position - focus;
+            if (root->ChkLineColi(&collision, Glacier::GT_StdObjs, 32, -1, true, true))
+            {
+                if (fraction > collision.t)
+                    position = Glacier::ZVector3(0.0f, 35.0f, -100.0f);
+                else
+                {
+                    position = Glacier::ZVector3(0.0f, 35.0f, 100.0f);
+                    fraction = collision.t;
+                }
+                m_pActor->GetRootPoint(position);
+                auto direction = position - focus;
+                Glacier::vscalar(direction, fraction - 0.00012207031f);
+                position = focus + direction;
+            }
+            else
+            {
+                position = Glacier::ZVector3(0.0f, 35.0f, 100.0f);
+                m_pActor->GetRootPoint(position);
+            }
+        }
+        if (elevator)
+        {
+            elevator->GetLocalPoint(position);
+            elevator->GetLocalPoint(focus);
+        }
+    }
+
+    void ZHM3ActorStrangleInElevator::GetElevatorCamera(Glacier::ZVector3& position, Glacier::ZVector3& focus)
+    {
+        position = m_vFrom;
+        focus = m_vTo;
+        if (auto* elevator = Glacier::ZGEOM::RefToPtr(m_pActor->m_rContainingElevator))
+        {
+            elevator->GetRootPoint(position);
+            elevator->GetRootPoint(focus);
+        }
+    }
+
+    bool ZHM3ActorStrangleInElevator::StoreSmallItem(Glacier::ZItem* item, bool rightHand)
+    {
+        auto* itemTemplate = item->GetItemTemplate();
+        if (item->IsDerivedFrom<Glacier::ZItemWeapon>())
+        {
+            if (!itemTemplate)
+                return false;
+            const uint32_t type = static_cast<Glacier::ZItemTemplateWeapon*>(itemTemplate)->GetWeaponType();
+            if (type > 2 && type != 13)
+                return false;
+        }
+        else if (itemTemplate->GetItemSize() != Glacier::eITEMSIZE_SMALL)
+            return false;
+        auto* inventory = static_cast<CInventory*>(m_pActor->FindEvent("Inventory"));
+        if (!inventory)
+        {
+            inventory = static_cast<CInventory*>(m_pActor->AddEvent("ZGEOM_Inventory"));
+            if (!inventory)
+                return false;
+        }
+        if (rightHand)
+            m_pActor->AttachRHandItem(0);
+        else
+            m_pActor->AttachLHandItem(0);
+        item->SetState(Glacier::IS_HIDE, nullptr);
+        bool contained = false;
+        inventory->IsItemInInventory(item->GetRef(), &contained);
+        if (!contained)
+            inventory->AddItem(item->GetRef());
+        return true;
+    }
+
+    // PC 0x642270: restore the saved elevator-local main-item transform, then start its rigid body.
+    void ZHM3ActorStrangleInElevator::DropHeldItem(Glacier::ZItem* item, bool rightHand)
+    {
+        auto position = rightHand ? m_vRHItemPos : m_vLHItemPos;
+        auto matrix = rightHand ? m_mRHItemMat : m_mLHItemMat;
+        if (rightHand)
+            m_pActor->AttachRHandItem(0);
+        else
+            m_pActor->AttachLHandItem(0);
+        item->SetState(Glacier::eIS_NORMAL, nullptr);
+        item->SetItemOwner(0, m_pGroup, true, true);
+        m_pGroup->GetRootMatPos(matrix, position);
+        item->SetRootTM(matrix, position);
+        if (auto* weapon = Glacier::geom_cast<ZHM3ItemWeapon>(item))
+            if (weapon->m_pGround)
+                weapon->m_pGround->StopAllAnims(false); // PC 0x6397E0.
+        auto* itemTemplate = item->GetItemTemplate();
+        auto material = itemTemplate->GetMaterial();
+        auto* rigidBody = item->AddEvent("ZGEOM_QRigidBody");
+        auto message = Glacier::g_pSysInterface->m_pEngineData->RegisterZMsg("SetMaterial", 0, __FILE__, __LINE__);
+        rigidBody->Call(32, &material, message);
+        bool impactEvent = itemTemplate->m_bSendImpactEvent;
+        if (!impactEvent)
+        {
+            message = Glacier::g_pSysInterface->m_pEngineData->RegisterZMsg("SetImpactEvent", 0, __FILE__, __LINE__);
+            rigidBody->Call(32, &impactEvent, message);
+        }
+        Glacier::SRigidBodyVelocity velocity;
+        item->GetRootTM(velocity.m_mOldMat, velocity.m_vOldPos);
+        if (item->IsDerivedFrom<Glacier::ZItemWeapon>())
+        {
+            const float orientation[9] = {0.0f, 1.0f, 0.0f, 0.0f, 0.0f, -1.0f, 1.0f, 0.0f, 0.0f};
+            for (int i = 0; i < 9; ++i)
+                velocity.m_mOldMat.data[i] = orientation[i];
+            item->SetRootTM(velocity.m_mOldMat, velocity.m_vOldPos);
+        }
+        velocity.m_mMat = velocity.m_mOldMat;
+        velocity.m_vPos = velocity.m_vOldPos;
+        const double elapsed = static_cast<double>(Glacier::g_pSysInterface->FrameTime.secs
+            - Glacier::g_pSysInterface->PreFrameTime.secs) * 0.0009765625;
+        velocity.m_fTime = static_cast<float>(elapsed * elapsed);
+        const Glacier::ZVector3 downward(0.0f, -0.1f, 0.0f);
+        Glacier::vaddscalar(velocity.m_vPos.Get(), velocity.m_vOldPos.Get(), downward.Get(), velocity.m_fTime);
+        message = Glacier::g_pSysInterface->m_pEngineData->RegisterZMsg("SetVelocity", 0, __FILE__, __LINE__);
+        rigidBody->Call(32, &velocity, message);
+        message = Glacier::g_pSysInterface->m_pEngineData->RegisterZMsg("Activate", 0, __FILE__, __LINE__);
+        rigidBody->Call(32, nullptr, message);
+    }
+
     bool ZHM3ActorStrangleInElevator::Execute()
     {
-        ZASSERT(m_pActor != nullptr);
+        ZASSERT(m_pActor);
         m_pHeadAnim = m_pActor->GetAnimHeaderFromHandleName("/Die/Garotte_01");
         m_pFeetAnim = m_pActor->GetAnimHeaderFromHandleName("/Die/Die_Elevator");
-        ZASSERT(m_pHeadAnim != nullptr);
-        ZASSERT(m_pFeetAnim != nullptr);
+        ZASSERT(m_pHeadAnim);
+        ZASSERT(m_pFeetAnim);
         m_pActor->SetMovePoolWeigh(0.0f);
-        Glacier::Animation::ActiveAnimation* active = PlayActionAnimation(
-            m_pActor, m_pHeadAnim, 1, static_cast<float>(m_pHeadAnim->m_Frames - 1));
+        auto* active = m_pActor->ActivateAnimSegment(m_pHeadAnim, 1, 15.0f, 30.0f, 1.0f);
         if (!active)
+        {
+            ZASSERT(false);
             return false;
-        AddActionCallback(m_pActor, active, static_cast<float>(m_pHeadAnim->m_Frames - 1));
+        }
+        m_pActor->m_Flags.m_bIsBeingKilled = true;
+        Glacier::ZCheckVisible::m_pCheckVisible->AddSeeableActor(m_pActor, Glacier::Vision::BODY);
+        AddActionCallback(m_pActor, active, 30.0f);
+        CalculateHeadCamera(m_vFrom, m_vTo);
+        auto* hitman = static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_Hitman3;
+        hitman->m_pCameraControl->SetAndActivatePositionalCamera(m_vFrom, m_vTo);
+        hitman->DisableControls(false);
+        m_pLHItem = m_pActor->GetLHandItem();
+        m_pGroup = static_cast<Glacier::ZGROUP*>(Glacier::ZGEOM::RefToPtr(m_pActor->m_rContainingElevator));
+        if (!m_pGroup)
+            return false;
+        if (m_pLHItem)
+        {
+            m_pLHItem->GetMainItemRootTM(m_mLHItemMat, m_vLHItemPos);
+            m_pGroup->GetLocalMatPos(m_mLHItemMat, m_vLHItemPos);
+            if (StoreSmallItem(m_pLHItem, false))
+                m_pLHItem = nullptr;
+        }
+        m_pRHItem = m_pActor->GetRHandItem();
+        if (m_pRHItem)
+        {
+            m_pRHItem->GetMainItemRootTM(m_mRHItemMat, m_vRHItemPos);
+            m_pGroup->GetLocalMatPos(m_mRHItemMat, m_vRHItemPos);
+            if (StoreSmallItem(m_pRHItem, true))
+                m_pRHItem = nullptr;
+        }
         return true;
     }
 
     bool ZHM3ActorStrangleInElevator::CallBack()
     {
-        if (m_nCounter == 0)
+        const int32_t phase = m_nCounter++;
+        auto* hitman = static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_Hitman3;
+        if (phase == 0)
         {
-            Glacier::Animation::ActiveAnimation* active = PlayActionAnimation(
-                m_pActor, m_pFeetAnim, 1, static_cast<float>(m_pFeetAnim->m_Frames - 1));
+            auto* active = PlayActionAnimation(m_pActor, m_pFeetAnim, 1, static_cast<float>(m_pFeetAnim->m_Frames - 1));
             AddActionCallback(m_pActor, active, static_cast<float>(m_pFeetAnim->m_Frames - 1));
+            CalculateFeetCamera(m_vFrom, m_vTo);
+            Glacier::ZVector3 position, focus;
+            GetElevatorCamera(position, focus);
+            hitman->m_pCameraControl->SetPositionalCameraPositionPos(position);
+            hitman->m_pCameraControl->SetPositionalCameraFocusPos(focus);
         }
-        else if (m_nCounter == 1)
+        else if (phase == 1)
         {
-            m_pActor->SetActorState(Glacier::ZActor::ACTORSTATE_DEAD);
+            m_pActor->m_Flags.m_bIsBeingKilled = false;
+            Glacier::ZCheckVisible::m_pCheckVisible->RemoveSeeableActor(m_pActor);
+            auto* elevator = Glacier::ZGEOM::RefToPtr(m_pActor->m_rContainingElevator);
+            ZASSERT(elevator);
+            Glacier::ZMat3x3 matrix;
+            Glacier::ZVector3 position;
+            m_pActor->GetActorRootTM(matrix.data, position.Get());
+            Glacier::ZREF bodyPosition = 0;
+            const auto message = Glacier::g_pSysInterface->m_pEngineData->RegisterZMsg("GetBodyPosGeom", 0, __FILE__, __LINE__);
+            elevator->SendCommand(message, &bodyPosition, nullptr);
+            position = Glacier::ZVector3{};
+            (bodyPosition ? Glacier::ZGEOM::RefToPtr(bodyPosition) : hitman)->GetRootPoint(position);
+            position.y = static_cast<float>(m_pActor->GetElevatorDeltaY() + position.y);
+            m_pActor->SetActorRootTM(matrix.data, position.Get());
+            m_pActor->m_pkBoid->m_Tracker = position;
+            m_pActor->DisableDrag(false);
+            m_pActor->ActivateRagdoll(true, true, false);
+            m_pActor->m_bForceOnScreen = true;
         }
-        ++m_nCounter;
         return true;
     }
 
     bool ZHM3ActorStrangleInElevator::Update()
     {
+        Glacier::ZVector3 position, focus;
+        if (m_nCounter)
+            GetElevatorCamera(position, focus);
+        else
+            CalculateHeadCamera(position, focus);
+        auto* camera = static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_Hitman3->m_pCameraControl;
+        camera->SetPositionalCameraPositionPos(position);
+        camera->SetPositionalCameraFocusPos(focus);
         if (m_nCounter < 2)
             return true;
         if (m_fTimer == -1.0f)
@@ -525,14 +741,38 @@ namespace Hitman
             return true;
         }
         m_fTimer += Glacier::g_pSysInterface->DeltaFrameTime;
-        if (m_fTimer > 0.5f)
+        if (m_fTimer > 0.5f && !m_bItemsDropped)
+        {
+            if (m_pRHItem)
+                DropHeldItem(m_pRHItem, true);
+            if (m_pLHItem)
+                DropHeldItem(m_pLHItem, false);
             m_bItemsDropped = true;
+        }
         return m_fTimer <= 2.0f;
     }
 
     void ZHM3ActorStrangleInElevator::Terminate()
     {
-        m_pActor->SendCommand(static_cast<Glacier::ZMSGID>(2337), nullptr, nullptr);
+        struct DamagePayload
+        {
+            ZHM3HitEvent hit;
+            int32_t animControl;
+        };
+        static_assert(sizeof(DamagePayload) == 0x38);
+        auto* hitman = static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_Hitman3;
+        DamagePayload payload{};
+        payload.hit.iDamage = 1000;
+        payload.hit.rOwner = static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_rPlayer;
+        payload.hit.szAnimName = "";
+        payload.hit.iDamageType = STRANGLE_IN_ELEVATOR;
+        payload.animControl = 1;
+        m_pActor->SendCommand(2337, &payload, nullptr);
+        m_pActor->m_ExtraFlags.m_bForceDisableDragAction = true;
+        m_pActor->m_ExtraFlags.m_bDoNotAddActorToVisionSystem = true;
+        m_pActor->m_ExtraFlags.m_bDisableRagdollForShots = true;
+        hitman->m_pCameraControl->PopCameraMode(eCameraMode_None);
+        hitman->EnableControls();
     }
 
     const char* ZHM3ActorStrangleInElevator::Name() const { return "ZHM3ActorStrangleInElevator"; }

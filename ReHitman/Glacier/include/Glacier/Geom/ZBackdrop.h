@@ -41,8 +41,6 @@ namespace Glacier
 #       pragma region " --- RTTI Methods --- "
         void GetGeomList(REFTAB32& aGeomList);
         void SetGeomList(const REFTAB32& aGeomList);
-        void GetNotInRoomTree(bool& bNotInRoomTree);
-        void SetNotInRoomTree(const bool& bNotInRoomTree);
 #       pragma endregion
 
         // members

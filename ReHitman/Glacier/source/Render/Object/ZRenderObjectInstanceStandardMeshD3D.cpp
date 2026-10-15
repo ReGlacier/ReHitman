@@ -1,5 +1,9 @@
 #include <Glacier/Render/Object/ZRenderObjectInstanceStandardMeshD3D.h>
 #include <Glacier/Render/Object/ZRenderObjectStandardMeshD3D.h>
+#include <Glacier/Render/Material/ZRenderMaterialClassesD3D.h>
+#include <Glacier/Render/Material/ZRenderMaterialInstance.h>
+#include <Glacier/Render/Material/ZRenderMaterialSubClass.h>
+#include <Glacier/Render/Entry/ZRenderEntryGeom.h>
 #include <Glacier/Render/Light/ZRenderSoftwareLight.h>
 #include <Glacier/Render/Prim/SPrimMesh.h>
 #include <Glacier/Render/Prim/SPrimSubMesh.h>
@@ -36,7 +40,7 @@ namespace Glacier
 
         m_VertexContainer.Create(
             pSubMesh->lNumVertices * pMesh->lNumFrames,
-            sizeof(SVertexColorD3D),
+            sizeof(SVertexColorD3D) * (UsesHighQualityShaders() ? 3u : 1u),
             ZSharedResourcesD3D::g_pInstance->m_pVertexAllocator,
             0u);
     }
@@ -54,10 +58,35 @@ namespace Glacier
             return;
         }
 
+        const SPrimMesh* pMesh = pObject->m_hPrim;
+        uint32_t lFrameVertex = 0;
+        uint32_t lNextFrameVertex = 0;
+        if (pMesh->lSubType == SPrimObject::SUBTYPE_TWEENED)
+        {
+            const float fFrame = static_cast<ZRenderEntryGeom*>(m_pRenderEntry)->m_fVertexFrameNumber;
+            const uint32_t lFrame = fFrame != 0.0f
+                ? static_cast<uint32_t>((fFrame - pMesh->lFrameStart) / pMesh->lFrameStep) : 0u;
+            uint32_t lNextFrame = lFrame + 1;
+            if (lNextFrame > pMesh->lNumFrames - 1)
+                lNextFrame = pMesh->lNumFrames - 1;
+            const uint32_t* pSubMeshTable = ZPrimHandle{pMesh->lSubMeshTable};
+            const SPrimSubMesh* pSubMesh = ZPrimHandle{pSubMeshTable[0]};
+            lFrameVertex = lFrame * pSubMesh->lNumVertices;
+            lNextFrameVertex = lNextFrame * pSubMesh->lNumVertices;
+        }
 
         auto* pVertexBuffer = ZSharedResourcesD3D::g_pInstance->m_pSVB->Interface();
-        g_pd3dDevice->SetStreamSource(0u, pVertexBuffer, pObject->m_VertexContainer.m_lVertexOffset, sizeof(SVertexWintelDP3));
-        g_pd3dDevice->SetStreamSource(1u, pVertexBuffer, m_VertexContainer.m_lVertexOffset, sizeof(SVertexColorD3D));
+        g_pd3dDevice->SetStreamSource(0u, pVertexBuffer,
+            pObject->m_VertexContainer.m_lVertexOffset + lFrameVertex * sizeof(SVertexWintelDP3), sizeof(SVertexWintelDP3));
+        g_pd3dDevice->SetStreamSource(1u, pVertexBuffer,
+            m_VertexContainer.m_lVertexOffset + lFrameVertex * m_VertexContainer.m_lVertexSize, m_VertexContainer.m_lVertexSize);
+        if (pMesh->lSubType == SPrimObject::SUBTYPE_TWEENED)
+        {
+            g_pd3dDevice->SetStreamSource(2u, pVertexBuffer,
+                pObject->m_VertexContainer.m_lVertexOffset + lNextFrameVertex * sizeof(SVertexWintelDP3), sizeof(SVertexWintelDP3));
+            g_pd3dDevice->SetStreamSource(3u, pVertexBuffer,
+                m_VertexContainer.m_lVertexOffset + lNextFrameVertex * m_VertexContainer.m_lVertexSize, m_VertexContainer.m_lVertexSize);
+        }
         DrawIndexedTriangles(
             &pObject->m_IndexContainer,
             pObject->m_VertexContainer.m_lNumVertices,
@@ -86,14 +115,20 @@ namespace Glacier
         const SVertexWintelDP3* pVertices = ZPrimHandle{pSubMesh->lVertices};
 
         auto* pColorVertices = reinterpret_cast<SVertexColorD3D*>(pBuffer + m_VertexContainer.m_lVertexOffset);
-        CalcLightVertices(
-            pColorVertices,
-            pVertices,
-            m_VertexContainer.m_lNumVertices,
-            pUpdateLightData,
-            lNumLights,
-            pMesh->lDrawMode);
+        if (UsesHighQualityShaders())
+            CalcLightVerticesHQ(pColorVertices, pVertices, m_VertexContainer.m_lNumVertices,
+                pUpdateLightData, lNumLights, pMesh->lDrawMode, false);
+        else
+            CalcLightVertices(pColorVertices, pVertices, m_VertexContainer.m_lNumVertices,
+                pUpdateLightData, lNumLights, pMesh->lDrawMode);
         m_bLightUpdated = true;
+    }
+
+    bool ZRenderObjectInstanceStandardMeshD3D::UsesHighQualityShaders() const
+    {
+        const auto* pMaterialClass = static_cast<const ZRenderMaterialClassStandardD3D*>(
+            m_pRenderObject->m_pMaterialInstance->m_pMaterialSubClass->m_pMaterialClass);
+        return pMaterialClass->m_bHighQualityShaders;
     }
 
     void ZRenderObjectInstanceStandardMeshD3D::CalcLightVertices(SVertexColorD3D* pDstVertices, const SVertexWintelDP3* pSrcVertices, uint32_t lNumVertices, const SUpdateLightData* pLights, uint32_t lNumLights, uint32_t lDrawMode)
@@ -120,6 +155,65 @@ namespace Glacier
 
             pSrcVertices += lCount;
             pDstVertices += lCount;
+        }
+    }
+
+    // PC 0x49EE50. The destination contains three color-sized words per vertex.
+    void ZRenderObjectInstanceStandardMeshD3D::CalcLightVerticesHQ(SVertexColorD3D* pDstVertices,
+        const SVertexWintelDP3* pSrcVertices, uint32_t lNumVertices,
+        const SUpdateLightData* pLights, uint32_t lNumLights, uint32_t lDrawMode, bool bIncludeHQLights)
+    {
+        while (lNumVertices)
+        {
+            const uint32_t lCount = lNumVertices < 32u ? lNumVertices : 32u;
+            if ((lDrawMode & 0x80u) != 0)
+            {
+                UnpackVertices(pSrcVertices, lCount, lDrawMode);
+                ZRenderSoftwareLight::CalcLightHQ(lCount, pLights, lNumLights, lDrawMode, bIncludeHQLights);
+                PackLightVerticesHQ(pDstVertices, lCount);
+            }
+            else
+            {
+                for (uint32_t i = 0; i < lCount; ++i)
+                {
+                    // PC leaves the ambient word untouched for unlit vertices.
+                    pDstVertices[3 * i].c = (pSrcVertices[i].c >> 1) & 0x7F7F7F7Fu;
+                    pDstVertices[3 * i + 1].c = 0;
+                }
+            }
+            pSrcVertices += lCount;
+            pDstVertices += 3 * lCount;
+            lNumVertices -= lCount;
+        }
+    }
+
+    // PC 0x49D850 / 0x49CF90: diffuse, encoded direction, then ambient.
+    void ZRenderObjectInstanceStandardMeshD3D::PackLightVerticesHQ(SVertexColorD3D* pDstVertices, uint32_t lNumVertices)
+    {
+        const auto& arrays = ZRenderSoftwareLight::m_SSEArrays;
+        const auto packChannel = [](float value) -> uint32_t
+        {
+            return static_cast<uint32_t>(static_cast<double>(value) * 255.0 + 0.5);
+        };
+        const auto packDirection = [](float value) -> uint32_t
+        {
+            const int component = static_cast<int>((static_cast<double>(value) + 1.0) * 127.5);
+            return component < 0 ? 0u : component > 255 ? 255u : static_cast<uint32_t>(component);
+        };
+        for (uint32_t i = 0; i < lNumVertices; ++i)
+        {
+            const uint32_t alpha = packChannel(arrays.aSrcCA[i]) << 24;
+            pDstVertices[3 * i].c = alpha
+                + (packChannel(arrays.aDstCR[i]) << 16)
+                + (packChannel(arrays.aDstCG[i]) << 8)
+                + packChannel(arrays.aDstCB[i]);
+            pDstVertices[3 * i + 1].c = (packDirection(arrays.aDirX[i]) << 16)
+                | (packDirection(arrays.aDirY[i]) << 8)
+                | packDirection(arrays.aDirZ[i]);
+            pDstVertices[3 * i + 2].c = alpha
+                + (packChannel(arrays.aAmbCR[i]) << 16)
+                + (packChannel(arrays.aAmbCG[i]) << 8)
+                + packChannel(arrays.aAmbCB[i]);
         }
     }
 

@@ -18,6 +18,7 @@
 namespace Glacier
 {
     //fwds
+    class ZPlayer;
     class ZTreeGroup;
     class ZGROUP;
 

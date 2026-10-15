@@ -290,8 +290,12 @@ namespace Glacier
         D3D_SAFE_RELEASE(m_lUnknown148);
         D3D_SAFE_RELEASE(m_lUnknown14C);
         D3D_SAFE_RELEASE(m_lUnknown150);
+        if (m_pSurface)
+        {
+            m_pSurface->Release();
+            m_pSurface = nullptr;
+        }
         D3D_SAFE_RELEASE(m_lUnknown154);
-        D3D_SAFE_RELEASE(m_pSurface);
         D3D_SAFE_RELEASE(m_lUnknown16C);
         D3D_SAFE_RELEASE(m_lUnknown170);
         D3D_SAFE_RELEASE(m_lUnknown174);
@@ -309,8 +313,6 @@ namespace Glacier
     {
         if (!m_pRender || !g_pd3dDevice)
             return;
-
-        FreeDeviceBuffers();
 
         const UINT lWidth = m_Viewport[2];
         const UINT lHeight = m_Viewport[3];

@@ -62,15 +62,16 @@ namespace Glacier
             m_pBoneData + 48u * (lTransformIndex + 3u));
 
         ZMat3x3 mBone;
-        mBone.data[0] = pTransform[0];
-        mBone.data[1] = pTransform[1];
-        mBone.data[2] = pTransform[2];
+        // PC 0x4785A0: packed X/Y/Z rows map to Glacier's Z/Y/X storage.
+        mBone.data[6] = pTransform[0];
+        mBone.data[7] = pTransform[1];
+        mBone.data[8] = pTransform[2];
         mBone.data[3] = pTransform[4];
         mBone.data[4] = pTransform[5];
         mBone.data[5] = pTransform[6];
-        mBone.data[6] = pTransform[8];
-        mBone.data[7] = pTransform[9];
-        mBone.data[8] = pTransform[10];
+        mBone.data[0] = pTransform[8];
+        mBone.data[1] = pTransform[9];
+        mBone.data[2] = pTransform[10];
 
         ZMat3x3 mRotation;
         tmat(mRotation.Get(), mBone.Get());

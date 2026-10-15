@@ -6,17 +6,20 @@
 #include <Glacier/ZSTL/zstring.h>
 #include <Glacier/ZSTL/ZArray.h>
 #include <Glacier/Physics/SBodyGMR.h>
+#include <Glacier/ZAction.h>
 
 #include <BloodMoney/Game/LevelControls/ESecurityZone.h>
 #include <BloodMoney/Game/Actions/EHM3Action.h>
 #include <BloodMoney/Game/Items/EHM3ItemType.h>
 #include <BloodMoney/Game/ZHM3MovementGuideList.h>
+#include <BloodMoney/Game/ZHM3ClothBundle.h>
 
 namespace Glacier { class ZPostFilterAnimEvent; }
 
 namespace Hitman
 {
     // fwds
+    struct SDoorInfoRequest;
     class CInventory;
     class ZHitman3;
     class ZHM3Actor;
@@ -24,6 +27,7 @@ namespace Hitman
     class ZHM3ItemTemplateWeapon;
     class ZHM3ItemWeapon;
     class ZHM3ItemBomb;
+    class ZHM3ItemAmmo;
     class ZHM3HmAs;
     class ZTie;
     struct ZTimeMultEffectControl : public Glacier::RTP::cBase
@@ -318,6 +322,9 @@ namespace Hitman
             Glacier::Animation::Header* m_pAnimReloadOneHand;
         };
 
+        // PC 0x62F250; nonvirtual, shared by hand attachment and custom-weapon reload.
+        void UpdateWeaponInfo(WeaponInfo* info, ZHM3ItemWeapon* weapon);
+
         // members
         ZHitman3* m_pHitman;
         Glacier::TIMETYPE m_ttLastAttackTime;
@@ -340,6 +347,21 @@ namespace Hitman
     class ZHM3ActionControl
     {
     public:
+        ZHM3ActionControl(); // PC 0x617820
+        void Init(); // PC 0x617650
+        const char* GetCurrentActionName(); // PC 0x6171B0
+        const char* GetActionName(EHM3Action action, Glacier::ZAction* actionObject); // PC 0x6167E0 (descriptive name)
+        bool CheckCombineItems(Glacier::ZItem* item); // PC 0x617230
+        bool HasPickupOrClothesAction(); // PC 0x616880 (descriptive name)
+        void AutoPickupAmmo(Glacier::ZAction* action); // PC 0x616DD0 (descriptive name)
+        bool CanLookKeyhole(Glacier::ZGEOM* geom, SDoorInfoRequest* request); // PC 0x6160B0
+        EHM3Action GetCurrentActionDoorContextEnum(Glacier::ZAction* action, bool setCurrentObject); // PC 0x616B40
+        EHM3Action GetActionEnumType(Glacier::EActionType type, Glacier::ZAction* action, bool setCurrentObject); // PC 0x6172F0
+        void UpdateContextActions(Glacier::ZAction* action); // PC 0x616E40 (descriptive name)
+        void UpdateAction(Glacier::ZAction* action); // PC 0x617770 (descriptive name)
+        void Update(Glacier::ZAction* action); // PC 0x617860
+        bool ActOnCurrentAction(); // PC 0x616280
+
         // vtbl
         virtual void LoadObject(Glacier::IInputSerializerStream& stream);
         virtual void SaveObject(Glacier::IOutputSerializerStream& stream);
@@ -364,13 +386,13 @@ namespace Hitman
         float m_fNearestEnemyFaceHitmanAngle;
     };
     RE_VERIFY_SIZE(ZHM3ActionControl, 0x324);
-
-    struct SAccessoryGeom
-    {
-        uint32_t rGeom;
-        uint32_t iBoneId;
-    };
-    RE_VERIFY_SIZE(SAccessoryGeom, 0x8);
+    RE_VERIFY_OFFSET(ZHM3ActionControl, m_pHitman, 0x4);
+    RE_VERIFY_OFFSET(ZHM3ActionControl, m_eCurrentAction, 0xC);
+    RE_VERIFY_OFFSET(ZHM3ActionControl, m_pCurrentZAction, 0x14);
+    RE_VERIFY_OFFSET(ZHM3ActionControl, m_LocalizedActionNames, 0x34);
+    RE_VERIFY_OFFSET(ZHM3ActionControl, m_rNearestFrontEnemy, 0x314);
+    RE_VERIFY_OFFSET(ZHM3ActionControl, m_pNearestFrontEnemy, 0x318);
+    RE_VERIFY_OFFSET(ZHM3ActionControl, m_fNearestEnemyFaceHitmanAngle, 0x320);
 
     /*
 		Inheritance tree:
@@ -447,6 +469,8 @@ namespace Hitman
                 bool RunLnkAction(Glacier::ZLnkAction* action) override;
                 Glacier::ZLnkAction* CreateLnkAction(uint32_t actionId) override;
                 bool ChangeMesh(Glacier::ZGROUP* clothes) override;
+                bool IsInElevator() const override; // PC 0x600EF0; typed bool adapter, native ref also stored in m_rContainingElevator.
+                float GetElevatorDeltaY() const override; // PC 0x5F27E0
 
         // vtbl (valid & reconstructed)
         virtual bool GetHideInThisView() const;
@@ -515,6 +539,54 @@ namespace Hitman
 
         // PC 0x5F1810. True while the player is aiming through a scope (or in faked scope mode).
         bool IsInScopeMode() const;
+        bool IsKeyholeCamera() const; // PC 0x5F17F0
+        void FindBodyDisposalGeometry(); // PC 0x5F1F40 (descriptive name)
+
+        // PC action entrypoints; factory-owned runtime actions are a separate backend scope.
+        bool EmptyRHand(bool allowSwap); // 0x601320
+        bool EmptyLHand(bool allowSwap, bool dropSuitcase); // 0x601480
+        bool HideRHandItem(); // 0x5F4D60
+        bool HideLHandItem(); // 0x5EC140
+        bool IsCarryingCrate() const; // 0x5ED410
+        bool CanReachPushTarget(ZHM3Actor* actor, bool collisionFallback); // 0x5F72E0
+        void StartActionPushActor(ZHM3Actor* actor, bool usePushAnimation, int level, bool flag); // 0x601FF0
+        void StartActionHumanShield(ZHM3Actor* actor); // 0x600590
+        void StartActionHumanShieldRelease(); // 0x5EE770
+        void StartActionDropDeadBody(int mode, Glacier::ZREF actor, Glacier::ZGROUP* group); // 0x601C90
+        void StartActionDragBody(Glacier::ZGEOM* actor); // 0x601DE0
+        void StartActionPutInSuitcase(Glacier::ZItem* item); // 0x5EE7B0
+        void StartActionHideWeapon(Glacier::ZGEOM* container); // 0x5F7480
+        void StartActionUseKeyCard(Glacier::ZItem* item, Glacier::ZGEOM* reader, bool valid); // PC 0x601BC0
+        ESecurityZone GetCurrentZone(); // PC 0x5F29B0
+        using Glacier::ZPlayer::GetCurrentUBAnim;
+        void GetCurrentUBAnim(Glacier::Animation::Header** headers, uint32_t* mode, float* blend) override; // PC 0x5FC630
+        bool GetUBAnimHideWeaponFromActors(Glacier::ZItem* item, Glacier::Animation::Header** headers,
+            uint32_t* mode, float* blend); // PC 0x5F7570
+        void StartActionPickLock(Glacier::ZGEOM* door); // 0x601F30
+        void AddPickLockAction(Glacier::ZGEOM* door); // 0x5F70F0
+        void StartActionUnlockDoor(Glacier::ZGEOM* door); // 0x6031F0
+        void StartActionClimbHatch(Glacier::ZGEOM* hatch); // 0x602990
+        void StartActionStrangleInElevator(Glacier::ZGEOM* elevator, ZHM3Actor* actor); // 0x5F2230
+        void StartActionPutItemElevator(Glacier::ZGROUP* elevator); // 0x5F3000
+        void StartActionUseSwitch(Glacier::ZGEOM* geom, EHM3Action action, bool flag); // 0x602B70
+        void StartActionPlaceItem(Glacier::ZItemContainer* container, Glacier::ZItem* item); // 0x602C40
+        void StartActionRetrieveItem(Glacier::ZItemContainer* container, Glacier::ZItem* item); // 0x602E40
+        void AddPlaceAction(uint32_t id, Glacier::ZItem* item, Glacier::ZItemContainer* container); // 0x5F2830
+        void AddRetrieveAction(uint32_t id, Glacier::ZItem* item, Glacier::ZItemContainer* container); // 0x5F28F0
+        void StartActionKill(Glacier::ZAction* action); // 0x5ECB50
+        void StartActionHideBodyOnTable(Glacier::ZAction* action); // 0x6030A0
+        void StartActionUseWeaponStorage(Glacier::ZAction* action); // 0x5F2D00
+        void StartActionBreakUtilityBox(Glacier::ZGEOM* geom); // 0x603170
+        void StartActionPutDownSuitcase(); // 0x5F2BD0
+        void CombineItems(Glacier::ZGEOM* master, Glacier::ZItem* first, Glacier::ZItem* second); // 0x5EBBF0
+        void OnKeyholeEnter(Glacier::ZGEOM* door); // 0x5F0FD0
+        void OnHideClosetEnter(Glacier::ZGEOM* closet); // 0x5F10E0
+        void SendObjectVisibleUpdate();
+        ZHM3ItemAmmo* GetInventoryAmmo(Glacier::ZItemTemplateAmmo* itemTemplate); // 0x5F7BF0
+        ZHM3ItemAmmo* GetInventoryAmmoFor(ZHM3ItemWeapon* weapon); // 0x5FD8D0
+        ZHM3ItemAmmo* CreateInventoryAmmoFor(Glacier::ZItemWeapon* weapon); // 0x618840
+        void MergeWeaponAmmo(ZHM3ItemWeapon* source, ZHM3ItemWeapon* destination); // 0x5FFB30
+        bool DualWeaponsUnEquipLeft(Glacier::ZItem* weapon, bool immediate); // 0x600090
         // PC 0x5ECFF0. bIncludeForced also accepts the forced crouch status bit.
         bool IsCrouching(bool bIncludeForced = false) const;
         // PC camera predicates used by the console/scope modes.
@@ -960,6 +1032,8 @@ namespace Hitman
 	};
     RE_VERIFY_SIZE(ZHitman3, 0x1478);
     RE_VERIFY_OFFSET(ZHitman3, m_pCameraControl, 0xB50);
+    RE_VERIFY_OFFSET(ZHitman3, m_rNearestFrontEnemy, 0xB30);
+    RE_VERIFY_OFFSET(ZHitman3, m_pNearestFrontEnemy, 0xB34);
     RE_VERIFY_OFFSET(ZHitman3, m_CurrentStatusExtended, 0xB64);
     RE_VERIFY_OFFSET(ZHitman3, m_iNumAccessoryGeoms, 0xFF4);
     RE_VERIFY_OFFSET(ZHitman3, m_iOnFirstPersonModeForceThirdPersonModeCount, 0xFF5);

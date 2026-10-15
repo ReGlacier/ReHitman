@@ -2782,7 +2782,8 @@ namespace Hitman
         }
     }
 
-    void ZHM3Actor::BeginBodyPlacement(int matrix, const Glacier::ZVector3& position, bool removeSeeable)
+    void ZHM3Actor::BeginBodyPlacement(const Glacier::ZMat3x3& matrix,
+        const Glacier::ZVector3& position, bool removeSeeable)
     {
         m_eBodyPosition = eLyingDown;
         if (removeSeeable)
@@ -2790,7 +2791,7 @@ namespace Hitman
         DisableDrag(false);
         SetShootIntoGround(false);
         ActivateRagdoll(false, false, false);
-        SetActorRootTM(reinterpret_cast<const float*>(static_cast<uintptr_t>(matrix)), position.Get());
+        SetActorRootTM(matrix.Get(), position.Get());
         m_pkBoid->m_Tracker = position;
         Glacier::Animation::Header* anim = ResolveActorAnim(this, m_pPutBodyOnTable);
         if (anim != nullptr)
@@ -2800,11 +2801,12 @@ namespace Hitman
         }
     }
 
-    void ZHM3Actor::PlayBodyPlacementAnim(int, int placementType, int matrix, const Glacier::ZVector3& position)
+    void ZHM3Actor::PlayBodyPlacementAnim(ZHitman3*, int placementType,
+        const Glacier::ZMat3x3& matrix, const Glacier::ZVector3& position)
     {
         SetShootIntoGround(false);
         ActivateRagdoll(false, false, false);
-        SetActorRootTM(reinterpret_cast<const float*>(static_cast<uintptr_t>(matrix)), position.Get());
+        SetActorRootTM(matrix.Get(), position.Get());
         m_pkBoid->m_Tracker = position;
         Glacier::Animation::Header* anim = nullptr;
         if (placementType == 2 || placementType == 3 || placementType == 4)

@@ -2,6 +2,11 @@
 #include <BloodMoney/Game/ZHM3Movement.h>
 #include <BloodMoney/Game/ZHM3GameData.h>
 #include <BloodMoney/Game/UI/ZWeaponDisplay.h>
+#include <BloodMoney/Game/Items/ZHM3ItemTemplateWeapon.h>
+#include <BloodMoney/Game/Items/ZHM3ItemWeapon.h>
+#include <BloodMoney/Game/Items/ZHM3ItemWeaponCustom.h>
+#include <BloodMoney/Game/Items/ZHM3ItemTool.h>
+#include <Glacier/ZUniAssert.h>
 #include <Glacier/Items/ZItemAmmo.h>
 #include <Glacier/Items/ZItemTemplateAmmo.h>
 #include <Glacier/Items/ZItemTemplateWeapon.h>
@@ -35,6 +40,70 @@ namespace Hitman
             return nullptr;
         }
     }
+    // PC 0x62F250; called at 0x60072F, 0x60079F and 0x5FBDF3.
+    void ZHM3WeaponsControl::UpdateWeaponInfo(WeaponInfo* info, ZHM3ItemWeapon* weapon)
+    {
+        ZASSERT(info && weapon && m_pHitman);
+        if (!info || !weapon || !m_pHitman)
+            return;
+
+        info->m_pAnimReloadWeapon = nullptr;
+        info->m_pAnimChamberWeapon = nullptr;
+        info->m_pAnimReloadOneHand = nullptr;
+
+        int reloadCount = 0;
+        if (auto* custom = Glacier::geom_cast<ZHM3ItemWeaponCustom>(weapon))
+            reloadCount = custom->m_nNumOfReloads;
+        auto* itemTemplate = Glacier::geom_cast<ZHM3ItemTemplateWeapon>(weapon->GetItemTemplate());
+        ZASSERT(itemTemplate != nullptr);
+        if (!itemTemplate)
+            return;
+
+        // PC 0x519A60 samples FRand even for invalid handles and uses only the low flag byte.
+        const auto resolve = [this](Glacier::ZAnimVariationHandle handle)
+        {
+            return m_pHitman->GetAnimHeaderFromVariation(handle, static_cast<uint8_t>(m_pHitman->m_iAnimVariationFlags),
+                Glacier::g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__));
+        };
+        const char* reloadName = itemTemplate->GetAnimNameActorReload(reloadCount);
+        const char* chamberName = itemTemplate->GetAnimNameActorChamber();
+        info->m_pGround = Glacier::geom_cast<Glacier::ZLNKOBJ>(weapon->FindGeom("Ground*", nullptr));
+        if (info->m_pGround)
+        {
+            if (reloadName && *reloadName)
+                info->m_pAnimReloadWeapon = resolve(m_pHitman->GetAnimVariationHandle(reloadName));
+            if (chamberName && *chamberName)
+                info->m_pAnimChamberWeapon = resolve(m_pHitman->GetAnimVariationHandle(chamberName));
+        }
+        if (!info->m_pAnimReloadWeapon)
+        {
+            const Glacier::ZAnimVariationHandle* fallback = nullptr;
+            switch (weapon->GetWeaponTemplate()->GetWeaponType())
+            {
+            case Glacier::WT_PISTOL: fallback = &m_pHitman->m_pReloadPistolRight; break;
+            case Glacier::WT_REVOLVER: fallback = &m_pHitman->m_pReloadRevolverRight; break;
+            case Glacier::WT_SUBMACHINEGUN: fallback = &m_pHitman->m_pReloadSubMachineGunRight; break;
+            case Glacier::WT_MACHINEGUN:
+            case Glacier::WT_RIFLE: fallback = &m_pHitman->m_pReloadRifle; break;
+            // Both PC jump-table arms read +0x260, not the pumpgun handle at +0x262.
+            case Glacier::WT_PUMPGUN:
+            case Glacier::WT_SHOTGUN: fallback = &m_pHitman->m_pReloadShotgun; break;
+            case Glacier::WT_ROCKETLAUNCHER: fallback = &m_pHitman->m_pReloadRPG; break;
+            default: break;
+            }
+            if (fallback)
+                info->m_pAnimReloadWeapon = resolve(*fallback);
+        }
+        if (static_cast<unsigned int>(weapon->GetWeaponTemplate()->GetWeaponType()) <= Glacier::WT_REVOLVER)
+            info->m_pAnimReloadOneHand = resolve(m_pHitman->m_pReloadGunOneHand);
+
+        if (ZHM3ItemTool::GetHM3Type(weapon) == EHM3ItemType::eHM3Gun_NailGun_01)
+        {
+            info->m_pAnimReloadWeapon = resolve(m_pHitman->m_pReloadGunOneHand);
+            info->m_pAnimReloadOneHand = resolve(m_pHitman->m_pReloadGunOneHand);
+        }
+    }
+
     int ZHM3WeaponsControl::GetNumberOfAmmoClips(Glacier::ZItemWeapon* weapon)
     {
         auto* inventory = Inventory(*this);

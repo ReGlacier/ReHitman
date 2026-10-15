@@ -969,7 +969,7 @@ namespace Glacier
 
             if (auto* pAttachedBones = dynamic_cast<ZRenderEntryBones*>(pEntry))
             {
-                if (pOwnerGeom->Is<ZLNKOBJ>())
+                if (pOwnerGeom->IsDerivedFrom<ZLNKOBJ>())
                     pAttachedBones->SetBonesLightData(pOwnerEntry->GetBonesLightData());
             }
         };
@@ -1149,7 +1149,7 @@ namespace Glacier
                 continue;
 
             auto* pGeom = pBones->m_pBaseGeom->GetGeom();
-            if (!pGeom || !pGeom->Is<ZLNKOBJ>())
+            if (!pGeom || !pGeom->IsDerivedFrom<ZLNKOBJ>())
                 continue;
 
             auto* pLinkObject = static_cast<ZLNKOBJ*>(pGeom);

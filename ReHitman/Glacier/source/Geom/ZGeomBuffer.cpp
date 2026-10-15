@@ -207,6 +207,10 @@ namespace Glacier
 		ZASSERT(lExtraGeomSize);
 
 		uint32_t lAllocSize = (lExtraGeomSize + 3) & ~3u;
+		if (lAllocSize < lExtraGeomSize || !m_pExtraGeomElems->m_pOffsetAlloc ||
+			m_pExtraGeomElems->m_pOffsetAlloc->GetLargestFreeBlock() < lAllocSize)
+			return nullptr;
+
 		uint32_t lOffset = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(m_pExtraGeomElems->Add(lAllocSize, true)));
 		ZGEOM* pGeom = static_cast<ZGEOM*>(m_pExtraGeomElems->GetPtr(lOffset));
 
@@ -223,14 +227,22 @@ namespace Glacier
 		ZASSERT(!bAllocGeomLock);
 
 		bAllocGeomLock = true;
+		struct AllocationUnlock
+		{
+			bool& Locked;
+			~AllocationUnlock() { Locked = false; }
+		} unlock{bAllocGeomLock};
 
-		if (!pBaseGeom)
+		const bool allocatedBase = pBaseGeom == nullptr;
+		if (allocatedBase)
 		{
 			pBaseGeom = AllocBaseGeom();
+			if (!pBaseGeom)
+				return nullptr;
+
 			// PC 0x462FC0: pooled memory is raw - run the constructor on it
 			// (BaseGeom::SetName reads m_Name during geom construction).
-			if (pBaseGeom)
-				znew_placement<ZBaseGeom>(pBaseGeom);
+			znew_placement<ZBaseGeom>(pBaseGeom);
 		}
 
 		g_pGeomName = szName;
@@ -243,7 +255,12 @@ namespace Glacier
 			ZASSERT(pGeom->m_baseGeom == pBaseGeom);
 		}
 
-		bAllocGeomLock = false;
+		if (!pGeom && allocatedBase)
+		{
+			// The destructor releases the base slot and any name/event references.
+			pBaseGeom->~ZBaseGeom();
+			g_pBaseGeom = nullptr;
+		}
 		return pGeom ? pBaseGeom : nullptr;
 	}
 	

@@ -95,7 +95,7 @@ TEST_F(CListUserTest, ConstructorInitializesGeneratedBufferPools)
 
     uint32_t maxInput = 0;
     EXPECT_EQ(list.GetCatchBuffer(&maxInput), list.m_pCollidedWith);
-    EXPECT_EQ(maxInput, 1024u);
+    EXPECT_EQ(maxInput, 512u);
 
     Cleanup(list);
 }
@@ -282,7 +282,7 @@ TEST_F(CListUserTest, AddAndRemoveRuntimeMemberUsesRuntimePoolAndPreservesHighBy
 
     list.RemoveRuntimeMember(node);
 
-    EXPECT_EQ(RawListWord(node), 0xABu);
+    EXPECT_EQ(RawListWord(node), 0xAB000000u);
 
     DeleteGeom(node);
     Cleanup(list);

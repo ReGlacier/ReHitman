@@ -178,10 +178,9 @@ namespace Glacier
         RefRun it;
         RunInitNxtRef(&it);
 
-        while (it)
+        // PC 0x42E440 advances first: linked cursors start with a null RunPtr.
+        for (uint32_t rCurrent = RunNxtRef(&it); it; rCurrent = RunNxtRef(&it))
         {
-            uint32_t rCurrent = RunNxtRef(&it);
-
             if (rCurrent == rRef)
             {
                 return true;
@@ -284,10 +283,9 @@ namespace Glacier
         RefRun it;
         RunInitNxtRef(&it);
 
-        while (it)
+        // PC 0x42E650 shares the advance-before-check contract used by Exists.
+        for (uint32_t rCurrent = RunNxtRef(&it); it; rCurrent = RunNxtRef(&it))
         {
-            uint32_t rCurrent = RunNxtRef(&it);
-
             if (rCurrent == rRef)
             {
                 RunDelRef(&it);

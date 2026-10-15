@@ -48,6 +48,28 @@ TEST(LINKREFTAB, InitiallyEmpty)
     EXPECT_EQ(tab.Last, nullptr);
 }
 
+TEST(LINKREFTAB, InheritedExistsAndRemoveAdvanceBeforeTestingTheLinkedCursor)
+{
+    LINKREFTAB tab(2, 0);
+    const REFTAB& refs = tab;
+    EXPECT_FALSE(refs.Exists(uint32_t{0}));
+    EXPECT_FALSE(tab.RemoveIfExists(0));
+    tab.Add(10);
+    tab.Add(0);
+    tab.Add(30);
+    EXPECT_TRUE(refs.Exists(uint32_t{10}));
+    EXPECT_TRUE(refs.Exists(uint32_t{0}));
+    EXPECT_TRUE(refs.Exists(uint32_t{30}));
+    EXPECT_FALSE(refs.Exists(uint32_t{40}));
+    EXPECT_TRUE(tab.RemoveIfExists(10));
+    EXPECT_TRUE(tab.RemoveIfExists(30));
+    EXPECT_EQ(CollectForward(tab), (std::vector<uint32_t>{0}));
+    EXPECT_FALSE(tab.RemoveIfExists(40));
+    EXPECT_TRUE(tab.RemoveIfExists(0));
+    EXPECT_FALSE(refs.Exists(uint32_t{0}));
+    EXPECT_EQ(tab.Count(), 0);
+}
+
 TEST(LINKREFTAB, AddCreatesSingleElement)
 {
     LINKREFTAB tab(8, 0);

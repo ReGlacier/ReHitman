@@ -550,7 +550,7 @@ namespace Glacier
         }
     }
 
-    void ZROOM::SetAttachedRoom(ZROOM* pRoom)
+    void ZROOM::SetAttachedRoom(ZBaseGeom* pRoom)
     {
         if (!m_rAttachedDrawBaseGeoms[0])
         {
@@ -562,7 +562,8 @@ namespace Glacier
         }
         else
         {
-            ZINFO("Too many rooms (more than %d) adopt visibility from %s", 2, pRoom->Name());
+            ZGEOM::RefToPtr(m_rAttachedDrawBaseGeoms[0]);
+            ZGEOM::RefToPtr(m_rAttachedDrawBaseGeoms[1]);
         }
     }
 

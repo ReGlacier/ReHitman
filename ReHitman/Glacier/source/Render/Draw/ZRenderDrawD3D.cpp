@@ -894,7 +894,9 @@ namespace Glacier
                     + vDirection.y * light.m_vDirection.y + vDirection.z * light.m_vDirection.z;
                 if (fDot >= 0.0f)
                 {
-                    ZVector3 vMove = light.m_vColor * std::min(fDot, 0.1f);
+                    // PC v3mul_s writes a separate result; the mutable scalar operator changes its source.
+                    const ZVector3& vColor = light.m_vColor;
+                    const ZVector3 vMove = vColor * std::min(fDot, 0.1f);
                     pOutput->m_vAmbientColor += vMove;
                     light.m_vColor -= vMove;
                 }

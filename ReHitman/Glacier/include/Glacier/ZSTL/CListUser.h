@@ -82,7 +82,7 @@ namespace Glacier
         uint32_t TrackDownInStaticList(uint32_t uListID, void* pNode, bool bPermitDelete);
         /** @brief Finds, and optionally removes, a node in dynamic overflow blocks. */
         uint32_t TrackDownInDynamicList(uint32_t uListID, void* pNode, bool bPermitDelete);
-        /** @brief Appends a batch of node pointer values to a list's dynamic blocks. */
+        /** @brief Appends a batch to dynamic blocks; returns the inserted count, possibly partial on pool exhaustion. */
         uint32_t ConnectBatchToList(uint32_t uListID, uint32_t* pNodes, int iLength);
         /** @brief Performs the compact static-list delete path for single entries or ranges. */
         uint32_t QuickStaticDelete(uint32_t uListID, uint32_t* pListPos, void* pNode, bool bIsFromTo);

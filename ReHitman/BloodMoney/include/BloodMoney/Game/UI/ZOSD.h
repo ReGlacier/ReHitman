@@ -57,6 +57,7 @@ namespace Hitman
         void DrawOSD(bool draw, bool lockDrawing, bool force); // PC 0x660930
         ZWeaponDisplay* GetWeaponDisplay();
         void ActionGetItem(EHM3ItemType itemType);
+        void ActionGetItem(Glacier::ZItem* item); // PC 0x662240, template-sensitive pickup notification
                 void ActionDropItem(Glacier::ZItem* item); // PC 0x6621C0
                 void ActionPutItem(Glacier::ZItem* item);  // PC 0x660E00
                 void SetCrosshairVisible(bool visible) { m_field14 = visible; }
@@ -176,7 +177,7 @@ namespace Hitman
         int m_field15C;
         int m_field160;
         int m_field164;
-        int m_field168;
+        float m_field168; // PC 0x660B90: maximum disguise suspicion, clamped to 100
         int m_field16C;
         int m_aActorTensionLevels0;
         int m_aActorTensionLevels1;
@@ -184,7 +185,7 @@ namespace Hitman
         int m_aActorTensionLevels3;
         int m_aActorTensionLevels4;
         int m_aActorTensionLevels5;
-        int m_field188;
+        float m_field188; // PC 0x5BD8A0: recognition display accumulator
         int m_field18C;
         int m_field190;
         int m_field194;
@@ -676,5 +677,7 @@ namespace Hitman
     RE_VERIFY_OFFSET(ZOSD, m_pPickupMenu, 0x1C0);
     RE_VERIFY_OFFSET(ZOSD, m_pDropDisplay, 0x1D4);
     RE_VERIFY_OFFSET(ZOSD, m_pActionMenu, 0x1E8);
+    RE_VERIFY_OFFSET(ZOSD, m_field168, 0x168);
+    RE_VERIFY_OFFSET(ZOSD, m_field188, 0x188);
     RE_VERIFY_SIZE(ZOSD, 0x8FC); // Verified
 }

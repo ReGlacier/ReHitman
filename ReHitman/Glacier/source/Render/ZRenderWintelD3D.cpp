@@ -854,10 +854,6 @@ namespace Glacier
                 lShaderQuality = lQuality;
         }
 
-        // StandardMesh currently provides the PC low/medium four-byte lighting stream.
-        // Keep effect selection on the matching PC shader path until the 12-byte HQ stream is available.
-        if (lShaderQuality > ZSharedResourcesD3D::SHADERQUALITY_MEDIUM)
-            lShaderQuality = ZSharedResourcesD3D::SHADERQUALITY_MEDIUM;
 
         if (!lShaderQuality)
             g_pSysInterface->m_bPostFiltersAvailable = false;
