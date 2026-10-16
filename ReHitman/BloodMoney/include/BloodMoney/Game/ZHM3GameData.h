@@ -262,7 +262,9 @@ namespace Hitman
     class ZLevelLinking
     {
     public:
+        ZLevelLinking();
         void Initialize();
+        void ReadGlobals();
         void Init(int iDifficulty, const char* pszProfileName, bool bResetProfile);
         void SetDifficulty(int iDifficulty);
         void WriteGlobals();

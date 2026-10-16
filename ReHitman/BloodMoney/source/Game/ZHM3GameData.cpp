@@ -280,6 +280,14 @@ namespace Hitman
         }
     }
 
+    // PC 0x6B1C60 / 0x6B1AC0: scene changes recreate game data, not global COM.
+    ZLevelLinking::ZLevelLinking()
+        : m_eBriefingDetailType(eBriefingTypeNoType), m_pCom(nullptr)
+    {
+        Initialize();
+        ReadGlobals();
+    }
+
     void ZLevelLinking::Initialize()
     {
         std::memset(m_Profile, 0, sizeof(m_Profile));
@@ -325,11 +333,24 @@ namespace Hitman
         WriteGlobals();
     }
 
+    // PC 0x6B03F0. Read raw bytes so the profile is not subject to COM type conversion.
+    void ZLevelLinking::ReadGlobals()
+    {
+        auto* pGlobalCom = Glacier::ZEngineDataBase::GetGlobalCom();
+        m_pCom = pGlobalCom;
+        const int size = pGlobalCom->GetDataLen("dataProfile");
+        if (!size)
+            return;
+        ZASSERT(size == 24208);
+        if (size == 24208)
+            pGlobalCom->GetVal(reinterpret_cast<char*>(m_Profile), "dataProfile", 0);
+    }
+
     void ZLevelLinking::WriteGlobals()
     {
         auto* pGlobalCom = Glacier::ZEngineDataBase::GetGlobalCom();
         m_pCom = pGlobalCom;
-        pGlobalCom->SetVal("dataProfile", reinterpret_cast<const int*>(m_Profile), 24208 / sizeof(int));
+        pGlobalCom->SetVal("dataProfile", reinterpret_cast<const char*>(m_Profile), 24208, Glacier::CCOM_TYPE_CHAR);
     }
 
     uint32_t ZLevelLinking::GetHitmanMoney() const

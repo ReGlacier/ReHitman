@@ -64,9 +64,8 @@ namespace
         T m_Previous;
     };
 
-    // The game constructor publishes itself and creates ZSavePC before initializing
-    // its profile and weapon-table pointers. Zero the backing storage before that
-    // constructor runs, using the project's placement mechanism for this union member.
+    // Some weapon-table pointers are still uninitialized by the game constructor.
+    // Zero the backing storage using the project's placement mechanism.
     class ZeroInitializedGameData
     {
     public:
@@ -106,6 +105,37 @@ namespace
             uint8_t m_aStorage[sizeof(Hitman::ZHM3GameData)];
             Hitman::ZHM3GameData m_GameData;
         };
+    };
+
+    class PoisonInitializedLevelLinking
+    {
+    public:
+        PoisonInitializedLevelLinking()
+        {
+            std::memset(m_aStorage, 0xCD, sizeof(m_aStorage));
+            znew_placement(&m_Linking);
+        }
+
+        ~PoisonInitializedLevelLinking() { m_Linking.~ZLevelLinking(); }
+
+        union
+        {
+            uint8_t m_aStorage[sizeof(Hitman::ZLevelLinking)];
+            Hitman::ZLevelLinking m_Linking;
+        };
+    };
+
+    class LevelLinkingRegressionTest : public testing::Test
+    {
+    protected:
+        LevelLinkingRegressionTest()
+            : m_Com(m_Buffer, sizeof(m_Buffer)), m_Global(Glacier::g_pGlobalCOM, &m_Com)
+        {
+        }
+
+        uint8_t m_Buffer[0x8000]{};
+        Glacier::CGlobalCom m_Com;
+        ScopedValue<Glacier::CGlobalCom*> m_Global;
     };
 
     class SaveInfoDouble : public Hitman::ZSavePC
@@ -416,6 +446,82 @@ namespace
             frame->BaseGeom()->SetPrev(group->BaseGeom());
         }
     };
+}
+
+TEST_F(LevelLinkingRegressionTest, ConstructorInitializesPoisonedStorageWithoutProfile)
+{
+    PoisonInitializedLevelLinking data;
+    auto& linking = data.m_Linking;
+    EXPECT_EQ(linking.m_eBriefingDetailType, Hitman::eBriefingTypeNoType);
+    EXPECT_EQ(linking.m_pCom, &m_Com);
+    EXPECT_FALSE(linking.IsProfileValid());
+    EXPECT_FALSE(linking.IsCompleted(0));
+    EXPECT_EQ(linking.m_sProfile.m_iDifficulty, 0);
+    for (int difficulty = 0; difficulty < 4; ++difficulty)
+    {
+        linking.m_sProfile.m_iDifficulty = difficulty;
+        EXPECT_EQ(linking.GetCurrentLevelNum(), -1);
+        EXPECT_EQ(linking.GetHitmanMoney(), 75000u);
+        EXPECT_EQ(linking.GetNumAvailableItems(), 0);
+        for (int level = 1; level < 13; ++level)
+            EXPECT_FALSE(linking.IsCompleted(level));
+    }
+    for (const auto& binding : linking.m_sProfile.m_aBindings)
+    {
+        EXPECT_EQ(binding.iDevice, -1);
+        EXPECT_EQ(binding.iControl, -1);
+    }
+    EXPECT_FALSE(m_Com.Exists("dataProfile", 0));
+}
+
+TEST_F(LevelLinkingRegressionTest, RecreatingLinkingRestoresPublishedProfileBytes)
+{
+    uint8_t expected[24208];
+    {
+        PoisonInitializedLevelLinking data;
+        auto& linking = data.m_Linking;
+        std::strcpy(linking.m_sProfile.m_szName, "Reload regression");
+        linking.m_sProfile.m_iDifficulty = 3;
+        linking.m_sProfile.m_bProfileFlag5C08 = true;
+        auto& difficulty = linking.m_sProfile.m_aDifficulties[3];
+        difficulty.m_iCurrentLevel = 7;
+        difficulty.m_iMoney = 12345;
+        difficulty.m_lCompletedLevels = 0xFE;
+        difficulty.m_iNumAvailableItems = 1;
+        std::memset(difficulty.m_aAvailableItems, 0x5A, sizeof(difficulty.m_aAvailableItems));
+        std::memset(linking.m_sProfile.m_aOpaque5D8C, 0xA5, sizeof(linking.m_sProfile.m_aOpaque5D8C));
+        linking.WriteGlobals();
+        std::memcpy(expected, linking.m_Profile, sizeof(expected));
+
+        char published[sizeof(expected)];
+        char* output = published;
+        ASSERT_EQ(m_Com.GetVal("dataProfile", &output), sizeof(expected));
+        EXPECT_EQ(std::memcmp(expected, published, sizeof(expected)), 0);
+    }
+
+    for (int reload = 0; reload < 3; ++reload)
+    {
+        PoisonInitializedLevelLinking data;
+        const auto& linking = data.m_Linking;
+        EXPECT_EQ(std::memcmp(expected, linking.m_Profile, sizeof(expected)), 0);
+        EXPECT_EQ(linking.m_sProfile.m_iDifficulty, 3);
+        EXPECT_EQ(linking.GetCurrentLevelNum(), 7);
+        EXPECT_EQ(linking.GetHitmanMoney(), 12345u);
+        EXPECT_EQ(linking.GetNumAvailableItems(), 1);
+        EXPECT_TRUE(linking.IsProfileValid());
+    }
+}
+
+TEST_F(LevelLinkingRegressionTest, ExplicitResetDoesNotRestorePreviousProfile)
+{
+    Hitman::ZLevelLinking linking;
+    std::strcpy(linking.m_sProfile.m_szName, "Previous profile");
+    linking.m_sProfile.m_iDifficulty = 3;
+    linking.WriteGlobals();
+    linking.Initialize();
+    EXPECT_FALSE(linking.IsProfileValid());
+    EXPECT_EQ(linking.m_sProfile.m_iDifficulty, 0);
+    EXPECT_EQ(linking.GetCurrentLevelNum(), -1);
 }
 
 TEST_F(MenuListGUIListTest, NonTemplateRefreshUsesPCCheckedVectorOrder)

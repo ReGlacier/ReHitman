@@ -2,8 +2,6 @@
 	<img width="400" height="400" src=".github/logo.png">
 </p>
 
-[![Build status](https://ci.appveyor.com/api/projects/status/300yrxlxkmeyi5le?svg=true)](https://ci.appveyor.com/project/DronCode/rehitman-9uw4c)
-
 What is ReHitman?
 -----------------
 
@@ -39,27 +37,27 @@ Current Project Goals
     * [x] IK animation
     * [x] Weighted animation
     * [x] `.anm` file format
-  * [ ] Audio subsystem
+  * [ ] Audio subsystem - Work, pretty stable
     * [x] DirectSound branch
     * [ ] OpenAL branch
     * [ ] DieselPower branch (unmaintained by IOI)
     * [x] AudioGraph
     * [x] Synth engine
-  * [x] Filesystem
+  * [x] Filesystem - Work, stable
     * [x] Generic FS
     * [x] ZIP FS
-  * [x] Action system
+  * [x] Action system - Work, stable
     * [x] Bindings (dynamic, static)
     * [x] Parsers
-  * [x] Platform system (`ZSysInterface`)
-  * [x] EventBase
+  * [x] Platform system (`ZSysInterface`) - Work, stable
+  * [x] EventBase - Work, stable
     * [x] Event base core
     * [x] Script event base
-  * [x] Geom system
+  * [x] Geom system - Work, stable
     * [x] Base geom
     * [x] Geom extends
-  * [x] COM system
-  * [x] UI
+  * [x] COM system - Work, stable
+  * [x] UI - Work, stable
     * [x] Legacy UI system
     * [x] XML UI system
   * [x] Physics
@@ -71,33 +69,33 @@ Current Project Goals
   * [x] ScriptEngine
     * [x] Script engine core & `ZEventBase` integration
     * [x] Save&Load
-  * [x] RTP (runtime properties)
-  * [x] Serialization layer
+  * [x] RTP (runtime properties) - Work, stable
+  * [x] Serialization layer - Work, stable
   * [ ] Network - skipped
     * [ ] Base
     * [ ] Quazal
-  * [x] Material system - `BS_Runtime`
+  * [x] Material system - `BS_Runtime` - Work, stable
   * [ ] Render
-    * [x] Camera system
-    * [x] Frontend
-    * [x] Backend (some fields not renamed)
-    * [x] Objects & Instances
-    * [x] Materials
+    * [x] Camera system - Work, stable
+    * [x] Frontend - Work, stable
+    * [x] Backend (some fields not renamed) - Work, stable
+    * [x] Objects & Instances - Work, stable
+    * [x] Materials - Work, stable
       * [x] Material binders
       * [x] Render state
-    * [x] Render context
-    * [x] View system
-    * [x] Draw system
+    * [x] Render context - Work, stable
+    * [x] View system - Work, stable
+    * [x] Draw system - Work, stable
       * [x] Base interface
       * [x] Base impl
       * [x] D3D9
-    * [x] Entries
-    * [ ] Debug menus - mostly done, need test in game
+    * [x] Entries - Work, stable
+    * [x] Debug menus -  - Work, stable
   * [ ] Hitman: Blood Money
     * [ ] Gameplay
-    * [ ] Actors
+    * [x] Actors
     * [ ] Player
-    * [ ] Movement
+    * [x] Movement
     * [ ] LevelControls
     * [ ] Script bindings
     * [ ] Per level specific things
@@ -111,6 +109,7 @@ Current Project Goals
     * [ ] M04
     * [ ] M05
     * [ ] M06
+    * [ ] M07 (abandoned, but exists, need re'this)
     * [ ] M08
     * [ ] M09
     * [ ] M10
