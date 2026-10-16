@@ -5,6 +5,7 @@
 #include <Glacier/ZSTL/ZStackArray.h>
 #include <Glacier/ZSTL/ZRTStringObject.h>
 #include <Glacier/ZMessageResolver.h>
+#include <Glacier/Runtime/Macro.h>
 
 namespace Glacier
 {
@@ -63,6 +64,8 @@ namespace Glacier
     class ZAction : public CBaseEvent<ZGEOM>
     {
     public:
+        DECLARE_ROUT_CLASS(ZAction);
+
         /// static message resolvers (registered by the engine's global ctors in action.cpp)
         STATIC_CLASS_VAR(ZAction, ZMessageResolver, s_msgCharacterEnterRange); // PC unk_99CDAC "CharacterEnterRange"
         STATIC_CLASS_VAR(ZAction, ZMessageResolver, s_msgCharacterLeaveRange); // PC unk_99CDB8 "CharacterLeaveRange"
@@ -76,6 +79,14 @@ namespace Glacier
 
         /// vftable
         virtual ~ZAction() override;
+        bool PostLoad(ISerializerStream& stream) override;
+        const RTP::ZPropertyInfo& GetProperties() const override;
+        void Init() override;
+        void Init2() override;
+        void PostInit() override;
+        int Command(ZMSGID command, ZDATA data) override;
+        void End() override;
+        void EditorCommand(ZMSGID command, ZDATA data) override;
         virtual bool InRange(ZGEOM* geom); //Allowed to pass only ZPlayer or ZHitman3, other values will be ignored!
         virtual ZAction* FindAction(const char*, const char*, EActionType type, ZREF);
         virtual void Run(ZREF refToEntityAsArgument);
@@ -102,6 +113,7 @@ namespace Glacier
         ZAction** GetActionArray();
         void Show();
         void Hide();
+        void SetNames(const char* szActionName, const char* szOriginalName);
 
         // custom API
         /**
@@ -127,7 +139,6 @@ namespace Glacier
                 int radius);
 
     private:
-        void SetNames(const char* szActionName, const char* szOriginalName);
         void ReleaseMem();
         void SendActionChange(void* pData);
         void UpdateObjectsInRange(ZGEOM* pGeom);

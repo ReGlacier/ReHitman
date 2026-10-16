@@ -25,7 +25,7 @@
 
 namespace Glacier
 {
-    static ZDebugInt g_lInvisible { "Invisible", "Force the player invisible", 0, 0, 1, 1, "Vision/" };
+    ZDebugInt g_lInvisible { "Invisible", "Force the player invisible", 0, 0, 1, 1, "Vision/" };
     static ZDebugInt g_iBlind { "Blind", "Force all seers blind", 0, 0, 1, 1, "Vision/" };
     static ZDebugInt g_lShowVisible { "ShowVisible", "Draw visibility tests", 0, 0, 2, 1, "Vision/" };
     static ZDebugInt g_iShowVisionPosCache { "ShowVisionPosCache", "Draw cached seeable positions", 0, 0, 1, 1, "Vision/" };

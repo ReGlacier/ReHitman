@@ -194,7 +194,7 @@ namespace Hitman
         virtual Glacier::ZREF GetWeapon() const;
         virtual void SetWeaponTemplate(Glacier::ZREF);
         virtual Glacier::ZREF GetWeaponTemplate() const;
-        virtual void FireWeapon(Glacier::ZREF rWeapon, bool bUseAimTarget, int iAccuracy, bool bAltFire);
+        virtual void FireWeapon(Glacier::ZREF weapon, bool useAimTarget, float accuracy, bool wantSoundEvent);
         virtual void Bite(int, float*, float*, float, float);
         virtual void Punch(bool);
         virtual void StunGunAttack();
@@ -269,6 +269,10 @@ namespace Hitman
         void RemoveAllMouthEmitters();
         void UpdateMouthEmitters();
         void PreparePath();
+        void SetActorSpecies(int actorSpecies); // PC 0x6A4760 (inlined setter)
+
+        bool GetFlankingPos(Glacier::ZREF target, int direction, Glacier::ZVector3& position); // PC 0x639600
+        void GetPosOnPath(Glacier::ZREF actor, float distance, Glacier::ZVector3& position); // PC 0x6372A0
         void ActivateBloodSpurt(const Glacier::Vector3& invDir, const Glacier::Vector3& collisionPos, EBloodSpurtType type);
 
         // PC non-virtual hm3actor cluster.
@@ -327,7 +331,8 @@ namespace Hitman
         void CreateAndHideWeapon();                                      // 0x639D00
         static bool CreateBloodSplatter(Glacier::ZGEOM* splatters, const Glacier::ZVector3& position, const Glacier::ZVector3& direction, int bone, Glacier::ZIKLNKOBJ* hitObject, uint32_t prim, bool alternate); // 0x639D50
         static Glacier::ZGEOM* GetBloodSpurtAllocator(EBloodSpurtType type); // 0x639EA0
-        bool HandleSpecialPush(Glacier::ZItem* item);                    // 0x639FE0
+        bool HandleSpecialPush(Glacier::ZItem* item);
+        bool TriggerWeaponPush(ZHM3ItemTemplateWeapon* weaponTemplate); // PC 0x639FE0
         void BeginBodyPlacement(const Glacier::ZMat3x3& matrix, const Glacier::ZVector3& position, bool removeSeeable); // 0x63A120
         void PlayBodyPlacementAnim(ZHitman3* hitman, int placementType, const Glacier::ZMat3x3& matrix, const Glacier::ZVector3& position); // 0x63A1F0
         bool IsStoredBody(Glacier::ZREF actorRef) const;                 // 0x63A330
@@ -335,10 +340,12 @@ namespace Hitman
         bool ConcealWeaponInHand();                                      // 0x63A640
         bool CheckFireLine(Glacier::ZREF target, float range, Glacier::ZREF& hitRef, Glacier::ZVector3& hitPos); // 0x63A730
         bool GetDoorAvoidancePosition(float distance, Glacier::ZVector3& position); // 0x63AC50
+        bool IsHitmanHidingBehindNextDoor(Glacier::ZREF& door, Glacier::ZVector3& position);
         void UpdateDoorUse();                                            // 0x63AE00
         static bool MoveActorAroundWall(const Glacier::ZVector3& target, Glacier::ZGEOM* actor); // 0x63AFA0
         void UpdateElevatorState(bool force);                            // 0x63B120
-        void GetBodyCheckPosDir(Glacier::ZVector3& position, Glacier::ZVector3& direction); // 0x63B830
+        bool GetBodyCheckPosDir(Glacier::ZVector3& position, Glacier::ZVector3& direction); // PC 0x63B830
+        float CalculateStopDistanceToAvoidObstacle(); // PC 0x638010
         bool CanMoveChair(Glacier::Animation::Header* anim, bool pulledOut); // 0x63BC00
         bool CreateBloodPoolAndCheckRetry();                             // 0x63C3A0
         void UpdateCollisionSoundAndEffects();                           // 0x63C4B0
@@ -544,7 +551,11 @@ namespace Hitman
         Flags m_Flags; // +0xA3C
         float m_fBaseForce;
         Glacier::Animation::ActiveAnimation* m_pDeathAnim;
-        EActorSpecies m_eActorSpecies; //+0xA48 < CONFIRMED
+        union
+        {
+            EActorSpecies m_eActorSpecies; //+0xA48
+            uint32_t m_ActorSpeciesValue; // PC writes the full DWORD, including the former padding.
+        };
         SBodyInfo m_BodyArray[10];
         int8_t m_iMaxBody;
         int8_t m_iStoreBody;
@@ -628,6 +639,8 @@ namespace Hitman
     RE_VERIFY_OFFSET(ZHM3Actor, m_eSittingDetails, 0xA38); // Verified by ZHM3Actor::LoadSave
     RE_VERIFY_OFFSET(ZHM3Actor, m_Flags, 0xA3C); // Verified by ZHM3Actor::LoadSave
     RE_VERIFY_OFFSET(ZHM3Actor, m_eActorSpecies, 0xA48); // Verified by ZHM3Actor::LoadSave
+    RE_VERIFY_OFFSET(ZHM3Actor, m_ActorSpeciesValue, 0xA48);
+    RE_VERIFY_OFFSET(ZHM3Actor, m_BodyArray, 0xA4C);
     RE_VERIFY_OFFSET(ZHM3Actor, m_pCurrentRoom, 0xAC8); // Verified by previous R&D & ZHM3Actor::breakMovement
     RE_VERIFY_OFFSET(ZHM3Actor, m_eLastPushedLevel, 0xB14); // Verified by ZHM3Actor::LoadSave
     RE_VERIFY_OFFSET(ZHM3Actor, m_sActorElevatorInfo, 0xB18); // Verified by ZHM3Actor::LoadSave

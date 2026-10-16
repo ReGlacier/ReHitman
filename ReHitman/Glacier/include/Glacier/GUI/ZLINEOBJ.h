@@ -4,6 +4,10 @@
 #include <Glacier/ReGlacier.h>
 #include <Glacier/Runtime/Macro.h>
 
+#ifdef GetCharWidth
+#undef GetCharWidth
+#endif
+
 
 
 namespace Glacier

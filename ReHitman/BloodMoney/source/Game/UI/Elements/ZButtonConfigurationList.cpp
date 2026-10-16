@@ -102,7 +102,7 @@ namespace Hitman
                         i, m_aBindings[i].iDevice, m_aBindings[i].iControl, true);
             }
             if (pGameData->m_OSD)
-                pGameData->m_OSD->field_1D = 1;
+                pGameData->m_OSD->m_bRefreshActionPrompts = true;
         }
 
         m_bCancel = false;

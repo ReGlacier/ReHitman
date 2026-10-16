@@ -3,8 +3,29 @@
 #include <Glacier/Audio/ZSDOwner.h>
 #include <Glacier/System/ZSysInterface.h>
 
+#ifdef PlaySound
+#undef PlaySound
+#endif
+
 namespace Hitman
 {
+    void ZInfoDisplay::ShowExclamationMark(bool show, float displayTime, bool playSound)
+    {
+        if (playSound)
+            Glacier::g_pGameData->GetAudioOSDInterface().PlaySound(17);
+        if (!show)
+        {
+            m_fExclamationTargetVisibility = m_fExclamationVisibility = 0.0f;
+            return;
+        }
+        m_fExclamationDisplayTime = displayTime;
+        m_fExclamationTargetVisibility = 1.0f;
+        m_fExclamationVisibility = 0.01f;
+        m_bExclamationFadingIn = true;
+        m_fExclamationShowTime = static_cast<float>(Glacier::g_pSysInterface->FrameTime.secs) * (1.0f / 1024.0f);
+        ActivateFrameUpdate(true);
+    }
+
     void ZInfoDisplay::ShowTickoffMark(bool show, float displayTime)
     {
         if (!show)

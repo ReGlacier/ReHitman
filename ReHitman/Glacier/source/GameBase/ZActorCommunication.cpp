@@ -1,4 +1,6 @@
 #include <Glacier/GameBase/ZActorCommunication.h>
+#include <BloodMoney/Game/ZHM3Actor.h>
+#include <BloodMoney/Game/ZHM3GameData.h>
 #include <Glacier/GameBase/ZActor.h>
 #include <Glacier/Geom/ZLIST.h>
 #include <Glacier/Data/ZGameData.h>
@@ -69,10 +71,7 @@ namespace Glacier
 
     void ZActorCommunication::Init()
     {
-        // The original stores this event's ref in ZHM3GameData::m_rActorCommunication
-        // (BloodMoney/Game/ZHM3GameData.h, +0x6990). That type is not reachable from the
-        // Glacier module, so the documented raw slot is used instead.
-        *reinterpret_cast<uint32_t*>(reinterpret_cast<char*>(g_pGameData) + 0x6990) = GetRef();
+        static_cast<Hitman::ZHM3GameData*>(g_pGameData)->m_rActorCommunication = GetRef();
     }
 
     void ZActorCommunication::Init2()
@@ -90,7 +89,7 @@ namespace Glacier
     {
         if (m_iNrOfRadioUsers >= 100)
         {
-            ZASSERT(false); // Couldn't register any more radioUsers, in ZActorCommunication
+            ZWARN1("Couldn't register any more radioUsers, in ZActorCommunication");
             return;
         }
 
@@ -98,10 +97,9 @@ namespace Glacier
         m_aRadioUsers[m_iNrOfRadioUsers].iChannel = static_cast<uint8_t>(iChannel);
         ++m_iNrOfRadioUsers;
 
-        // The original asserts the receiver is a ZHM3Actor; that BloodMoney type is not
-        // reachable from Glacier, so the closest available base type is used.
         ZGEOM* pGeom = ZGEOM::RefToPtr(rActor);
-        ZASSERT(pGeom && pGeom->IsDerivedFrom<ZActor>()); // non actor registered as radio user
+        if (!pGeom || !pGeom->IsDerivedFrom<Hitman::ZHM3Actor>())
+            ZWARN2("non actor registered as radio user, this may cause unexpected behaviors");
     }
 
     bool ZActorCommunication::IsReceiverDead(ZGEOM* pGeom) const
@@ -111,12 +109,8 @@ namespace Glacier
             return true;
         }
 
-        if (!pGeom->IsDerivedFrom<ZActor>())
-        {
-            return false;
-        }
-
-        return geom_cast<ZActor>(pGeom)->IsDead();
+        auto* pActor = geom_cast<Hitman::ZHM3Actor>(pGeom);
+        return pActor && pActor->IsDead();
     }
 
     void ZActorCommunication::CalculateDistances(ZREF rActor, int iChannel, float* pOrigin, float* pDistances)
@@ -232,7 +226,7 @@ namespace Glacier
         CalculateDistances(rActor, iChannel, vSenderPos, aDistances);
 
         float fTotalForce = 0.0f;
-        if (fForce <= 0.0f)
+        if (!(fForce > 0.0f))
         {
             return fTotalForce;
         }
@@ -260,11 +254,10 @@ namespace Glacier
                 aDistances[iClosest] = -1.0f;
 
                 ZGEOM* pReceiver = ZGEOM::RefToPtr(rReceiver);
-                if (pReceiver && pReceiver->IsDerivedFrom<ZActor>())
+                if (pReceiver->IsDerivedFrom<Hitman::ZHM3Actor>())
                 {
-                    // The original reads a ZHM3Actor-level virtual here. That type is not
-                    // reachable from Glacier, so the shared combat-strength accessor is used.
-                    const float fStrength = geom_cast<ZLNKWHANDS>(pReceiver)->GetCombatStrength();
+                    // PC 0x654C90 filters HM3 actors before the inherited +0x544 combat-strength slot.
+                    const float fStrength = static_cast<Hitman::ZHM3Actor*>(pReceiver)->GetCombatStrength();
                     if (fStrength != 0.0f)
                     {
                         pReceiver->SendCommand(message, pData, nullptr);

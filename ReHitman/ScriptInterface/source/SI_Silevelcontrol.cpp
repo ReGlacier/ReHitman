@@ -1,504 +1,655 @@
 #include <SI/SI_Silevelcontrol.h>
 #include <Glacier/Physics/Fysix/ZWaterBoxManager.h>
 #include <Glacier/Physics/Fysix/ZWaterBox.h>
+#include <Glacier/Data/ZEngineDataBase.h>
+#include <Glacier/Geom/ZROOM.h>
+#include <Glacier/System/ZSysInterface.h>
+#include <Glacier/ZUniAssert.h>
+#include <BloodMoney/Engine/ZHM3CameraEventCameraClass.h>
+#include <BloodMoney/Game/ZHitman3.h>
+#include <BloodMoney/Game/ZHM3HmAs.h>
+#include <BloodMoney/Game/CInventory.h>
+#include <BloodMoney/Game/CIngameMap.h>
+#include <BloodMoney/Game/Doors/CDoorBase.h>
+#include <BloodMoney/Game/Items/ZHM3ItemWeapon.h>
+#include <BloodMoney/Game/Actions/ZLnkActionType.h>
+#include <BloodMoney/Game/ZHM3Movement.h>
+#include <BloodMoney/Game/ZHM3HitmanMovementGuide.h>
+#include <Glacier/Items/ZItemTemplate.h>
+#include <Glacier/Items/ZItemTemplateWeapon.h>
 
 
 namespace Glacier
 {
+    namespace
+    {
+        Hitman::ZHM3GameData& LevelGameData()
+        {
+            return *static_cast<Hitman::ZHM3GameData*>(g_pGameData);
+        }
+
+        ZREF GeomRef(const ZGEOM* geom)
+        {
+            return geom ? geom->GetRef() : 0;
+        }
+    }
+
     void Silevelcontrol__Missioncompleted()
     {
-        // TODO: Finish me
+        if (auto* level = LevelGameData().m_LevelControl)
+            level->MissionCompleted();
     }
 
     void Silevelcontrol__Missionfailed(const char* reason)
     {
-        // TODO: Finish me
+        if (auto* level = LevelGameData().m_LevelControl)
+            level->MissionFailed(reason);
     }
 
     void Silevelcontrol__Characterkilled(ZREF rActor)
     {
-        // TODO: Finish me
+        if (auto* level = LevelGameData().m_LevelControl)
+            level->CharacterKilled(rActor);
     }
 
     void Silevelcontrol__Characterharmed(ZREF rActor)
     {
-        // TODO: Finish me
+        if (auto* level = LevelGameData().m_LevelControl)
+            level->CharacterHarmed(rActor);
     }
 
     void Silevelcontrol__Completeobjective(int objectiveId)
     {
-        // TODO: Finish me
+        ZASSERT(objectiveId > 0);
+        if (auto* level = LevelGameData().m_LevelControl)
+            level->CompleteObjective(objectiveId, true);
     }
 
     void Silevelcontrol__Completeobjectivenotickoffmark(int objectiveId)
     {
-        // TODO: Finish me
+        ZASSERT(objectiveId > 0);
+        if (auto* level = LevelGameData().m_LevelControl)
+            level->CompleteObjective(objectiveId, false);
     }
 
     void Silevelcontrol__Uncompleteobjective(int objectiveId)
     {
-        // TODO: Finish me
+        if (auto* level = LevelGameData().m_LevelControl)
+            level->UnCompleteObjective(objectiveId);
     }
 
     void Silevelcontrol__Hideobjective(int objectiveId)
     {
-        // TODO: Finish me
+        if (auto* level = LevelGameData().m_LevelControl)
+            level->HideObjective(objectiveId);
     }
 
     void Silevelcontrol__Unhideobjective(int objectiveId)
     {
-        // TODO: Finish me
+        if (auto* level = LevelGameData().m_LevelControl)
+            level->UnHideObjective(objectiveId);
     }
 
     bool Silevelcontrol__Isobjectivecompleted(int objectiveId)
     {
-        // TODO: Finish me
-        return false;
+        auto* level = LevelGameData().m_LevelControl;
+        return level && level->IsObjectiveCompleted(objectiveId);
     }
 
     void Silevelcontrol__Changeobjectivetext(int objectiveId, const char* text)
     {
-        // TODO: Finish me
+        if (auto* level = LevelGameData().m_LevelControl)
+            level->ChangeObjectiveText(objectiveId, text);
     }
 
     void Silevelcontrol__Clearchangedobjectivetext(int objectiveId)
     {
-        // TODO: Finish me
+        if (auto* level = LevelGameData().m_LevelControl)
+            level->ClearChangedObjectiveText(objectiveId);
     }
 
     void Silevelcontrol__Changeobjectivepath(int objectiveId, const char* path)
     {
-        // TODO: Finish me
+        if (auto* level = LevelGameData().m_LevelControl)
+            level->ChangeObjectivePath(objectiveId, path);
     }
 
     void Silevelcontrol__Clearchangedobjectivepath(int objectiveId)
     {
-        // TODO: Finish me
+        if (auto* level = LevelGameData().m_LevelControl)
+            level->ClearChangedObjectivePath(objectiveId);
     }
 
     ZREF Silevelcontrol__Getlevelcontrol()
     {
-        // TODO: Finish me
-        return 0;
+        auto* level = LevelGameData().m_LevelControl;
+        return level ? level->GetGeom()->GetRef() : 0;
     }
 
     ZREF Silevelcontrol__Gethitman()
     {
-        // TODO: Finish me
-        return 0;
+        return GeomRef(LevelGameData().m_Hitman3);
     }
 
     bool Silevelcontrol__Ishitmanrecognizable()
     {
-        // TODO: Finish me
-        return false;
+        auto* suit = LevelGameData().m_Hitman3->m_pCurrentSuit;
+        return !suit || suit->m_eDressQuality != Hitman::eQualityPerfect;
     }
 
     void Silevelcontrol__Killhitman()
     {
-        // TODO: Finish me
+        // PC ScriptInterfaces[304] points to the shared empty body at 0x4715C0.
     }
 
     int Silevelcontrol__Getnotoriety()
     {
-        // TODO: Finish me
-        return 0;
+        return LevelGameData().m_LevelLinking.GetNotoriety();
     }
 
     ZREF Silevelcontrol__Getcoverlist()
     {
-        // TODO: Finish me
-        return 0;
+        return LevelGameData().m_rCoverList;
     }
 
     bool Silevelcontrol__Start_Actorinvestigatehitman(ZREF rInspector)
     {
-        // TODO: Finish me
-        return false;
+        return LevelGameData().m_Hitman3->OnStartInspection(rInspector);
     }
 
     void Silevelcontrol__End_Actorinvestigatehitman(ZREF rInspector)
     {
-        // TODO: Finish me
+        auto& game = LevelGameData();
+        if (!game.m_pClothTracker)
+        {
+            if (!game.m_LevelControl || !game.m_LevelControl->m_pBaseGeom)
+                return;
+            auto* tracker = static_cast<Hitman::ZClothTracker*>(
+                game.m_LevelControl->m_pBaseGeom->FindEvent("ZGEOM_ClothTracker"));
+            if (!tracker)
+                return;
+            game.m_pClothTracker = tracker;
+        }
+        auto& inspectors = game.m_pClothTracker->m_Inspectors;
+        for (uint32_t index = 0; index < inspectors.Count(); ++index)
+        {
+            auto& inspector = inspectors[index];
+            if (inspector.rSeerActor == rInspector)
+                inspector.bInvestigating = false;
+        }
     }
 
     Hitman::SDifficultySettings Silevelcontrol__Getdifficultysettings()
     {
-        // TODO: Finish me
-        return {};
+        auto& game = LevelGameData();
+        return game.m_pDifficultySettings->aSettings[game.m_LevelLinking.m_sProfile.m_iDifficulty];
     }
 
     int Silevelcontrol__Getdifficulty()
     {
-        // TODO: Finish me
-        return 0;
+        return LevelGameData().GetDifficulty();
     }
 
     bool Silevelcontrol__Ishitmantrespassing()
     {
-        // TODO: Finish me
-        return false;
+        auto* hitman = LevelGameData().m_Hitman3;
+        return !hitman->m_bZoneClear ||
+            (hitman->m_pRequiredHeadwear && hitman->m_pRequiredHeadwear != hitman->m_pHeadWear) ||
+            (hitman->m_pRequiredAttachedItem && hitman->m_pRequiredAttachedItem != hitman->m_pAttachedItem);
     }
 
     bool Silevelcontrol__Ishitmaninoutsidelocation()
     {
-        // TODO: Finish me
-        return false;
+        return LevelGameData().m_Hitman3->m_bIsInOutsideLocation;
     }
 
     bool Silevelcontrol__Iscontainerallowedhere(ZREF rContainer)
     {
-        // TODO: Finish me
-        return false;
+        auto* level = LevelGameData().m_LevelControl;
+        return !level || level->IsContainerAllowedHere(rContainer);
     }
 
     ZREF Silevelcontrol__Gethumanshieldtarget()
     {
-        // TODO: Finish me
-        return 0;
+        return GeomRef(LevelGameData().m_Hitman3->m_pHumanShieldTarget);
     }
 
     ZREF Silevelcontrol__Gethitmanhidecloset()
     {
-        // TODO: Finish me
-        return 0;
+        return GeomRef(LevelGameData().m_Hitman3->m_pCloset);
     }
 
     ZREF Silevelcontrol__Getcurrentvictim()
     {
-        // TODO: Finish me
-        return 0;
+        return GeomRef(LevelGameData().m_Hitman3->m_pCurrentVictim);
     }
 
     bool Silevelcontrol__Ishitmanincloset(ZREF rCloset)
     {
-        // TODO: Finish me
-        return false;
+        auto* hitman = LevelGameData().m_Hitman3;
+        // Both PC tests read +0xB64; the second deliberately does not check rCloset.
+        return ((hitman->m_CurrentStatusExtended & 0x40000u) &&
+            rCloset == GeomRef(hitman->m_pCloset)) || (hitman->m_CurrentStatusExtended & 0x40000u);
     }
 
     bool Silevelcontrol__Killhitmanincloset()
     {
-        // TODO: Finish me
-        return false;
+        return LevelGameData().m_Hitman3->TakeDamageBaseReturnAL(20.0f) != 0;
     }
 
     ZREF Silevelcontrol__Getdoorpickedbyhm()
     {
-        // TODO: Finish me
-        return 0;
+        return GeomRef(LevelGameData().m_Hitman3->m_pPickLockDoor);
     }
 
     bool Silevelcontrol__Ishitmanlockpicking()
     {
-        // TODO: Finish me
-        return false;
+        return LevelGameData().m_Hitman3->CheckActionQueueForId(
+            static_cast<uint32_t>(Hitman::ZLnkActionType::HitmanActionPickLock));
     }
 
     bool Silevelcontrol__Ishitmanloookingthroughkeyhole()
     {
-        // TODO: Finish me
-        return false;
+        return LevelGameData().m_Hitman3->IsKeyholeCamera();
     }
 
     bool Silevelcontrol__Ishitmanthrowingstuff()
     {
-        // TODO: Finish me
-        return false;
+        return LevelGameData().m_Hitman3->CurrentLnkActionId() ==
+            static_cast<uint32_t>(Hitman::ZLnkActionType::HitmanActionThrowItem);
     }
 
     bool Silevelcontrol__Subscribehitmanchangeclothes(ZREF rSubscriber)
     {
-        // TODO: Finish me
-        return false;
+        return LevelGameData().m_LevelControl->SubscribeHitmanChangeClothesReturnAL(rSubscriber) != 0;
     }
 
     ZREF Silevelcontrol__Getcurrenthitmansuit()
     {
-        // TODO: Finish me
-        return 0;
+        return GeomRef(LevelGameData().m_Hitman3->m_pCurrentSuit);
     }
 
     bool Silevelcontrol__Ishitmanwearinghitmansuit()
     {
-        // TODO: Finish me
-        return false;
+        auto* hitman = LevelGameData().m_Hitman3;
+        return hitman->m_pCurrentSuit == hitman->m_pHMAsHM;
     }
 
     ZREF Silevelcontrol__Getcurrenthitmanlefthanditem()
     {
-        // TODO: Finish me
-        return 0;
+        return GeomRef(LevelGameData().m_Hitman3->GetLHandItem());
     }
 
     ZREF Silevelcontrol__Getcurrenthitmanweapontemplate()
     {
-        // TODO: Finish me
-        return 0;
+        auto* hitman = LevelGameData().m_Hitman3;
+        auto* weapon = hitman->GetRHandWeapon();
+        if (!weapon)
+            weapon = hitman->GetLHandWeapon();
+        return weapon ? GeomRef(weapon->GetWeaponTemplate()) : 0;
     }
 
     ZREF Silevelcontrol__Getactorfriskinghm()
     {
-        // TODO: Finish me
-        return 0;
+        return LevelGameData().m_rActorFriskingHM;
     }
 
     ZREF Silevelcontrol__Setactorfriskinghm(ZREF rActor)
     {
-        // TODO: Finish me
-        return 0;
+        LevelGameData().m_rActorFriskingHM = rActor;
+        return rActor;
     }
 
     Hitman::EFriskOp Silevelcontrol__Getfriskoperation()
     {
-        // TODO: Finish me
-        return Hitman::eeFriskOp_Attack;
+        return LevelGameData().m_eFriskOperation;
     }
 
     Hitman::EFriskOp Silevelcontrol__Setfriskoperation(Hitman::EFriskOp operation)
     {
-        // TODO: Finish me
-        return Hitman::eeFriskOp_Attack;
+        LevelGameData().m_eFriskOperation = operation;
+        return operation;
     }
 
     int Silevelcontrol__Getcurrentzone()
     {
-        // TODO: Finish me
-        return 0;
+        auto* hitman = LevelGameData().m_Hitman3;
+        return hitman ? hitman->GetCurrentZone() : 0;
     }
 
     int Silevelcontrol__Starteventcamera(ZREF rAttachGeom, eEventCameraType cameraType, ZREF rLookAtGeom, eEventCameraPosition position)
     {
-        // TODO: Finish me
-        return 0;
+        return LevelGameData().m_pEventCamera->PushEvent(ZGEOM::RefToPtr(rAttachGeom),
+            static_cast<Hitman::EEventCameraType>(cameraType), nullptr, ZGEOM::RefToPtr(rLookAtGeom),
+            nullptr, static_cast<Hitman::EViewPosition>(position));
     }
 
     int Silevelcontrol__Starteventcameralookatgeom(ZREF rLookAtGeom, ZREF rCameraGeom, eEventCameraPosition position)
     {
-        // TODO: Finish me
-        return 0;
+        return LevelGameData().m_pEventCamera->PushEvent(ZGEOM::RefToPtr(rCameraGeom),
+            Hitman::eEventCamera_LookBetween, nullptr, ZGEOM::RefToPtr(rLookAtGeom),
+            nullptr, static_cast<Hitman::EViewPosition>(position));
     }
 
     int Silevelcontrol__Starteventcamerawithcameraboneanim(ZREF rCameraGeom, int animationIndex, int position)
     {
-        // TODO: Finish me
-        return 0;
+        auto* geom = static_cast<ZLNKOBJ*>(ZGEOM::RefToPtr(rCameraGeom));
+        if (!geom)
+            return 0;
+        return LevelGameData().m_pEventCamera->PushEvent(geom, Hitman::eEventCamera_Overlay,
+            geom->IsAnimationRunning(animationIndex), nullptr, nullptr,
+            static_cast<Hitman::EViewPosition>(position));
     }
 
     int Silevelcontrol__Endeventcamera(int eventCameraId)
     {
-        // TODO: Finish me
-        return 0;
+        return LevelGameData().m_pEventCamera->PopEventById(eventCameraId);
     }
 
     ZREF Silevelcontrol__Getguardsfriskbox(ZREF rActor)
     {
-        // TODO: Finish me
-        return 0;
+        return LevelGameData().GetGuardsFriskBox(rActor);
     }
 
     bool Silevelcontrol__Hashmweaponinhand()
     {
-        // TODO: Finish me
-        return false;
+        auto* hitman = LevelGameData().m_Hitman3;
+        if (!hitman)
+            return false;
+        if (geom_cast<Hitman::ZHM3ItemWeapon>(hitman->GetRHandItem()))
+            return true;
+        return geom_cast<Hitman::ZHM3ItemWeapon>(hitman->GetLHandItem()) != nullptr;
     }
 
     void Silevelcontrol__Incfriskfails()
     {
-        // TODO: Finish me
+        // PC 0x6A9040 increments stats +0xC8 (the existing GhostFailed alias).
+        ++Hitman::ZHM3LevelControl::m_stats.m_lGhostFailed;
     }
 
     void Silevelcontrol__Incheadshots()
     {
-        // TODO: Finish me
+        ++Hitman::ZHM3LevelControl::g_iHeadShotsNr;
     }
 
     void Silevelcontrol__Inctargetspoisoned()
     {
-        // TODO: Finish me
+        // PC 0x6A9060 increments stats +0xC4 (the existing FriskFailed alias).
+        ++Hitman::ZHM3LevelControl::m_stats.m_lFriskFailed;
     }
 
     void Silevelcontrol__Incsedates()
     {
-        // TODO: Finish me
+        ++Hitman::ZHM3LevelControl::m_stats.m_lEnemiesSedated;
     }
 
     void Silevelcontrol__Incimpersonations()
     {
-        // TODO: Finish me
+        ++Hitman::ZHM3LevelControl::m_stats.m_lImpersonations;
     }
 
     void Silevelcontrol__Incpusheddeath()
     {
-        // TODO: Finish me
+        ++Hitman::ZHM3LevelControl::m_stats.m_lEnemiesPushedToDeath;
     }
 
     void Silevelcontrol__Inctargetssniped()
     {
-        // TODO: Finish me
+        ++Hitman::ZHM3LevelControl::m_stats.m_lTargetsSniped;
     }
 
     void Silevelcontrol__Incbodiesfound(ZREF rActor)
     {
-        // TODO: Finish me
+        if (auto* level = LevelGameData().m_LevelControl)
+        {
+            auto* actor = static_cast<Hitman::ZHM3Actor*>(ZGEOM::RefToPtr(rActor));
+            if (actor)
+                level->IncBodiesFound(actor);
+        }
     }
 
     void Silevelcontrol__Incsedatedbodiesfound()
     {
-        // TODO: Finish me
+        if (LevelGameData().m_LevelControl)
+            ++Hitman::ZHM3LevelControl::m_stats.m_lSedatedBodiesFound;
     }
 
     void Silevelcontrol__Incbloodtrailsfound()
     {
-        // TODO: Finish me
+        if (LevelGameData().m_LevelControl)
+            ++Hitman::ZHM3LevelControl::m_stats.m_lBloodTrailsFound;
     }
 
     void Silevelcontrol__Incclosecombatkill()
     {
-        // TODO: Finish me
+        if (LevelGameData().m_LevelControl)
+            ++Hitman::ZHM3LevelControl::m_stats.m_lCloseCombatKills;
     }
 
     void Silevelcontrol__Incaccidentkill(ZREF rActor)
     {
-        // TODO: Finish me
+        if (auto* level = LevelGameData().m_LevelControl)
+        {
+            auto* actor = static_cast<Hitman::ZHM3Actor*>(ZGEOM::RefToPtr(rActor));
+            if (actor)
+                level->IncAccidentKills(actor, false);
+        }
     }
 
     void Silevelcontrol__Incaccidentkillignoredamage(ZREF rActor)
     {
-        // TODO: Finish me
+        if (auto* level = LevelGameData().m_LevelControl)
+        {
+            auto* actor = static_cast<Hitman::ZHM3Actor*>(ZGEOM::RefToPtr(rActor));
+            if (actor)
+                level->IncAccidentKills(actor, true);
+        }
     }
 
     bool Silevelcontrol__Setchangeclothesallowed(bool allowed)
     {
-        // TODO: Finish me
-        return false;
+        LevelGameData().m_Hitman3->m_Actions.m_bChangingClothesAllowed = allowed;
+        return allowed;
     }
 
     void Silevelcontrol__Caughtontape()
     {
-        // TODO: Finish me
+        auto* level = LevelGameData().m_LevelControl;
+        if (level)
+        {
+            auto* hitman = LevelGameData().m_Hitman3;
+            auto& caught = Hitman::ZHM3LevelControl::m_stats.m_lCaughtOnTape;
+            if (hitman->m_pHMAsHM == hitman->m_pCurrentSuit)
+            {
+                if (!level->m_bTapeStolen)
+                    caught = 2;
+            }
+            else if (!level->m_bTapeStolen)
+                caught = (caught == 2) + 1;
+        }
     }
 
     void Silevelcontrol__Tapestolen()
     {
-        // TODO: Finish me
+        if (auto* level = LevelGameData().m_LevelControl)
+        {
+            level->m_bTapeStolen = true;
+            Hitman::ZHM3LevelControl::m_stats.m_lCaughtOnTape = 0;
+        }
     }
 
     void Silevelcontrol__Weaponused(ZREF rActor, ZREF rWeapon)
     {
-        // TODO: Finish me
+        if (auto* level = LevelGameData().m_LevelControl)
+            level->WeaponUsed(rActor, rWeapon);
     }
 
     void Silevelcontrol__Settargetnum(ZREF rActor, int targetNum)
     {
-        // TODO: Finish me
+        if (auto* level = LevelGameData().m_LevelControl)
+            level->SetTargetNum(rActor, targetNum);
     }
 
     ZREF Silevelcontrol__Gethminventoryitem(const char* itemType)
     {
-        // TODO: Finish me
-        return 0;
+        auto* hitman = LevelGameData().m_Hitman3;
+        if (!hitman || !hitman->m_pInventoryEvent)
+            return 0;
+        return hitman->m_pInventoryEvent->IsItemTypeInInventory(itemType);
     }
 
     bool Silevelcontrol__Isitemtemplateinhminventory(ZREF rTemplate)
     {
-        // TODO: Finish me
+        auto* hitman = LevelGameData().m_Hitman3;
+        if (!hitman || !hitman->m_pInventory)
+            return false;
+        RefRun run;
+        hitman->m_pInventory->RunInitNxtRef(&run);
+        for (auto ref = hitman->m_pInventory->RunNxtRef(&run); run;
+            ref = hitman->m_pInventory->RunNxtRef(&run))
+        {
+            auto* item = static_cast<ZItem*>(ZGEOM::RefToPtr(ref));
+            if (item && GeomRef(item->GetItemTemplate()) == rTemplate)
+                return true;
+        }
         return false;
     }
 
     bool Silevelcontrol__Isiteminhminventory(ZREF rItem)
     {
-        // TODO: Finish me
-        return false;
+        auto* hitman = LevelGameData().m_Hitman3;
+        if (!hitman || !hitman->m_pInventoryEvent)
+            return false;
+        bool found;
+        hitman->m_pInventoryEvent->IsItemInInventory(rItem, &found);
+        return found;
     }
 
     void Silevelcontrol__Copyhmtoref(ZREF rRef)
     {
-        // TODO: Finish me
+        if (auto* geom = ZGEOM::RefToPtr(rRef))
+        {
+            ZMat3x3 matrix;
+            ZVector3 position;
+            geom->GetRootTM(matrix, position);
+            LevelGameData().m_Hitman3->SetRootTM(matrix, position);
+        }
     }
 
     void Silevelcontrol__Audioaddpauseobject(ZREF rObject)
     {
-        // TODO: Finish me
+        if (auto* level = LevelGameData().m_LevelControl)
+            level->AudioAddPauseObject(rObject);
     }
 
     int Silevelcontrol__Starteventmusic(int musicId)
     {
-        // TODO: Finish me
-        return 0;
+        return LevelGameData().m_LevelControl->StartEventMusic(musicId);
     }
 
     ZREF Silevelcontrol__Createsecuritydevicefromtemplate()
     {
-        // TODO: Finish me
-        return 0;
+        auto* level = LevelGameData().m_LevelControl;
+        if (!level || !level->m_rSecurityDevice)
+            return 0;
+        auto* device = ZGEOM::RefToPtr(level->m_rSecurityDevice)->DuplicateToResource(
+            g_pSysInterface->m_pEngineData->m_pRoot, 1230259533u, nullptr, false);
+        ZASSERT(device);
+        return GeomRef(device);
     }
 
     ZREF Silevelcontrol__Getsuitcaseinhitmanshand()
     {
-        // TODO: Finish me
-        return 0;
+        auto* hitman = LevelGameData().m_Hitman3;
+        return hitman->IsCarryingSuitcase(false) ? GeomRef(hitman->GetLHandItem()) : 0;
     }
 
     bool Silevelcontrol__Isdooropen(ZREF rDoor)
     {
-        // TODO: Finish me
-        return false;
+        if (!rDoor)
+            return false;
+        auto* door = ZGEOM::RefToPtr(rDoor);
+        if (!door->FindEvent("SingleDoor") && !door->FindEvent("MultiDoor"))
+            return false;
+        Hitman::SDoorInfoRequest info;
+        const auto message = g_pSysInterface->m_pEngineData->RegisterZMsg(
+            "RequestDoorInfo", 0, __FILE__, __LINE__);
+        door->SendCommand(message, &info, nullptr);
+        return info.eDoorState != Hitman::EDoorState::Closed;
     }
 
     bool Silevelcontrol__Isdoorlocked(ZREF rDoor)
     {
-        // TODO: Finish me
-        return false;
+        if (!rDoor)
+            return false;
+        auto* door = ZGEOM::RefToPtr(rDoor);
+        Hitman::SDoorInfoRequest info;
+        info.bLocked = false;
+        const auto message = g_pSysInterface->m_pEngineData->RegisterZMsg(
+            "RequestDoorInfo", 0, __FILE__, __LINE__);
+        door->SendCommand(message, &info, nullptr);
+        return info.bLocked;
     }
 
     void Silevelcontrol__Getclosestposter(ZREF rReference, ZREF& rPoster, v3& position)
     {
-        // TODO: Finish me
+        LevelGameData().GetClosestPoster(rReference, rPoster, position);
     }
 
     void Silevelcontrol__Getreachablehitmanpfpos(v3& position)
     {
-        // TODO: Finish me
+        position = LevelGameData().m_Hitman3->m_vLastValidPFPos;
     }
 
     bool Silevelcontrol__Getclosestexitposforclimbinghitman(v3 position, v3& exitPosition)
     {
-        // TODO: Finish me
-        return false;
+        if (!LevelGameData().m_Hitman3->GetMovement(HM3MC_CLIMBWALL) ||
+            !Hitman::ZHM3MovementGuideTools::m_pActiveGuide)
+            return false;
+        Hitman::ZHM3MovementGuideTools::m_pActiveGuide->GetNearestMountPos(position, false);
+        exitPosition = position;
+        return true;
     }
 
     bool Silevelcontrol__Ishitmaninreachableposition()
     {
-        // TODO: Finish me
-        return false;
+        return LevelGameData().m_Hitman3->m_bIsInValidComponent;
     }
 
     bool Silevelcontrol__Ishitmaninsidepathfinder()
     {
-        // TODO: Finish me
-        return false;
+        auto* hitman = LevelGameData().m_Hitman3;
+        const auto position = hitman->m_Entity.GetPosition();
+        ZVector3 root{};
+        hitman->GetRootPoint(root);
+        return vdist(root.Get(), position.Get()) < 0.01f;
     }
 
     void Silevelcontrol__Forcecloselasthitmandoor()
     {
-        // TODO: Finish me
+        auto* hitman = LevelGameData().m_Hitman3;
+        if (hitman->m_pLastDoor)
+        {
+            const auto message = g_pSysInterface->m_pEngineData->RegisterZMsg(
+                "DoorForceClose", 0, __FILE__, __LINE__);
+            hitman->SendCommand(hitman->m_pLastDoor, message, nullptr);
+        }
     }
 
     bool Silevelcontrol__Ishitmaninelevator()
     {
-        // TODO: Finish me
-        return false;
+        return LevelGameData().m_Hitman3->IsInElevator();
     }
 
     bool Silevelcontrol__Ishitmantopofelevator()
     {
-        // TODO: Finish me
-        return false;
+        return LevelGameData().m_Hitman3->m_bHMIsOnTopOfElevator;
     }
 
     void Silevelcontrol__Showonmap(ZREF rActor, bool show)
     {
-        // TODO: Finish me
+        if (auto* icon = LevelGameData().m_IngameMap->GetIcon(rActor))
+            static_cast<Hitman::SIconBase*>(icon)->bVisible = show;
     }
 
     bool Silevelcontrol__Isactorinwaterbox(ZREF rActor)
@@ -512,6 +663,6 @@ namespace Glacier
 
     void Silevelcontrol__Remove_Existing_Eventcam()
     {
-        // TODO: Finish me
+        LevelGameData().m_pEventCamera->ClearEvents();
     }
 }

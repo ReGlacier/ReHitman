@@ -23,6 +23,9 @@ namespace Hitman {
         void StartDialog(Glacier::ZLNKWHANDS* pFirstPerson, Glacier::ZLNKWHANDS* pSecondPerson, const char* pDialogBaseName, const char* pFirstPersonRoleName, const char* pSecondPersonRoleName, int startRole, bool, bool, bool, bool);
         void SetDialogSkipable(bool value);
         bool IsPlaying() const;
+        uint32_t GetDialogFlags() const;
+        void NotifyOnEnd(Glacier::ZREF target, Glacier::ZMSGID event);
+        void SetHMPositionBeforeDialog(const Glacier::ZVector3& position);
 
         // data (total size is 0x6B4)
         int m_field30;

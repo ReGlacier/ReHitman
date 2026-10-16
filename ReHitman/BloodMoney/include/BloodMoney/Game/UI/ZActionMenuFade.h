@@ -19,6 +19,9 @@ namespace Hitman
         virtual void SetVisibility(float visibility) = 0;
         virtual void SetModified(bool modified);
 
+        static void AppendUppercaseText(Glacier::zstring& destination, const char* text);
+
+        void UpdateButtonSymbols();
         void Disable();
         void Enable();
 
@@ -37,7 +40,7 @@ namespace Hitman
         bool m_bDisabled;
         Glacier::zstring m_sScratchPad;
         float m_fVisibility;
-        float m_iCurrentAlpha;
+        float m_fCurrentAlpha;
     };
     RE_VERIFY_SIZE(ZActionMenuFade, 0x60);
     RE_VERIFY_OFFSET(ZActionMenuFade, m_pMoreSymbol, 0x30);
@@ -52,5 +55,5 @@ namespace Hitman
     RE_VERIFY_OFFSET(ZActionMenuFade, m_bDisabled, 0x4B);
     RE_VERIFY_OFFSET(ZActionMenuFade, m_sScratchPad, 0x4C);
     RE_VERIFY_OFFSET(ZActionMenuFade, m_fVisibility, 0x58);
-    RE_VERIFY_OFFSET(ZActionMenuFade, m_iCurrentAlpha, 0x5C);
+    RE_VERIFY_OFFSET(ZActionMenuFade, m_fCurrentAlpha, 0x5C);
 }

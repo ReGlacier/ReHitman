@@ -167,12 +167,12 @@ namespace Glacier::PF4
         void FindCornersInGraph(int, int&, float*) override;
         float FindWallIntersection(
             const ZLocation& kLoc,
-            const ZVector3& vEndPoint,
+            const float endpointXZ[2],
             float fMaxDistance,
-            ZVector3& rWallPointA,
-            ZVector3& rWallPointB,
+            float wall[2][3],
+            float selectedPoint[3],
             bool& bHitWall,
-            ZLocation& endLocation,
+            ZLocation* endLocation,
             bool bReportDoorsAsWalls,
             bool bIgnoreObstacles) override;
         int FindWalls(const ZLocation& kSource, float fMaxDistance, float* pWall) override;
@@ -180,6 +180,7 @@ namespace Glacier::PF4
         void RemapDoorRefs(ZREF* pRefs, uint32_t lRefsNr) override;
 
         // methods
+
         bool FindPath(const ZLocation&, const ZLocation&, ZPath&, ZPathLink*, int&, bool, unsigned int);
         void AssignGraph(ZLocation& kLocation);
         bool GetGraphAndComponent(const float* pvPosition, ZIndex& rGraph, ZIndex& rComponent);

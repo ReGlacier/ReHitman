@@ -1,3 +1,4 @@
+#include <BloodMoney/Game/ZHM3Actor.h>
 #include <BloodMoney/Game/ZHM3MovementGuideList.h>
 #include <BloodMoney/Game/ZHM3MovementClimbBox.h>
 #include <BloodMoney/Game/ZHM3MovementClimbDrainPipe.h>
@@ -15,6 +16,18 @@
 #include <type_traits>
 
 using Hitman::ZHM3MovementGuideList;
+
+// PC 0x5059F0 (slot 356), 0x633380 (slot 414), and 0x63B830.
+static_assert(std::is_same_v<decltype(&Glacier::ZActor::MoveToPosition),
+    int (Glacier::ZActor::*)(const Glacier::ZVector3*, const Glacier::ZVector3*)>);
+static_assert(std::is_same_v<decltype(&Hitman::ZHM3Actor::MoveToPosition),
+    decltype(&Glacier::ZActor::MoveToPosition)>);
+static_assert(std::is_same_v<decltype(&Hitman::ZHM3Actor::FireWeapon),
+    void (Hitman::ZHM3Actor::*)(Glacier::ZREF, bool, float, bool)>);
+static_assert(std::is_same_v<decltype(&Hitman::ZHM3Actor::GetBodyCheckPosDir),
+    bool (Hitman::ZHM3Actor::*)(Glacier::ZVector3&, Glacier::ZVector3&)>);
+static_assert(sizeof(Glacier::ZActor) == 0x900);
+static_assert(sizeof(Hitman::ZHM3Actor) == 0xB60);
 
 static_assert(std::is_same_v<decltype(&Glacier::ZMovementBase::WantControl),
     bool (Glacier::ZMovementBase::*)(const float*, const float*, const float*)>);

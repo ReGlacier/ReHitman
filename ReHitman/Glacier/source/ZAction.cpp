@@ -22,15 +22,16 @@ namespace Glacier
     {
         bool MatchAction(ZAction* pAction, const char* pszName, EActionType eType, ZREF rReceiver)
         {
+            // PC 0x52B980 filters original text (+0x68) and item/template REF (+0xF8).
             if (pszName)
             {
-                const char* pszActionName = pAction->m_szActionName.c_str();
+                const char* pszActionName = pAction->m_szOriginalString.c_str();
                 if (!pszActionName || strcasecmp(pszName, pszActionName) != 0)
                     return false;
             }
             if (eType != static_cast<EActionType>(-1) && pAction->m_eType != eType)
                 return false;
-            if (rReceiver != 0 && pAction->m_rReceiver != rReceiver)
+            if (rReceiver != 0 && pAction->UserData != rReceiver)
                 return false;
             return true;
         }
@@ -114,7 +115,7 @@ namespace Glacier
             pGeom->m_pExData->_Events.InitValueRun(sRun);
 
             auto value = pGeom->m_pExData->_Events.GetValueFromValueRun(sRun);
-            while (value != 1)
+            while (!sRun.m_bFin)
             {
                 auto* pEvent = ZEventBase::RefToPtr(value);
                 if (pEvent && pEvent->EventName() && !striwcmp(pEvent->EventName(), "Action"))
@@ -293,7 +294,8 @@ namespace Glacier
         if (!m_pActiveActionArray)
         {
             m_pActiveActionArray = &m_ActionArray;
-            m_bIsInitialized = true;
+            // PC 0x52B670 writes the master byte at +0x4C, not initialized +0x52.
+            m_bIsMaster = true;
         }
         return reinterpret_cast<ZAction**>(m_pActiveActionArray);
     }
@@ -377,7 +379,7 @@ namespace Glacier
         if (!pGeom)
             return;
 
-        ZASSERT(m_bIsInitialized == (m_pActiveActionArray == &m_ActionArray));
+        ZASSERT(m_bIsMaster == (m_pActiveActionArray == &m_ActionArray));
 
         bool bAnyInRange = false;
 
@@ -412,7 +414,7 @@ namespace Glacier
 
     void ZAction::EnableActions(ZGEOM* pTarget)
     {
-        if (!m_bIsInitialized)
+        if (!m_bIsMaster)
             return;
 
         uint32_t lRef = pTarget->GetRef();
@@ -421,7 +423,7 @@ namespace Glacier
             return;
         m_NearObjects.Remove(static_cast<uint32_t>(lIndex));
 
-        ZASSERT(m_bIsInitialized == (m_pActiveActionArray == &m_ActionArray));
+        ZASSERT(m_bIsMaster == (m_pActiveActionArray == &m_ActionArray));
 
         auto* pPlayer = g_pGameData ? g_pGameData->GetPlayer(0) : nullptr;
         if (pPlayer && static_cast<void*>(pTarget) == static_cast<void*>(pPlayer))
@@ -431,7 +433,7 @@ namespace Glacier
         }
 
         ZGEOM* pGeom = GetGeom();
-        const ZMSGID msg = g_pEngineData->RegisterZMsg("MSG_ENTERITEMRANGE", 0, __FILE__, __LINE__);
+        const ZMSGID msg = g_pEngineData->RegisterZMsg("MSG_LEAVEITEMRANGE", 0, __FILE__, __LINE__);
         pGeom->SendCommand(pTarget, msg, reinterpret_cast<void*>(static_cast<uintptr_t>(pGeom->GetRef())));
     }
 
@@ -449,7 +451,7 @@ namespace Glacier
             m_NearObjects.Push(lRef);
 
             ZGEOM* pGeom = GetGeom();
-            const ZMSGID msg = g_pEngineData->RegisterZMsg("MSG_LEAVEITEMRANGE", 0, __FILE__, __LINE__);
+            const ZMSGID msg = g_pEngineData->RegisterZMsg("MSG_ENTERITEMRANGE", 0, __FILE__, __LINE__);
             pGeom->SendCommand(pTarget, msg, reinterpret_cast<void*>(static_cast<uintptr_t>(pGeom->GetRef())));
         }
     }

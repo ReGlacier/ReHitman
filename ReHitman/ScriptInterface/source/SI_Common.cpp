@@ -3,6 +3,12 @@
 #include <Glacier/Geom/ZGEOM.h>
 #include <Glacier/IK/ZLNKWHANDS.h>
 #include <Glacier/Items/ZItem.h>
+#include <Glacier/Items/ZItemTemplate.h>
+#include <Glacier/Geom/ZCigs.h>
+#include <Glacier/Data/ZEngineDataBase.h>
+#include <Glacier/EventBase/ZEventBase.h>
+#include <Glacier/Physics/SRigidBodyVelocity.h>
+#include <Glacier/System/ZSysInterface.h>
 
 
 namespace Glacier
@@ -12,7 +18,7 @@ namespace Glacier
         ZGEOM* pGeom = ZGEOM::RefToPtr(rGeom);
         if (!pGeom)
         {
-            ZERROR("ERROR: couldn't convert ref to pointer, in ZGeom.si, You probably called an interface function with a Null ref");
+            ZWARN1("ERROR: couldn't convert ref to pointer, in ZGeom.si, You probably called an interface function with a Null ref");
             return nullptr;
         }
 
@@ -21,7 +27,7 @@ namespace Glacier
             return pGeom;
         }
 
-        ZERROR("ERROR: %s isn't derived from ZGeom", pGeom->Name());
+        ZWARN1("ERROR: %s isn't derived from ZGeom", pGeom->Name());
         return nullptr;
     }
 
@@ -48,13 +54,13 @@ namespace Glacier
         ZGEOM* pObj = ZGEOM::RefToPtr(rObj);
         if (!pObj)
         {
-            ZWARN2("WARNING: Unable to locate lnkobj");
+            ZWARN1("ERROR: couldn't convert ref to pointer, in tracklink.si, shouldn't happen, jmw");
             return nullptr;
         }
 
         if (!pObj->IsDerivedFrom<ZLNKOBJ>())
         {
-            ZWARN2("WARNING: Object %s is not an ZLNKOBJ", pObj->Name());
+            ZWARN1("ERROR: %s isn't derived from ZLINKOBJ", pObj->BaseGeom()->ParentGroup()->Name());
             return nullptr;
         }
 
@@ -79,8 +85,68 @@ namespace Glacier
         return static_cast<ZItem*>(pItem);
     }
 
-    void SlipItemFromHand(ZLNKWHANDS* pActor, ZItem* pItem, bool a3)
+    // PC 0x59C70A/0x59C91C set AL=1; the wrong-hand exit at 0x59C93C clears AL.
+    bool SlipItemFromHand(ZLNKWHANDS* pActor, ZItem* pItem, bool noImpactEvent)
     {
-        // TODO: Finish me
+        ZASSERT(pActor);
+        ZASSERT(pItem);
+
+        if (pItem == pActor->GetLHandItem())
+        {
+            pActor->AttachLHandItem(0);
+        }
+        else if (pItem == pActor->GetRHandItem())
+        {
+            pActor->AttachRHandItem(0);
+        }
+        else
+        {
+            ZASSERT(false);
+            return false;
+        }
+
+        if (pItem->BaseGeom()->ParentGroup()->IsDerivedFrom<ZCigs>())
+            return true;
+
+        ZMat3x3 matrix;
+        ZVector3 position;
+        pItem->GetRootTM(matrix, position);
+        pItem->SetItemOwner(0, pActor->GetOwner(false), true, true);
+        pItem->SetRootTM(matrix, position);
+
+        auto* itemTemplate = pItem->GetItemTemplate();
+        uint32_t material;
+        if (itemTemplate)
+            material = itemTemplate->GetMaterial();
+        auto* rigidBody = pItem->AddEvent("ZGEOM_QRigidBody");
+        auto* engineData = g_pSysInterface->m_pEngineData;
+        if (itemTemplate)
+        {
+            const auto message = engineData->RegisterZMsg("SetMaterial", 0, __FILE__, __LINE__);
+            rigidBody->Call(32, &material, message);
+        }
+
+        bool sendImpactEvent = !noImpactEvent && (!itemTemplate || itemTemplate->m_bSendImpactEvent);
+        if (!sendImpactEvent)
+        {
+            const auto message = engineData->RegisterZMsg("SendImpactEvent", 0, __FILE__, __LINE__);
+            rigidBody->Call(32, &sendImpactEvent, message);
+        }
+
+        SRigidBodyVelocity velocity;
+        pItem->GetRootTM(velocity.m_mOldMat, velocity.m_vOldPos);
+        velocity.m_mMat = velocity.m_mOldMat;
+        velocity.m_vPos = velocity.m_vOldPos;
+        const double elapsed = static_cast<double>(g_pSysInterface->FrameTime.secs
+            - g_pSysInterface->PreFrameTime.secs) * 0.0009765625;
+        velocity.m_fTime = static_cast<float>(elapsed * elapsed);
+        const ZVector3 gravity(0.0f, -4.9f, 0.0f);
+        vaddscalar(velocity.m_vPos.Get(), velocity.m_vOldPos.Get(), gravity.Get(), velocity.m_fTime);
+        auto message = engineData->RegisterZMsg("SetVelocity", 0, __FILE__, __LINE__);
+        rigidBody->Call(32, &velocity, message);
+        message = engineData->RegisterZMsg("Activate", 0, __FILE__, __LINE__);
+        rigidBody->Call(32, nullptr, message);
+        return true;
     }
+
 }

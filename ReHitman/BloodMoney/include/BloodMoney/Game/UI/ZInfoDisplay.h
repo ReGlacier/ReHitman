@@ -23,8 +23,28 @@ namespace Hitman
     class ZInfoDisplay : public ZSimpleDisplay
     {
     public:
+        DECLARE_ROUT_CLASS(ZInfoDisplay);
+
+        enum eInfoType : int32_t { INFO, WARNING, HINT };
+
+        ZInfoDisplay();
+        ~ZInfoDisplay() override;
+        const Glacier::RTP::ZPropertyInfo& GetProperties() const override;
+        void LoadSave(Glacier::ISerializerStream& stream, bool saving) override;
+        void Init2() override;
+        void FrameUpdate() override;
+        bool AllClear() override;
+        using ZSimpleDisplay::Draw;
+        void Draw(Glacier::ZDrawBuffer* drawBuffer, Glacier::ZCameraSpace* cameraSpace,
+            const Glacier::ZMat3x3& transform, const Glacier::ZVector3& position, char drawMode);
         void ShowTickoffMark(bool show, float displayTime);
+        void ShowExclamationMark(bool show, float displayTime, bool playSound);
         void AddInfo(const char* message, float displayTime, bool playSound);
+        void AddWarning(const char* message, float displayTime, bool playSound);
+        void AddHint(const char* message, float displayTime, bool addToQueue,
+            int activeOsdElement, bool notify, const char* tutorialId);
+        void Add(const char* prefix, const char* message, float displayTime,
+            eInfoType type, int activeOsdElement, bool notify, const char* tutorialId);
 
         const char* m_sInfoStr;
         const char* m_sWarningStr;

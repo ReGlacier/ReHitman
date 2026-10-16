@@ -74,9 +74,22 @@ namespace Glacier
         void SignOff(ZREF rActor);
         void UpdateTargetInfo(ZREF rActor, ZREF rNewTarget, ZREF rNewTargetDress);
         ZREF QueryTarget(ZREF rActor, int channel);
+        bool QueryShouldAttack(ZREF rActor, ZREF rTarget);
+        void RequestCoverFire(ZREF rActor, ZREF rTarget);
+        void HuntingTarget(ZREF rActor, int channel, ZREF rTarget);
+        void Standby(ZREF rActor, int channel, ZREF rTarget);
         float GetTotalStrength(ZREF rTarget);
         void NotifyAttackersBackupRequested();
         int GetCountOfAttackers(ZREF rTarget, ZREF rTargetDress);
+
+        // PC return-register contracts exposed without changing the legacy void APIs.
+        eAttackStyle AttackingTargetNativeResult(ZREF rActor, int channel, ZREF rTarget);
+        int UpdateTargetInfoNativeResult(ZREF rActor, ZREF rNewTarget, ZREF rNewTargetDress);
+        int SignOffNativeResult(ZREF rActor);
+        float GetAttackerStrength(ZREF rTarget);
+        eAttackStyle BalanceCombatStrength(ZREF rActor, int channel, ZREF rTarget);
+        void UpdateAttackStyle(eAttackStyle style, ZREF rTarget);
+        void RequestAssistance(ZREF rActor, ZREF rTarget, int channel, float force);
 
         // members
         uint32_t lUnknown30;

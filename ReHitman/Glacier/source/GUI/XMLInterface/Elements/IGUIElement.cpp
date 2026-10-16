@@ -305,6 +305,16 @@ namespace Glacier
         }
     }
 
+    void IGUIElement::Fade(ZWINGROUP* pGroup, uint8_t alpha)
+    {
+        for (ZBaseGeom* pBaseGeom = pGroup->m_pGroupFirst; pBaseGeom != nullptr; pBaseGeom = pBaseGeom->Next())
+        {
+            ZGEOM* pGeom = pBaseGeom->GetGeom();
+            if (pGeom && pGeom->IsDerivedFrom<ZWINOBJ>())
+                static_cast<ZWINOBJ*>(pGeom)->SetAlpha(alpha);
+        }
+    }
+
     void IGUIElement::FadeRecur(ZWINGROUP* pGroup, uint8_t alpha)
     {
         ZBaseGeom* pBaseGeom = pGroup->BaseGeom();

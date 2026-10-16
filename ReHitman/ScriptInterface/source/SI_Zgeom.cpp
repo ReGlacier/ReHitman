@@ -3,6 +3,9 @@
 #include <Glacier/Geom/ZBoxPrimitive.h>
 #include <Glacier/Geom/ZROOM.h>
 #include <Glacier/Geom/ZGEOM.h>
+#include <Glacier/Geom/ZGROUP.h>
+#include <Glacier/GameBase/ZActor.h>
+#include <cstdio>
 #include <Glacier/Items/ZItem.h>
 #include <Glacier/EventBase/ZEventBase.h>
 #include <Glacier/ZSTL/ZMath.h>
@@ -71,7 +74,7 @@ namespace Glacier
     void Zgeom__Setposdir(ZREF rGeom, v3& position, v3& direction)
     {
         auto* pGeom = GetGeom(rGeom);
-        if (!pGeom) // || !pGeom->IsDerivedFrom<ZActor>()
+        if (!pGeom || pGeom->IsDerivedFrom<ZActor>())
             return;
 
         ZVector3 vUp { 0.0f, 1.0f, 0.0f };
@@ -83,7 +86,7 @@ namespace Glacier
 
     bool Zgeom__Getclosestposdirinbox(ZREF rBox, ZREF rGeom, ZREF rTarget, float edgeDist, v3& position, v3& direction)
     {
-        std::ignore = rBox; // unused
+        (void)rBox;
 
         auto* pBox = ref_cast<ZBoxPrimitive>(rGeom);
         auto* pTarget = GetGeom(rTarget);
@@ -91,9 +94,9 @@ namespace Glacier
         if (!pTarget || !pBox || !pTarget->IsDerivedFrom<ZGEOM>())
             return false;
 
-        ZVector3 vTarget, vLocalPoint;
+        ZVector3 vTarget{};
         pTarget->GetRootPoint(vTarget);
-        pBox->GetLocalPoint(vLocalPoint);
+        pBox->GetLocalPoint(vTarget);
 
         return pBox->GetClosestPosDirInBox(vTarget, edgeDist, position, direction);
     }
@@ -101,7 +104,7 @@ namespace Glacier
     float Zgeom__Getdistancetoobject(ZREF rGeom, ZREF rTarget)
     {
         auto* pGeom = GetGeom(rGeom);
-        auto* pTarget = GetGeom(rTarget);
+        auto* pTarget = ZGEOM::RefToPtr(rTarget);
         if (!pGeom || !pTarget)
             return 0.0f;
 
@@ -141,8 +144,8 @@ namespace Glacier
     float Zgeom__Getangletoobject(ZREF rGeom, ZREF rTarget)
     {
         auto* pGeom = GetGeom(rGeom);
-        if (!pGeom)
-            return 0;
+        if (!pGeom || !rTarget)
+            return 0.0f;
 
         return pGeom->GetAngleToObject(rTarget);
     }
@@ -159,7 +162,7 @@ namespace Glacier
     float Zgeom__Getangletogeomdir(ZREF rGeom, ZREF rTarget)
     {
         auto* pGeom = GetGeom(rGeom);
-        if (!pGeom)
+        if (!pGeom || !rTarget)
             return 0.0f;
 
         return pGeom->GetAngleToGeomDir(rTarget);
@@ -168,9 +171,15 @@ namespace Glacier
     void Zgeom__Copyobjectposdir(ZREF rGeom, ZREF rTarget)
     {
         auto* pGeom = GetGeom(rGeom);
-        auto* pTarget = GetGeom(rTarget);
+        auto* pTarget = ZGEOM::RefToPtr(rTarget);
         if (!pGeom || !pTarget)
+        {
+            if (!pGeom)
+                ZWARN3("CopyObjectPosDir: Unable to locate target");
+            if (!pTarget)
+                ZWARN3("CopyObjectPosDir: to locate source");
             return;
+        }
 
         ZVector3 vPos;
         ZMat3x3 mMat;
@@ -182,9 +191,13 @@ namespace Glacier
     void Zgeom__Copyobjectpos(ZREF rGeom, ZREF rTarget)
     {
         auto* pGeom = GetGeom(rGeom);
-        auto* pTarget = GetGeom(rTarget);
+        auto* pTarget = ZGEOM::RefToPtr(rTarget);
         if (!pGeom || !pTarget)
+        {
+            if (!pGeom)
+                printf("WARNING: Unable to locate target\n");
             return;
+        }
 
         ZVector3 vTarget, vGeom;
         ZMat3x3 mTarget, mGeom;
@@ -198,9 +211,15 @@ namespace Glacier
     void Zgeom__Copyobjectdir(ZREF rGeom, ZREF rTarget)
     {
         auto* pGeom = GetGeom(rGeom);
-        auto* pTarget = GetGeom(rTarget);
+        auto* pTarget = ZGEOM::RefToPtr(rTarget);
         if (!pGeom || !pTarget)
+        {
+            if (!pGeom)
+                printf("WARNING: Unable to locate target\n");
+            if (!pTarget)
+                printf("WARNING: Unable to locate source\n");
             return;
+        }
 
         ZVector3 vTarget, vGeom;
         ZMat3x3 mTarget, mGeom;
@@ -213,7 +232,7 @@ namespace Glacier
 
     v3 Zgeom__Getobjectrelpos(ZREF rGeom, float x, float y, float z)
     {
-        ZVector3 vPos;
+        ZVector3 vPos{ x, y, z };
         auto* pGeom = GetGeom(rGeom);
         if (pGeom)
         {
@@ -226,9 +245,6 @@ namespace Glacier
     bool Zgeom__Checkworldpointinside(ZREF rGeom, v3 worldPosition)
     {
         auto* pGeom = GetGeom(rGeom);
-        if (!pGeom)
-            return false;
-
         ZVector3 vLocalPoint = worldPosition;
         pGeom->GetLocalPoint(vLocalPoint);
 
@@ -238,9 +254,6 @@ namespace Glacier
     bool Zgeom__Isinview(ZREF rGeom)
     {
         auto* pGeom = GetGeom(rGeom);
-        if (!pGeom)
-            return false;
-
         return (pGeom->Control() & ZCINVIEW) != 0;
     }
 
@@ -257,11 +270,11 @@ namespace Glacier
     float Zgeom__Getdistancetoitem(ZREF rGeom, ZREF rItem)
     {
         auto* pGeom = GetGeom(rGeom);
-        auto* pItem = reinterpret_cast<ZItem*>(GetGeom(rItem));
+        auto* pItem = static_cast<ZItem*>(ZGEOM::RefToPtr(rItem));
         if (!pGeom || !pItem)
             return 0.0f;
 
-        ZVector3 vGeom, vItem;
+        ZVector3 vItem;
         ZMat3x3 mItem;
         pItem->GetMainItemRootTM(mItem, vItem);
         pGeom->GetLocalPoint(vItem);
@@ -283,7 +296,10 @@ namespace Glacier
         if (!pGeom)
             return;
 
-        pGeom->MakeActive();
+        if (pGeom->IsDerivedFrom<ZGROUP>())
+            static_cast<ZGROUP*>(pGeom)->MakeActiveRecursive();
+        else
+            pGeom->MakeActive();
     }
 
     void Zgeom__Hide(ZREF rGeom, bool bHide)

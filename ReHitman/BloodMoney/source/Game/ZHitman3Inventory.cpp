@@ -28,6 +28,50 @@ namespace Hitman
     RE_VERIFY_OFFSET(SDualWeapons, m_nRightAmmo, 0xC);
     RE_VERIFY_OFFSET(SDualWeapons, m_nLeftAmmo, 0x10);
 
+    // PC 0x618290. Restart after synchronous removal because the inventory's blocks may change.
+    void ZHM3Inventory::RemoveWeaponsFromInventory(Glacier::REFTAB* keep)
+    {
+        auto* hitman = static_cast<ZHitman3*>(this);
+        hitman->SendCommand(CInventory::m_msgGetInventoryListPtr, &m_pInventory, nullptr);
+        if (m_pInventory == nullptr)
+            return;
+        while (m_pInventory->Count() != 0)
+        {
+            Glacier::RefRun run;
+            m_pInventory->RunInitNxtRef(&run);
+            bool removed = false;
+            for (Glacier::ZREF ref = m_pInventory->RunNxtRef(&run); run; ref = m_pInventory->RunNxtRef(&run))
+            {
+                auto* geom = Glacier::ZGEOM::RefToPtr(ref);
+                if (geom == nullptr || !geom->IsDerivedFrom<ZHM3ItemWeapon>())
+                    continue;
+                if (keep != nullptr && keep->Count() != 0 && keep->Exists(ref))
+                    continue;
+                hitman->SendCommand(CInventory::m_msgRemoveItemFromInventory,
+                    reinterpret_cast<void*>(static_cast<uintptr_t>(ref)), nullptr);
+                removed = true;
+                break;
+            }
+            if (!removed)
+                return;
+        }
+    }
+
+    // PC 0x5F3270; PS2 0x547D54.
+    void ZHitman3::PlayTransferWeaponAnim()
+    {
+        if (CurrentLnkActionId() != 0)
+            return;
+        auto* left = GetLHandItem();
+        auto* right = GetRHandItem();
+        if (left != nullptr && left->GetItemTemplate()->GetItemHands() == Glacier::IH_TWOHANDED)
+            return;
+        if (right != nullptr && right->GetItemTemplate()->GetItemHands() == Glacier::IH_TWOHANDED)
+            return;
+        ActivateAnim(m_pPullItemRight, left != nullptr || right == nullptr ? 1 : 0x8001);
+    }
+    RE_VERIFY_OFFSET(ZHitman3, m_pPullItemRight, 0xBAC);
+
     // PC 0x617EC0. The PC const method lazily fills its inventory cache.
     Glacier::ZREF ZHM3Inventory::IsItemInInventory(const char* itemName, bool templateName) const
     {
@@ -116,6 +160,26 @@ namespace Hitman
             Glacier::ZItemTemplate::kItemGroupId, false, false);
         static_cast<ZHitman3*>(this)->SendCommand(CInventory::m_msgAddItemToInventory,
             reinterpret_cast<void*>(item->GetRef()), nullptr);
+        return item;
+    }
+
+    // PC 0x618550 and template-creation path 0x6184D0.
+    Glacier::ZItem* ZHM3Inventory::AddItemToInventory(Glacier::ZREF reference)
+    {
+        auto* geom = Glacier::ZGEOM::RefToPtr(reference);
+        if (!geom)
+            return nullptr;
+        Glacier::ZItem* item;
+        if (geom->IsDerivedFrom<Glacier::ZItem>())
+            item = static_cast<Glacier::ZItem*>(geom);
+        else if (geom->IsDerivedFrom<Glacier::ZItemTemplate>())
+            item = static_cast<Glacier::ZItemTemplate*>(geom)->CreateItem(
+                Glacier::g_pSysInterface->m_pEngineData->m_pRoot,
+                Glacier::ZItemTemplate::kItemGroupId, false, false);
+        else
+            return nullptr;
+        static_cast<ZHitman3*>(this)->SendCommand(CInventory::m_msgAddItemToInventory,
+            reinterpret_cast<void*>(static_cast<uintptr_t>(item->GetRef())), nullptr);
         return item;
     }
 

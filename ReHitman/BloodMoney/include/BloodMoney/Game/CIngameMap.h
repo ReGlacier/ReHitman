@@ -21,6 +21,8 @@ namespace Glacier
 
 namespace Hitman
 {
+    struct SMapGroup;
+
     class CIngameMap : public Glacier::CWinEvent<Glacier::ZWINDOW>
     {
     public:
@@ -111,7 +113,7 @@ namespace Hitman
         Glacier::ZREF m_rLegendButton;
         Glacier::REFTAB32 m_rtButtons;
         Glacier::ZREF m_rCompass;
-        SMapGroup* m_pLegendGroup;
+        ::Hitman::SMapGroup* m_pLegendGroup;
         Glacier::ZREF m_rReferenceMap;
         Glacier::REFTAB m_rtGroups;
         int32_t m_iCurrentMapIndexOffset;
@@ -146,8 +148,8 @@ namespace Hitman
         RE_ADD_PADDING(2);
         Glacier::ZREF m_sound_Moving;
         uint32_t m_lRemMaxFrameInterval;
-        SMapGroup* m_pCurrentMap;
-        SMapGroup* m_pLastMap;
+        ::Hitman::SMapGroup* m_pCurrentMap;
+        ::Hitman::SMapGroup* m_pLastMap;
         Glacier::ZREF m_rTmpMapGroup;
         Glacier::ZREF m_rTmpWorldGroup;
         Glacier::ZREF m_rHintObject;

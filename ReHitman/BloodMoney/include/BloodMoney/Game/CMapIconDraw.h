@@ -10,6 +10,11 @@
 
 #include <cstdint>
 
+// Windows RPC defines small as char; keep the public enum usable in includers too.
+#ifdef small
+#   undef small
+#endif
+
 namespace Glacier
 {
     class ZCHAROBJ;
@@ -58,11 +63,13 @@ namespace Hitman
     };
     RE_VERIFY_SIZE(SMapText, 0x98);
 
-    struct SIconInstance : public SIconBase
+    struct SIconInstance : public ::Hitman::SIconBase
     {
         uint32_t iIconIndex;
     };
     RE_VERIFY_SIZE(SIconInstance, 0xC);
+    RE_VERIFY_OFFSET(SIconBase, bVisible, 0x4);
+    RE_VERIFY_OFFSET(SIconInstance, iIconIndex, 0x8);
 
     class CMapIconDraw : public Glacier::ZSTDOBJ
     {

@@ -958,7 +958,7 @@ namespace Glacier
 
         TransformBox(mMat2, vSize2);
         vsub(vA, vCen, vSize2);
-        vmmul(vB, vCen, vSize2);
+        vadd(vB, vCen, vSize2);
 
         pOctree->CheckCube(&sVisitor, vA, vB);
 
@@ -966,7 +966,7 @@ namespace Glacier
         {
             ZVector3 vLocalCen = vCen;
             ZMat3x3 mLocalMat = mMat;
-            GetLocalMatPos(mLocalMat, vLocalCen);
+            GetRootMatPos(mLocalMat, vLocalCen);
 
             uint32_t lCount = sVisitor.lNrGeomsInList;
             for (uint32_t i = 0; i < lCount; ++i)

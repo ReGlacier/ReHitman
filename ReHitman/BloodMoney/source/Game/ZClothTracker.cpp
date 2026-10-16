@@ -296,10 +296,10 @@ namespace Hitman
                     static_cast<double>(rate) * m_fDiffSpeedMult * timeScale);
                 double display = 100.0 - static_cast<double>(m_Inspectors[index].fQuality) * 100.0;
                 if (display > static_cast<double>(0.1f) && display < 30.0) display = 30.0;
-                if (display > game->m_OSD->m_field188) game->m_OSD->m_field188 = static_cast<float>(display);
+                if (display > game->m_OSD->m_fTargetDisguise) game->m_OSD->m_fTargetDisguise = static_cast<float>(display);
                 float suspicion = static_cast<float>(100.0 - static_cast<double>(m_Inspectors[index].fQuality) * 100.0);
                 if (suspicion > 100.0f) suspicion = 100.0f;
-                if (suspicion > game->m_OSD->m_field168) game->m_OSD->m_field168 = suspicion;
+                if (suspicion > game->m_OSD->m_fTargetTension) game->m_OSD->m_fTargetTension = suspicion;
                 if (!wasSuspicious && m_Inspectors[index].fQuality < 0.5f)
                     sendPerception(Glacier::ZGEOM::RefToPtr(m_Inspectors[index].rSeerActor), 2, 2, 25);
                 if (!wasRecognized && m_Inspectors[index].fQuality <= 0.0f)

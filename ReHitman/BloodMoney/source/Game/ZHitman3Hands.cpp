@@ -1,7 +1,11 @@
 #include <BloodMoney/Game/ZHitman3.h>
+#include <BloodMoney/Game/Actions/ZHitmanActionChangeClothesFromBundle.h>
+#include <BloodMoney/Game/Actions/ZHitmanActionChangeClothesFromBody.h>
+#include <BloodMoney/Game/Actions/ZHitmanActionBalconyJump.h>
 #include <BloodMoney/Game/Actions/ZHitmanActionDestroyDualWeapons.h>
 #include <BloodMoney/Game/Actions/ZHitmanActionPutItem.h>
 #include <BloodMoney/Game/Actions/ZHitmanActionUseKeyCard.h>
+#include <BloodMoney/Game/Actions/ZHitmanUseComputer.h>
 #include <BloodMoney/Game/Actions/ZHM3ActionControlActions.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <BloodMoney/Game/Items/ZHM3ItemBomb.h>
@@ -27,6 +31,12 @@ namespace Hitman
     {
         switch (actionId)
         {
+        case ZHitmanActionChangeClothesFromBundle::ActionId:
+            return ZUniMemory::New<ZHitmanActionChangeClothesFromBundle>(this);
+        case ZHitmanActionChangeClothesFromBody::ActionId:
+            return ZUniMemory::New<ZHitmanActionChangeClothesFromBody>(this);
+        case ZHitmanActionBalconyJump::ActionId:
+            return ZUniMemory::New<ZHitmanActionBalconyJump>(actionId);
         case 0x10000003u: return ZUniMemory::New<ZHitmanActionPushActor>(this);
         case 0x10000005u: return ZUniMemory::New<ZHitmanActionPickLock>(this);
         case 0x10000009u: return ZUniMemory::New<ZHitmanActionDropDeadBody>(this);
@@ -43,6 +53,7 @@ namespace Hitman
         case 0x10000031u: return ZUniMemory::New<ZHitmanActionCloseCombatDisarmTarget>(this);
         case 0x10000032u: return ZUniMemory::New<ZHitmanStartStrangleInElev>(actionId);
         case 0x10000033u: return ZUniMemory::New<ZHitmanActionStartDragBody>(this);
+        case 0x10000036u: return ZUniMemory::New<ZHitmanUseComputer>(actionId);
         case 0x10000037u: return ZUniMemory::New<ZHitmanActionDestroyDualWeapons>(this);
         case 0x1000003Du: return ZUniMemory::New<ZHitmanBoxToElevator>(actionId);
         default: break;

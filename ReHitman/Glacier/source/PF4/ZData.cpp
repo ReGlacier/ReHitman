@@ -2,6 +2,8 @@
 #include <Glacier/PF4/ZDynamicObstacle.h>
 #include <Glacier/PF4/ZStaticObstacle.h>
 #include <Glacier/PF4/ZPath.h>
+#include <Glacier/Data/ZEngineDataBase.h>
+#include <Glacier/System/ZSysInterface.h>
 #include <Glacier/Debug/ZDebugInt.h>
 #include <Glacier/ZUniAssert.h>
 #include <Glacier/ZUniMemory.h>
@@ -15,6 +17,63 @@ namespace Glacier::PF4
 {
     namespace
     {
+        // PC 004D9E80. Kept separate from the legacy obstacle helper: the
+        // forward walk continues on the opposite side of the directed edge.
+        void FindObstacleRouteNative(const ZDynamicObstacle& obstacle, const float from[2],
+            const float target[2], int backward, int forward, float route[2])
+        {
+            auto WorldPoint = [&](int index)
+            {
+                const ZVector2& point = obstacle.m_ConvexHull[index];
+                return ZVector2(point.x * obstacle.m_Dir.x - point.y * obstacle.m_Dir.y
+                        + obstacle.m_Location.m_vPos.x,
+                    point.y * obstacle.m_Dir.x + point.x * obstacle.m_Dir.y
+                        + obstacle.m_Location.m_vPos.z);
+            };
+            auto Distance = [](const ZVector2& a, const ZVector2& b)
+            {
+                const float x = a.x - b.x;
+                const float z = a.y - b.y;
+                return std::sqrt(x * x + z * z);
+            };
+            const float dx = target[0] - obstacle.m_Location.m_vPos.x;
+            const float dz = target[1] - obstacle.m_Location.m_vPos.z;
+            const ZVector2 localTarget(dx * obstacle.m_Dir.x + dz * obstacle.m_Dir.y,
+                dz * obstacle.m_Dir.x - dx * obstacle.m_Dir.y);
+            auto RouteLength = [&](int first, int step)
+            {
+                float length = Distance(WorldPoint(first), ZVector2(from[0], from[1]));
+                int current = first;
+                for (;;)
+                {
+                    const int previous = current;
+                    current = (current + step + obstacle.m_HullSize) % obstacle.m_HullSize;
+                    const ZVector2& a = obstacle.m_ConvexHull[previous];
+                    const ZVector2& b = obstacle.m_ConvexHull[current];
+                    const float side = (localTarget.y - a.y) * (a.x - b.x)
+                        + (localTarget.x - a.x) * (b.y - a.y);
+                    const float edgeLength = Distance(a, b);
+                    length += edgeLength;
+                    if ((step < 0 ? side < 0.0f : side > 0.0f) || current == first)
+                        return length - edgeLength + Distance(a, localTarget);
+                }
+            };
+            const float backwardLength = RouteLength(backward, -1);
+            const float forwardLength = RouteLength(forward, 1);
+            ZVector2 point = WorldPoint(forwardLength < backwardLength ? forward : backward);
+            const float awayX = point.x - obstacle.m_Location.m_vPos.x;
+            const float awayZ = point.y - obstacle.m_Location.m_vPos.z;
+            const float squaredLength = awayX * awayX + awayZ * awayZ;
+            if (squaredLength > 0.0f)
+            {
+                const float scale = 20.0f / std::sqrt(squaredLength);
+                point.x += awayX * scale;
+                point.y += awayZ * scale;
+            }
+            route[0] = point.x;
+            route[1] = point.y;
+        }
+
         // Component height at (x, z): walks the component height tree and
         // evaluates the resulting plane equation (PC 004D9900).
         float ComponentHeightAt(const ZData& rData, const ZComponent& rComponent, float x, float z)
@@ -534,7 +593,7 @@ namespace Glacier::PF4
 
     int ZData::GetMetaId()
     {
-        return m_iMetaId;
+        return ++m_iMetaId;
     }
 
     void ZData::AddNode(ZMetaNode* pNode, const ZLocation& kLocation)
@@ -1169,20 +1228,16 @@ namespace Glacier::PF4
                     const float fCos = std::cos(fAngle);
                     const float fSin = std::sin(fAngle);
 
-                    // End point of the probe ray cast; as in the original, the
-                    // horizontal offset lands in the second component of the
-                    // wall-cast endpoint vector.
-                    ZVector3 vRayEnd;
-                    vRayEnd.x = destination.m_vPos.x + fCos * 400.0f;
-                    vRayEnd.y = destination.m_vPos.z + fSin * 400.0f;
-
-                    ZVector3 vRayNormal;
-                    ZVector3 vRayOut;
-                    ZLocation wallEndLocation;
+                    const float endpointXZ[2] = {
+                        destination.m_vPos.x + fCos * 400.0f,
+                        destination.m_vPos.z + fSin * 400.0f
+                    };
+                    float wall[2][3];
+                    float selectedPoint[3];
                     bool bHitWall = false;
                     const float fWallDistance = FindWallIntersection(
-                        destination, vRayEnd, 400.0f, vRayNormal, vRayOut,
-                        bHitWall, wallEndLocation, false, false);
+                        destination, endpointXZ, 400.0f, wall, selectedPoint,
+                        bHitWall, nullptr, false, false);
 
                     for (int iStep = 1; iStep < 5; ++iStep)
                     {
@@ -1847,231 +1902,169 @@ namespace Glacier::PF4
         iMaxCorners = iCornerCount;
     }
 
-    float ZData::FindWallIntersection(
-        const ZLocation& kSource,
-        const ZVector3& vEndPoint,
-        float fMaxDistance,
-        ZVector3& rWallPointA,
-        ZVector3& rWallPointB,
-        bool& bHitWall,
-        ZLocation& endLocation,
-        bool bReportDoorsAsWalls,
-        bool bIgnoreObstacles)
+    float ZData::FindWallIntersection(const ZLocation& source, const float endpoint[2],
+        float maxDistance, float wall[2][3], float selectedPoint[3], bool& hitWall,
+        ZLocation* endLocation, bool reportDoorsAsWalls, bool ignoreObstacles)
     {
-        // Casts a horizontal ray from the location position towards the (x, z)
-        // pair carried by the first two floats of vEndPoint and returns the
-        // distance to the first blocking wall/door edge or dynamic obstacle.
-        // bHitWall is only set when the blocker is a real wall/door edge; the two
-        // wall endpoints are reported through the output vectors as (x, 0, z)
-        // triples and endLocation receives the graph location of the blocker.
-        // When nothing is hit up to fMaxDistance the end location is reported at
-        // the far end of the ray and -1 is returned. (PC 004DFAA0 / PS2 0x1F5ACC)
-        bHitWall = false;
-
-        const float fSrcX = kSource.m_vPos.x;
-        const float fSrcZ = kSource.m_vPos.z;
-        const float* pfEndPoint = &vEndPoint.x;
-        const float fEndX = pfEndPoint[0];
-        const float fEndZ = pfEndPoint[1];
-
-        const float fDx = fEndX - fSrcX;
-        const float fDz = fEndZ - fSrcZ;
-        constexpr float kEps = 0.00012207031f;
-        if (std::fabs(fDx) < kEps && std::fabs(fDz) < kEps)
-        {
+        // PC 004DFAA0: wall, routing waypoint and intersection location are
+        // independent outputs. In particular, obstacle hits leave hitWall false.
+        hitWall = false;
+        const float target[2] = {endpoint[0], endpoint[1]};
+        const float dx = target[0] - source.m_vPos.x;
+        const float dz = target[1] - source.m_vPos.z;
+        if (std::fabs(dx) < 0.00012207031f && std::fabs(dz) < 0.00012207031f)
             return -1.0f;
-        }
 
-        const float fRayLength = std::sqrt(fDx * fDx + fDz * fDz);
-        const float fDirX = fDx / fRayLength;
-        const float fDirZ = fDz / fRayLength;
-
-        // The cast starts one tenth of a unit behind the queried position so an
-        // actor standing exactly on a wall still detects it.
-        const float fStartX = fSrcX - fDirX * 0.1f;
-        const float fStartZ = fSrcZ - fDirZ * 0.1f;
-
-        int iComponent = kSource.Component();
-        if (iComponent == -1)
-        {
+        const float length = std::sqrt(dx * dx + dz * dz);
+        const float dirX = dx / length;
+        const float dirZ = dz / length;
+        const float start[2] = {source.m_vPos.x - dirX * 0.1f, source.m_vPos.z - dirZ * 0.1f};
+        int component = source.Component();
+        if (component == -1)
             return -1.0f;
-        }
 
-        ZVector3* pWallPointA = &rWallPointA;
-        ZVector3* pWallPointB = &rWallPointB;
-
-        auto SetEndLocation = [this](ZLocation& rLocation, int iComponent, float fX, float fZ)
+        auto SetEndLocation = [&](float distance)
         {
-            const ZComponent& rComponent = m_pComponents[iComponent];
-            rLocation.Set(
-                ZVector3(fX, ComponentHeight(iComponent, fX, fZ), fZ),
-                rComponent.m_Graph, static_cast<int16_t>(iComponent), true);
+            if (endLocation)
+            {
+                const float x = start[0] + dirX * distance;
+                const float z = start[1] + dirZ * distance;
+                endLocation->Set(ZVector3(x, ComponentHeight(component, x, z), z),
+                    m_pComponents[component].m_Graph, static_cast<int16_t>(component), true);
+            }
+        };
+        auto Side = [&](const ZVector2& point)
+        {
+            return (point.x - start[0]) * dirZ - (point.y - start[1]) * dirX;
+        };
+        auto Crossing = [&](const ZVector2& a, const ZVector2& b)
+        {
+            const float edgeX = b.x - a.x;
+            const float edgeZ = b.y - a.y;
+            return -((start[0] - a.x) * edgeZ - (start[1] - a.y) * edgeX)
+                / (dirX * edgeZ - dirZ * edgeX);
+        };
+        auto SetWall = [&](const ZVector2& a, const ZVector2& b)
+        {
+            wall[0][0] = a.x;
+            wall[0][1] = 0.0f;
+            wall[0][2] = a.y;
+            wall[1][0] = b.x;
+            wall[1][1] = 0.0f;
+            wall[1][2] = b.y;
+        };
+        auto Distance = [](float ax, float az, float bx, float bz)
+        {
+            const float x = ax - bx;
+            const float z = az - bz;
+            return std::sqrt(x * x + z * z);
         };
 
-        float fWallA[3] = {};
-        float fWallB[3] = {};
-        const bool bWriteWall = pWallPointA != nullptr && pWallPointB != nullptr;
-
-        // Follows the ray across components; each step checks the component's
-        // obstacles first and then walks over its polygon edges.
-        for (int iIteration = 512; iIteration > 0; --iIteration)
+        for (int remaining = 512; remaining > 0; --remaining)
         {
-            const ZComponent& rComponent = m_pComponents[iComponent];
-
-            float fBestObstacle = 3.4028235e38f;
-            if (!bIgnoreObstacles)
+            const ZComponent& current = m_pComponents[component];
+            if (!ignoreObstacles)
             {
-                const float fRayEndX = fStartX + fDirX;
-                const float fRayEndZ = fStartZ + fDirZ;
-                const ZVector2 vRayStart(fStartX, fStartZ);
-                const ZVector2 vRayEnd(fRayEndX, fRayEndZ);
-
-                if (m_pStaticObstacleIds && m_pStaticObstacles)
+                float best = 3.4028235e38f;
+                for (int i = 0; i < current.m_ObstacleIds; ++i)
                 {
-                    for (int i = 0; i < rComponent.m_ObstacleIds; ++i)
+                    const ZStaticObstacle& obstacle =
+                        m_pStaticObstacles[m_pStaticObstacleIds[current.m_FirstObstacleId + i]];
+                    // PC 004DA9A0 uses the supplied normalized direction and
+                    // compares only against best, not maxDistance. It does not
+                    // write selectedPoint for a static-obstacle hit.
+                    for (int edge = 0; edge < obstacle.m_Vertices; ++edge)
                     {
-                        const int iObstacleId =
-                            m_pStaticObstacleIds[rComponent.m_FirstObstacleId + i];
-                        if (iObstacleId < 0 || iObstacleId >= m_iStaticObstacleCount)
+                        const int next = (edge + 1) % obstacle.m_Vertices;
+                        const ZVector2& a = m_pVertices[obstacle.m_FirstVertex + edge].m_kPos;
+                        const ZVector2& b = m_pVertices[obstacle.m_FirstVertex + next].m_kPos;
+                        if (Side(a) <= 0.0f && Side(b) > 0.0f)
                         {
-                            continue;
-                        }
-                        float aFound[2][3];
-                        const float fHit = m_pStaticObstacles[iObstacleId].Intersect(
-                            *this, vRayStart, vRayEnd, fMaxDistance, fBestObstacle, aFound);
-                        if (fHit < fBestObstacle)
-                        {
-                            fBestObstacle = fHit;
-                            if (bWriteWall)
+                            const float distance = Crossing(a, b);
+                            if (distance > 0.0f && distance < best)
                             {
-                                for (int k = 0; k < 3; ++k)
-                                {
-                                    fWallA[k] = aFound[0][k];
-                                    fWallB[k] = aFound[1][k];
-                                }
+                                best = distance;
+                                SetWall(a, b);
                             }
+                            break;
                         }
                     }
                 }
 
-                auto** pHeads = reinterpret_cast<ZDynamicObstacle_Link**>(m_pDynamicObstacles);
-                if (pHeads)
+                auto** heads = reinterpret_cast<ZDynamicObstacle_Link**>(m_pDynamicObstacles);
+                for (auto* link = heads ? heads[component] : nullptr; link; link = link->m_Next)
                 {
-                    const float fPStart[2] = { fStartX, fStartZ };
-                    const float fPEnd[2] = { fStartX + fDirX, fStartZ + fDirZ };
-                    for (ZDynamicObstacle_Link* pLink = pHeads[iComponent]; pLink;
-                         pLink = pLink->m_Next)
+                    float tangent[2][2];
+                    int right = -1;
+                    int left = -1;
+                    // PC 004DAC20 also bounds the crossing by best only. The
+                    // existing operation additionally checks maxDistance, so
+                    // disable that extra bound rather than shortening this ray.
+                    best = link->m_This->Intersect(start, target, 3.4028235e38f, best,
+                        tangent, right, left);
+                    if (left != -1)
                     {
-                        ZDynamicObstacle* pObstacle = pLink->m_This;
-                        if (!pObstacle)
-                        {
-                            continue;
-                        }
-                        float fTangent[2][2];
-                        int iRight = -1;
-                        int iLeft = -1;
-                        const float fHit = pObstacle->Intersect(
-                            fPStart, fPEnd, fMaxDistance, fBestObstacle, fTangent, iRight, iLeft);
-                        if (fHit < fBestObstacle)
-                        {
-                            fBestObstacle = fHit;
-                            if (bWriteWall)
-                            {
-                                fWallA[0] = fTangent[0][0];
-                                fWallA[1] = 0.0f;
-                                fWallA[2] = fTangent[0][1];
-                                fWallB[0] = fTangent[1][0];
-                                fWallB[1] = 0.0f;
-                                fWallB[2] = fTangent[1][1];
-                            }
-                        }
+                        float route[2];
+                        // Intersect's legacy IDs are min/max respectively;
+                        // PC routes backwards from max and forwards from min.
+                        FindObstacleRouteNative(*link->m_This, start, target, left, right, route);
+                        selectedPoint[0] = route[0];
+                        selectedPoint[1] = 0.0f;
+                        selectedPoint[2] = route[1];
+                        SetWall(ZVector2(tangent[0][0], tangent[0][1]),
+                            ZVector2(tangent[1][0], tangent[1][1]));
                     }
                 }
-
-                if (fBestObstacle < 3.4028235e38f)
+                if (best < 3.4028235e38f)
                 {
-                    // An obstacle blocks the ray before any wall edge.
-                    const float fHitX = fStartX + fDirX * fBestObstacle;
-                    const float fHitZ = fStartZ + fDirZ * fBestObstacle;
-                    SetEndLocation(endLocation, iComponent, fHitX, fHitZ);
-                    if (bWriteWall)
-                    {
-                        *pWallPointA = ZVector3(fWallA[0], 0.0f, fWallA[2]);
-                        *pWallPointB = ZVector3(fWallB[0], 0.0f, fWallB[2]);
-                    }
-                    return fBestObstacle;
+                    SetEndLocation(best);
+                    return best;
                 }
             }
 
-            // Find the polygon edge the ray crosses next.
-            const int iCorners = rComponent.m_Corners;
-            const int iFirstCorner = rComponent.m_FirstCorner;
-            int iEdge = iCorners;
-            for (int iCorner = 0; iCorner < iCorners; ++iCorner)
+            int edge = 0;
+            for (; edge < current.m_Corners; ++edge)
             {
-                const int iNext = (iCorner + 1 == iCorners) ? 0 : iCorner + 1;
-                const ZVertex& vertA = m_pVertices[m_pCorners[iFirstCorner + iCorner].m_iVertex];
-                const ZVertex& vertB = m_pVertices[m_pCorners[iFirstCorner + iNext].m_iVertex];
-                const float fSideA = (vertA.m_kPos.x - fStartX) * fDirZ
-                    - (vertA.m_kPos.y - fStartZ) * fDirX;
-                const float fSideB = (vertB.m_kPos.x - fStartX) * fDirZ
-                    - (vertB.m_kPos.y - fStartZ) * fDirX;
-                if (fSideA <= 0.0f && fSideB > 0.0f)
-                {
-                    iEdge = iCorner;
+                const int next = (edge + 1) % current.m_Corners;
+                const ZVector2& a = m_pVertices[m_pCorners[current.m_FirstCorner + edge].m_iVertex].m_kPos;
+                const ZVector2& b = m_pVertices[m_pCorners[current.m_FirstCorner + next].m_iVertex].m_kPos;
+                if (Side(a) <= 0.0f && Side(b) > 0.0f)
                     break;
-                }
             }
+            if (edge == current.m_Corners)
+                return -1.0f;
 
-            if (iEdge >= iCorners)
+            const int next = (edge + 1) % current.m_Corners;
+            const ZCorner& corner = m_pCorners[current.m_FirstCorner + edge];
+            const ZVector2& a = m_pVertices[corner.m_iVertex].m_kPos;
+            const ZVector2& b = m_pVertices[m_pCorners[current.m_FirstCorner + next].m_iVertex].m_kPos;
+            if (dirX * (b.y - a.y) - dirZ * (b.x - a.x) == 0.0f)
+                return -1.0f;
+            const float distance = Crossing(a, b);
+            if (distance < 0.0f || distance >= maxDistance)
             {
+                SetEndLocation(maxDistance);
                 return -1.0f;
             }
 
-            const int iNextEdge = (iEdge + 1 == iCorners) ? 0 : iEdge + 1;
-            const ZVertex& vertA = m_pVertices[m_pCorners[iFirstCorner + iEdge].m_iVertex];
-            const ZVertex& vertB = m_pVertices[m_pCorners[iFirstCorner + iNextEdge].m_iVertex];
-
-            const float fEdgeX = vertB.m_kPos.x - vertA.m_kPos.x;
-            const float fEdgeZ = vertB.m_kPos.y - vertA.m_kPos.y;
-            const float fCrossOriginEdge =
-                (fStartX - vertA.m_kPos.x) * fEdgeZ - (fStartZ - vertA.m_kPos.y) * fEdgeX;
-            const float fCrossDirEdge = fDirX * fEdgeZ - fDirZ * fEdgeX;
-            if (fCrossDirEdge == 0.0f)
+            const int neighbor = corner.m_iComponent;
+            if (neighbor == -1 || (neighbor < 0 && reportDoorsAsWalls))
             {
-                return -1.0f;
+                SetWall(a, b);
+                hitWall = true;
+                const float viaA = Distance(a.x, a.y, target[0], target[1])
+                    + Distance(a.x, a.y, start[0], start[1]);
+                const float viaB = Distance(b.x, b.y, target[0], target[1])
+                    + Distance(b.x, b.y, start[0], start[1]);
+                const int selected = viaB < viaA ? 1 : 0;
+                selectedPoint[0] = wall[selected][0];
+                selectedPoint[1] = wall[selected][1];
+                selectedPoint[2] = wall[selected][2];
+                SetEndLocation(distance);
+                return distance;
             }
-            const float fCrossing = -fCrossOriginEdge / fCrossDirEdge;
-
-            if (fCrossing < 0.0f || fCrossing >= fMaxDistance)
-            {
-                // No wall before the maximum ray length: report the far end.
-                const float fHitX = fStartX + fDirX * fMaxDistance;
-                const float fHitZ = fStartZ + fDirZ * fMaxDistance;
-                SetEndLocation(endLocation, iComponent, fHitX, fHitZ);
-                return -1.0f;
-            }
-
-            const int iGate = m_pCorners[iFirstCorner + iEdge].m_iComponent;
-            if (iGate == -1 || (iGate < 0 && bReportDoorsAsWalls))
-            {
-                // A solid wall edge or a door that is reported as a wall.
-                bHitWall = true;
-                if (bWriteWall)
-                {
-                    *pWallPointA = ZVector3(vertA.m_kPos.x, 0.0f, vertA.m_kPos.y);
-                    *pWallPointB = ZVector3(vertB.m_kPos.x, 0.0f, vertB.m_kPos.y);
-                }
-                const float fHitX = fStartX + fDirX * fCrossing;
-                const float fHitZ = fStartZ + fDirZ * fCrossing;
-                SetEndLocation(endLocation, iComponent, fHitX, fHitZ);
-                return fCrossing;
-            }
-
-            // Open gate: continue the cast in the neighbouring component.
-            iComponent = (iGate < 0) ? (-2 - iGate) : iGate;
+            component = neighbor < 0 ? -2 - neighbor : neighbor;
         }
-
         return -1.0f;
     }
 

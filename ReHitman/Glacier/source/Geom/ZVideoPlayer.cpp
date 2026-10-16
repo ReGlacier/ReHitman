@@ -3,6 +3,7 @@
 #include <Glacier/Action/ZActionManager.h>
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/Geom/ZGEOM.h>
+#include <Glacier/Geom/ZCAMERA.h>
 #include <Glacier/RTP/VirtualTables.h>
 #include <Glacier/Render/Video/ZWintelVideoBink.h>
 #include <Glacier/Render/ZRender.h>
@@ -183,11 +184,11 @@ namespace Glacier
             for (ZREF rCamera = pCameraList->RunNxtRef(&run); run;
                  rCamera = pCameraList->RunNxtRef(&run))
             {
-                ZGEOM* pCamera = ZGEOM::RefToPtr(rCamera);
-                if (pCamera && pCamera->RequestCustomDraw())
+                auto* pCamera = geom_cast<ZCAMERA>(ZGEOM::RefToPtr(rCamera));
+                if (pCamera && pCamera->IsActive())
                 {
                     m_rtDisabledCameras.Add(rCamera);
-                    pCamera->MakeInactive();
+                    pCamera->DeactivateCam();
                 }
             }
         }
@@ -256,8 +257,8 @@ namespace Glacier
         for (ZREF rCamera = m_rtDisabledCameras.RunNxtRef(&run); run;
              rCamera = m_rtDisabledCameras.RunNxtRef(&run))
         {
-            if (ZGEOM* pCamera = ZGEOM::RefToPtr(rCamera))
-                pCamera->MakeActive();
+            if (auto* pCamera = geom_cast<ZCAMERA>(ZGEOM::RefToPtr(rCamera)))
+                pCamera->ActivateCam();
         }
         m_rtDisabledCameras.Clear();
 

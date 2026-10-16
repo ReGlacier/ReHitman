@@ -8,5 +8,5 @@ namespace Glacier
     ZLNKWHANDS* GetValidIKLnkObj(ZREF rObj);
     ZLNKOBJ* GetValidLnkObj(ZREF rObj);
     ZItem* GetValidItem(ZREF rItem);
-    void SlipItemFromHand(ZLNKWHANDS* pActor, ZItem* pItem, bool a3);
+    bool SlipItemFromHand(ZLNKWHANDS* pActor, ZItem* pItem, bool noImpactEvent);
 }

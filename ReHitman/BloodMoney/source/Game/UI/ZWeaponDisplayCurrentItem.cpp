@@ -16,7 +16,7 @@ namespace Hitman
         SetText(Glacier::g_pSysInterface->m_pEngineData->m_pLocaleResources->GetResourceText("", key.c_str()), 0.0f);
         m_bShowWeapon = true;
         m_bShowBulletInfo = false;
-        m_fUpgradeDisplayTime = 0.0f;
+        m_fItemTextOffset = 0.0f;
         const int type = static_cast<int>(itemType);
         auto* gameData = static_cast<ZHM3GameData*>(Glacier::g_pGameData);
         if (type >= 51 && (type <= 52 || type == 54))
@@ -26,7 +26,7 @@ namespace Hitman
             ZWeaponUpgradeUtils upgrades;
             sSuitcaseItem item;
             if (gameData->m_LevelLinking.GetAvailableItem(type, item) >= 0 && (item.m_lUpgradeMask & (1ull << 17)))
-                m_fUpgradeDisplayTime = 10.0f;
+                m_fItemTextOffset = 10.0f;
         }
     }
 }

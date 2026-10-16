@@ -15,6 +15,8 @@ namespace Glacier
     class ZCollisionBox;
     class ZHumanBoid;
 
+    extern int32_t g_iPlayerGodMode;
+
     struct ZMoveNotify
     {
         ZMoveNotify()

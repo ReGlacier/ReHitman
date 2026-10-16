@@ -15,6 +15,7 @@
 #include <BloodMoney/Game/Items/ZHM3ItemTool.h>
 #include <BloodMoney/Game/ZClothTracker.h>
 #include <BloodMoney/Game/ZHM3Actor.h>
+#include <BloodMoney/Game/ZHM3HmAs.h>
 #include <BloodMoney/Game/ZHM3GameData.h>
 #include <BloodMoney/Game/LevelControls/ZHM3LevelControl.h>
 #include <BloodMoney/Game/UI/ZOSD.h>
@@ -422,6 +423,30 @@ namespace Hitman
         AttachItemToRightHand(pBloodyWeapon);
         pBloodyWeapon->SetState(Glacier::IS_SHOW, nullptr);
         pBloodyWeapon->SetState(Glacier::eIS_NORMAL, nullptr);
+    }
+
+    // PC 0x5EC430; the lookup is keyed by the current suit, not the player's ref.
+    void ZHitman3::OnActorBlowingHitmansCover(Glacier::ZREF rInspector)
+    {
+        auto* pGameData = static_cast<ZHM3GameData*>(Glacier::g_pGameData);
+        auto* pTracker = pGameData->m_pClothTracker;
+        if (pTracker == nullptr)
+        {
+            if (pGameData->m_LevelControl == nullptr || pGameData->m_LevelControl->m_pBaseGeom == nullptr)
+                return;
+            pTracker = static_cast<ZClothTracker*>(
+                pGameData->m_LevelControl->m_pBaseGeom->AddEvent("ZGEOM_ClothTracker"));
+            if (pTracker == nullptr)
+                return;
+            pGameData->m_pClothTracker = pTracker;
+        }
+        auto* pSuit = pGameData->m_Hitman3->m_pCurrentSuit;
+        const Glacier::ZREF rSuit = pSuit != nullptr ? pSuit->GetRef() : 0;
+        if (rSuit == 0 || pSuit->m_eDressQuality == eQualityHitman)
+            return;
+        const int index = pTracker->GetInspectorIndex(rSuit, rInspector);
+        if (index != -1)
+            pTracker->m_Inspectors[index].fQuality = 0.000001f;
     }
 
     // PC 0x5EC390.

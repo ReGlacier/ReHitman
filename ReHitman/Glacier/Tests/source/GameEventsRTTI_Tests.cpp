@@ -1,17 +1,26 @@
+#include <BloodMoney/Background/CMetalDetectorAudioDef.h>
+#include <BloodMoney/Background/ZFriskBox.h>
+#include <BloodMoney/Background/ZHM3CoverPoint.h>
 #include <BloodMoney/Background/ZLightFlicker.h>
+#include <BloodMoney/Background/ZSecurityCamera.h>
 #include <BloodMoney/Game/CExplosionController.h>
 #include <BloodMoney/Game/Doors/CDoorBase.h>
+#include <BloodMoney/Game/Items/ZHM3ItemWeapon.h>
 #include <BloodMoney/Game/OnLevel/CKeycardReader.h>
 #include <BloodMoney/Game/ZClothTracker.h>
+#include <BloodMoney/Game/ZHM3Boid.h>
 #include <BloodMoney/Game/ZHM3GameData.h>
 #include <BloodMoney/Game/UI/Elements/ZOnlineLevelStats.h>
 #include <BloodMoney/Game/UI/ZHM3MenuElements.h>
 #include <BloodMoney/Game/UI/ZHM3MenuFactory.h>
 #include <BloodMoney/Game/UI/ZOnlineElements.h>
 #include <BloodMoney/PC/ZHM3SaveBase.h>
+#include <Glacier/GameBase/ZActorCommunication.h>
 #include <Glacier/Geom/ZGeomBuffer.h>
 #include <Glacier/Geom/ZSTDOBJ.h>
 #include <Glacier/IK/ZLNKOBJ.h>
+#include <Glacier/Items/ZItemTemplate.h>
+#include <Glacier/Materials/BS_Runtime.h>
 #include <Glacier/RTP/VirtualTables.h>
 #include <Glacier/Serializer/IOutputSerializerStream.h>
 #include <Glacier/System/CConfiguration.h>
@@ -22,6 +31,8 @@
 #include <gtest/gtest.h>
 
 #include <bit>
+#include <cstddef>
+#include <cstring>
 #include <initializer_list>
 #include <type_traits>
 #include <utility>
@@ -125,6 +136,15 @@ namespace
             PreviousDeleteType = ZGeomBuffer::m_lDeleteGeomType;
             PreviousName = g_pGeomName;
             PreviousBase = g_pBaseGeom;
+            PreviousMaterials = BS_Runtime::ZMaterialDescriptionDB::m_Instance;
+            PreviousContactDust = ZIKLNKOBJ::ContactDepris;
+            MaterialStream.Root.m_MaterialDefinition.Offset = offsetof(EmptyMaterialStream, Materials);
+            MaterialStream.Root.m_PropertyDefinition.Offset = offsetof(EmptyMaterialStream, Properties);
+            MaterialStream.Root.m_EnumDefinition.Offset = offsetof(EmptyMaterialStream, Enums);
+            MaterialStream.Root.m_StringDB.Offset = offsetof(EmptyMaterialStream, Strings);
+            MaterialStream.Root.m_MaterialData.Offset = offsetof(EmptyMaterialStream, Data);
+            MaterialDatabase.Init(reinterpret_cast<uint8_t*>(&MaterialStream));
+            BS_Runtime::ZMaterialDescriptionDB::m_Instance = &MaterialDatabase;
             EngineFixture::SetUp();
             EngineData().m_pGeomBuffer = ZUniMemory::New<ZGeomBuffer>(
                 sizeof(ZBaseGeom) * 8, 16384, 4096, 8192);
@@ -143,6 +163,9 @@ namespace
             for (int i = NumGeoms - 1; i >= 0; --i)
             {
                 auto* base = Geoms[i]->BaseGeom();
+                base->SetParent(nullptr);
+                base->SetPrev(nullptr);
+                base->SetNext(nullptr);
                 base->m_lControl |= 0x80000000u;
                 ZUniMemory::Delete(Geoms[i]);
                 base->m_pExtraGeom = nullptr;
@@ -156,6 +179,8 @@ namespace
             ZGeomBuffer::m_lDeleteGeomType = PreviousDeleteType;
             g_pGeomName = PreviousName;
             g_pBaseGeom = PreviousBase;
+            BS_Runtime::ZMaterialDescriptionDB::m_Instance = PreviousMaterials;
+            ZIKLNKOBJ::ContactDepris = PreviousContactDust;
         }
         template <typename T> T* MakeEvent(const char* name)
         {
@@ -168,12 +193,28 @@ namespace
         {
             auto* base = znew_placement(EngineData().m_pGeomBuffer->AllocBaseGeom());
             auto* geom = ZUniMemory::New<T>(name, base);
+            // ClassInit normally selects this dispatcher; these tests do not load a scene.
+            if constexpr (std::is_base_of_v<ZIKLNKOBJ, T>)
+                geom->CreateActionDispatcher();
             Geoms[NumGeoms++] = geom;
             return geom;
         }
         ZMSGID Message(const char* name) { return EngineData().RegisterZMsg(name, 0, __FILE__, __LINE__); }
 
     private:
+        // Real empty material stream, as in GameplayRuntimeTest: ContactDust may be absent.
+        struct EmptyMaterialStream
+        {
+            BS_Runtime::SRoot Root{};
+            BS_Runtime::ZArray<BS_Runtime::SMaterialDef> Materials{};
+            BS_Runtime::ZArray<BS_Runtime::SPropertyDef> Properties{};
+            BS_Runtime::ZArray<BS_Runtime::SEnumDef> Enums{};
+            BS_Runtime::ZStringDB Strings{};
+            BS_Runtime::ZStream Data{};
+        } MaterialStream;
+        BS_Runtime::ZMaterialDescriptionDB MaterialDatabase;
+        BS_Runtime::ZMaterialDescriptionDB* PreviousMaterials = nullptr;
+        TScenePropertyID PreviousContactDust{};
         ZGeomBuffer* PreviousBuffer = nullptr;
         ZEventBuffer* PreviousEvents = nullptr;
         uint32_t PreviousDeleteType = 0;
@@ -294,6 +335,428 @@ namespace
         int PreviousNumSaves = 0;
         SGameInfo PreviousSaveInfo[3];
     };
+}
+
+TEST_F(GameEventsRTTITest, BoidRuntimeSettersPreserveUnclampedValuesAndConstrainVelocity)
+{
+    auto* boid = MakeGeom<ZHM3Boid>("BoidSetters");
+    boid->SetMinMaxSpeed(80.0f, -2.0f);
+    boid->SetMinMaxForce(9.0f, -3.0f);
+    EXPECT_FLOAT_EQ(boid->m_fMinSpeed, 80.0f);
+    EXPECT_FLOAT_EQ(boid->m_fMaxSpeed, -2.0f);
+    EXPECT_FLOAT_EQ(boid->m_fMinForce, 9.0f);
+    EXPECT_FLOAT_EQ(boid->m_fMaxForce, -3.0f);
+    boid->SetVisionRangeAndAngle(125.0f, 180.0f);
+    EXPECT_FLOAT_EQ(boid->m_fVisionRange, 125.0f);
+    EXPECT_FLOAT_EQ(boid->m_fVisionAngle, 180.0f);
+    EXPECT_NEAR(boid->m_fCosVisionAngle, 0.0f, 0.000001f);
+    boid->m_vVelocity = {2.0f, -3.0f, 4.0f};
+    boid->SetForceConstraint(0.0f, 2.0f, -1.0f);
+    EXPECT_EQ(boid->m_vForceConstraint, ZVector3(0.0f, 2.0f, -1.0f));
+    EXPECT_EQ(boid->m_vVelocity, ZVector3(0.0f, -6.0f, -4.0f));
+    boid->m_fSpeed = 17.0f;
+    boid->ResetSpeed();
+    EXPECT_EQ(boid->m_vVelocity, ZVector3(0.0f));
+    EXPECT_FLOAT_EQ(boid->m_fSpeed, 17.0f);
+    boid->SetBoidState(ZHM3Boid::ALIVE);
+    EXPECT_EQ(boid->GetBoidState(), ZHM3Boid::ALIVE);
+    boid->EnableClassCall(16);
+    boid->DisableBoid();
+    EXPECT_EQ(boid->GetBoidState(), ZHM3Boid::DEAD);
+}
+
+TEST_F(GameEventsRTTITest, BoidBehaviorFlagsCountTransitionsAndPreserveIndependentControls)
+{
+    auto* boid = MakeGeom<ZHM3Boid>("BoidFlags");
+    EXPECT_EQ(boid->m_BehaviorMask, 0x400000u);
+    boid->EnableSeparation(2.5f, -1);
+    boid->EnableSeparation(3.5f, 1);
+    EXPECT_EQ(boid->m_BehaviorMask, 0x420004u);
+    EXPECT_FLOAT_EQ(boid->m_fSeparation, 3.5f);
+    boid->EnableCohesion(1);
+    boid->EnableAllignment(1);
+    EXPECT_EQ(boid->m_BehaviorMask, 0x46001Cu);
+    boid->EnableSeparation(99.0f, 0);
+    boid->EnableSeparation(99.0f, 0);
+    EXPECT_FLOAT_EQ(boid->m_fSeparation, 3.5f);
+    EXPECT_EQ(boid->m_BehaviorMask, 0x440018u);
+    boid->ApplyConstantForce(1.0f, 2.0f, 3.0f, true);
+    boid->EnableBanking(true);
+    boid->UpdateLocalSpace(false);
+    EXPECT_EQ(boid->m_BehaviorMask, 0x58018u);
+    boid->ApplyConstantForce(4.0f, 5.0f, 6.0f, false);
+    EXPECT_EQ(boid->m_vConstantForce, ZVector3(4.0f, 5.0f, 6.0f));
+    EXPECT_EQ(boid->m_BehaviorMask, 0x50018u);
+    boid->EnableStayInSphere(ZVector3(7.0f, 8.0f, 9.0f), 12.0f, 1);
+    EXPECT_EQ(boid->m_pSphere, nullptr);
+    EXPECT_EQ(boid->m_vSphere, ZVector3(7.0f, 8.0f, 9.0f));
+    EXPECT_FLOAT_EQ(boid->m_fSphereRadius, 12.0f);
+    boid->EnableStayInSphere(ZVector3(0.0f), 99.0f, 0);
+    EXPECT_FLOAT_EQ(boid->m_fSphereRadius, 0.0f);
+    EXPECT_EQ(boid->m_vSphere, ZVector3(7.0f, 8.0f, 9.0f));
+    const auto mask = boid->m_BehaviorMask;
+    boid->EnableStayInBox(0, 1);
+    EXPECT_EQ(boid->m_BehaviorMask, mask);
+    boid->m_vBoxForce = {9.0f, 8.0f, 7.0f};
+    boid->m_vForceConstraint = {0.0f, 0.0f, 0.0f};
+    boid->DisableAllBehaviors();
+    EXPECT_EQ(boid->m_BehaviorMask, 0x10000u);
+    EXPECT_EQ(boid->m_vForceConstraint, ZVector3(1.0f));
+    EXPECT_EQ(boid->m_vConstantForce, ZVector3(0.0f));
+    EXPECT_EQ(boid->m_vBoxForce, ZVector3(0.0f));
+}
+
+TEST_F(GameEventsRTTITest, BoidSafeTailVirtualsUpdateRealMoverWithoutGroundQueries)
+{
+    class TailDispatchProbe final : public ZHM3Boid
+    {
+    public:
+        using ZHM3Boid::ZHM3Boid;
+        void SetPos(float x, float y, float z) override
+        {
+            ++PositionCalls;
+            ZHM3Boid::SetPos(x, y, z);
+        }
+        void SetUpVector(float x, float y, float z) override
+        {
+            ++UpCalls;
+            ZHM3Boid::SetUpVector(x, y, z);
+        }
+        int PositionCalls = 0;
+        int UpCalls = 0;
+    };
+    auto* parent = MakeGeom<ZGROUP>("BoidMoverParent");
+    auto* mover = MakeGeom<ZSTDOBJ>("BoidMover");
+    // SetRootTM needs a parent even for an identity world transform.
+    mover->BaseGeom()->SetParent(parent->BaseGeom());
+    auto* boid = MakeGeom<TailDispatchProbe>("BoidTail");
+    boid->m_pMover = mover;
+    boid->m_mLocalSpace.Reset();
+    ZHM3Boid* runtime = boid;
+    void (ZHM3Boid::*setPos)(float, float, float) = &ZHM3Boid::SetPos;
+    void (ZHM3Boid::*setUp)(float, float, float) = &ZHM3Boid::SetUpVector;
+    (runtime->*setPos)(12.0f, 34.0f, 56.0f);
+    EXPECT_EQ(boid->PositionCalls, 1);
+    EXPECT_EQ(boid->m_vPosition, ZVector3(12.0f, 34.0f, 56.0f));
+    ZMat3x3 matrix;
+    ZVector3 position;
+    mover->GetRootTM(matrix, position);
+    EXPECT_EQ(position, boid->m_vPosition);
+    (runtime->*setUp)(0.0f, 2.0f, 0.0f);
+    EXPECT_EQ(boid->UpCalls, 1);
+    EXPECT_EQ(boid->m_mLocalSpace.YAxis(), ZVector3(0.0f, 1.0f, 0.0f));
+    EXPECT_EQ(boid->m_vFacing, ZVector3(0.0f, 0.0f, -1.0f));
+    mover->GetRootTM(matrix, position);
+    EXPECT_EQ(matrix.YAxis(), boid->m_mLocalSpace.YAxis());
+    EXPECT_EQ(position, boid->m_vPosition);
+}
+
+TEST_F(GameEventsRTTITest, FriskBoxConstructorAndEnabledTogglePreserveOtherFlags)
+{
+    auto* box = MakeGeom<ZFriskBox>("FriskDefaults");
+    EXPECT_EQ(box->m_Vars, ZFriskBox::Enabled | ZFriskBox::SurrendWeapon);
+    EXPECT_TRUE(box->IsEnabled());
+    EXPECT_TRUE(box->IsSurrendWeaponEnabled());
+    EXPECT_FALSE(box->CanPickupWeaponsItems());
+    EXPECT_FLOAT_EQ(box->m_fOuterExtra10, 50.0f);
+    EXPECT_FLOAT_EQ(box->m_fOuterExtra14, 50.0f);
+    EXPECT_FLOAT_EQ(box->m_fOuterExtra18, 50.0f);
+    EXPECT_EQ(box->m_vBoxSize, ZVector3(100.0f));
+    EXPECT_EQ(box->m_vOuterBoxSize, ZVector3(150.0f, 100.0f, 150.0f));
+    EXPECT_EQ(box->m_eFriskOp, ZFriskBox::eFriskOp_Attack);
+    EXPECT_EQ(box->m_Guards.Count(), 0u);
+    EXPECT_EQ(box->m_IgnoredWeapons.Count(), 0u);
+    EXPECT_EQ(box->m_Access.Count(), 0u);
+    box->m_Vars = 0xFFFFu;
+    box->SetEnabled(false);
+    box->SetEnabled(false);
+    EXPECT_FALSE(box->IsEnabled());
+    EXPECT_EQ(box->m_Vars, 0xFF7Fu);
+    box->SetEnabled(true);
+    box->SetEnabled(true);
+    EXPECT_TRUE(box->IsEnabled());
+    EXPECT_EQ(box->m_Vars, 0xFFFFu);
+}
+
+TEST_F(GameEventsProfileTest, FriskBoxIgnoredWeaponsMatchItemOrTemplateAndIgnoreNonWeapons)
+{
+    auto* box = MakeGeom<ZFriskBox>("FriskIgnored");
+    auto* itemTemplate = MakeGeom<ZItemTemplate>("IgnoredTemplate");
+    auto* weapon = MakeGeom<ZHM3ItemWeapon>("IgnoredWeapon");
+    // Normally supplied by loading; the native weapon destructor resolves this ref.
+    weapon->m_rMuzzleLight = 0;
+    weapon->m_rItemTemplate = itemTemplate->GetRef();
+    EXPECT_TRUE(box->IsIgnoredWeapon(itemTemplate->GetRef()));
+    EXPECT_FALSE(box->IsIgnoredWeapon(weapon->GetRef()));
+    box->m_IgnoredWeapons.Add(box->GetRef());
+    EXPECT_FALSE(box->IsIgnoredWeapon(weapon->GetRef()));
+    box->m_IgnoredWeapons.Add(weapon->GetRef());
+    EXPECT_TRUE(box->IsIgnoredWeapon(weapon->GetRef()));
+    box->m_IgnoredWeapons.Remove(weapon->GetRef());
+    box->m_IgnoredWeapons.Add(itemTemplate->GetRef());
+    EXPECT_TRUE(box->IsIgnoredWeapon(weapon->GetRef()));
+    box->m_IgnoredWeapons.Clear();
+    EXPECT_FALSE(box->IsIgnoredWeapon(weapon->GetRef()));
+}
+
+TEST_F(GameEventsRTTITest, CoverConstructorsAndOccupancyUseOwnerRatherThanThreat)
+{
+    ZHM3CoverPoint point;
+    ZHM3LowCover low;
+    ZHM3CoverCorner corner;
+    ZHM3CylindricalCover cylinder;
+    EXPECT_EQ(point.GetCoverType(), 0);
+    EXPECT_EQ(low.GetCoverType(), 1);
+    EXPECT_EQ(cylinder.GetCoverType(), 2);
+    EXPECT_EQ(corner.GetCoverType(), 3);
+    const ZVector3 position(1.0f, 2.0f, 3.0f);
+    point.Init(position, ZVector3(1.0f, 0.0f, 0.0f), ZVector3(0.0f, 0.0f, 1.0f));
+    EXPECT_EQ(point.m_vPosition, position);
+    EXPECT_EQ(point.m_pThreat, nullptr);
+    EXPECT_TRUE(point.IsCoverFree());
+    auto* owner = MakeGeom<ZSTDOBJ>("CoverOwner");
+    auto* threat = MakeGeom<ZSTDOBJ>("CoverThreat");
+    point.OccupyCover(nullptr, threat);
+    EXPECT_TRUE(point.IsCoverFree());
+    EXPECT_EQ(point.m_pThreat, threat);
+    point.OccupyCover(owner, nullptr);
+    EXPECT_FALSE(point.IsCoverFree());
+    EXPECT_EQ(point.m_pOwner, owner);
+    point.ReleaseCover();
+    EXPECT_TRUE(point.IsCoverFree());
+    EXPECT_EQ(point.m_pThreat, nullptr);
+    point.OccupyCover(owner, threat);
+    point.Init(position, ZVector3(1.0f, 0.0f, 0.0f), ZVector3(0.0f, 0.0f, 1.0f));
+    EXPECT_TRUE(point.IsCoverFree());
+    EXPECT_EQ(point.m_pThreat, nullptr);
+}
+
+TEST_F(GameEventsRTTITest, CoverSevenSlotSurfaceDispatchesWithoutVirtualDestructor)
+{
+    EXPECT_FALSE(std::has_virtual_destructor_v<ZHM3CoverPoint>);
+    EXPECT_FALSE(std::has_virtual_destructor_v<ZHM3LowCover>);
+    EXPECT_FALSE(std::has_virtual_destructor_v<ZHM3CoverCorner>);
+    EXPECT_FALSE(std::has_virtual_destructor_v<ZHM3CylindricalCover>);
+    ZHM3CoverPoint point;
+    point.Init(ZVector3(0.0f), ZVector3(1.0f, 0.0f, 0.0f), ZVector3(0.0f, 0.0f, 1.0f));
+    ZHM3CoverPoint* runtime = &point;
+    const ZVector3 threat(10.0f, 0.0f, 10.0f);
+    EXPECT_TRUE(runtime->IsCover(threat));
+    EXPECT_FLOAT_EQ(runtime->GetQuality(threat), 1.0f);
+    runtime->CheckCover(); // No stored threat: no script/world dependency.
+    sCover cover{};
+    cover.position = {7.0f, 8.0f, 9.0f};
+    runtime->GetPissPosDir(0, cover);
+    EXPECT_EQ(cover.position, ZVector3(7.0f, 8.0f, 9.0f));
+    runtime->GetCoverPosDir(cover, &threat);
+    EXPECT_EQ(cover.position, ZVector3(0.0f));
+    EXPECT_EQ(cover.movedirection, eDirection_DOWN);
+    EXPECT_FLOAT_EQ(cover.distance, 0.0f);
+    runtime->GetShootPosDir(cover, &threat, false);
+    EXPECT_EQ(cover.movedirection, eDirection_UP);
+    ZVector3 intermediate(7.0f, 8.0f, 9.0f);
+    runtime->GetIntermediatePos(ZVector3(0.0f), threat, 1.0f, intermediate);
+    EXPECT_EQ(intermediate, ZVector3(7.0f, 8.0f, 9.0f));
+}
+
+TEST_F(GameEventsRTTITest, DerivedCoverDispatchHonorsCornerSidesAndCylinderHeightBoundary)
+{
+    const ZVector3 origin(0.0f), a(1.0f, 0.0f, 0.0f), b(0.0f, 0.0f, 1.0f);
+    ZHM3LowCover low;
+    low.Init(origin, a, b);
+    ZHM3CoverPoint* runtime = &low;
+    const ZVector3 threat(10.0f, 0.0f, 10.0f);
+    sCover cover{};
+    runtime->GetShootPosDir(cover, &threat, true);
+    EXPECT_EQ(cover.movedirection, eDirection_DOWN);
+    ZHM3CoverCorner corner;
+    runtime = &corner;
+    corner.Init(origin, a, b, ZHM3CoverCorner::TYPE_0);
+    EXPECT_FALSE(runtime->IsCover(threat));
+    EXPECT_TRUE(runtime->IsCover(ZVector3(-10.0f, 0.0f, 10.0f)));
+    corner.Init(origin, a, b, ZHM3CoverCorner::TYPE_1);
+    EXPECT_TRUE(runtime->IsCover(ZVector3(-10.0f, 0.0f, 10.0f)));
+    EXPECT_FALSE(runtime->IsCover(ZVector3(10.0f, 0.0f, -10.0f)));
+    corner.Init(origin, a, b, ZHM3CoverCorner::TYPE_2);
+    EXPECT_TRUE(runtime->IsCover(ZVector3(10.0f, 0.0f, -10.0f)));
+    EXPECT_FALSE(runtime->IsCover(ZVector3(-10.0f, 0.0f, 10.0f)));
+    ZHM3CylindricalCover cylinder;
+    cylinder.Init(origin, 30.0f);
+    EXPECT_FLOAT_EQ(cylinder.m_fRadius, 30.0f);
+    EXPECT_TRUE(cylinder.IsCoverFree());
+    runtime = &cylinder;
+    EXPECT_TRUE(runtime->IsCover(ZVector3(-10.0f, 0.0f, -10.0f)));
+    EXPECT_FLOAT_EQ(runtime->GetQuality(ZVector3(10.0f, 199.0f, 10.0f)), 1.0f);
+    EXPECT_FLOAT_EQ(runtime->GetQuality(ZVector3(10.0f, 200.0f, 10.0f)), 0.005f);
+    EXPECT_FLOAT_EQ(runtime->GetQuality(ZVector3(10.0f, -200.0f, 10.0f)), 0.005f);
+}
+
+TEST_F(GameEventsRTTITest, TrailControlConstructorInitializesCountByteAndAllReadState)
+{
+    // PC 0x5DC3D0 writes +0xED, not the preserved short at +0xEE.
+    alignas(ZTrailControl) unsigned char storage[sizeof(ZTrailControl)];
+    std::memset(storage, 0xA5, sizeof(storage));
+    auto* control = znew_placement(reinterpret_cast<ZTrailControl*>(storage));
+    EXPECT_EQ(control->m_ElementCount, 0u);
+    EXPECT_EQ(storage[0xEE], 0xA5u);
+    EXPECT_EQ(storage[0xEF], 0xA5u);
+    EXPECT_EQ(control->m_currentTrail, -1);
+    EXPECT_EQ(control->m_currentElement, 0);
+    EXPECT_EQ(control->m_currentReadTrail, 0);
+    EXPECT_EQ(control->m_currentReadElement, 0);
+    for (int trail = 0; trail < 5; ++trail)
+    {
+        EXPECT_FALSE(control->m_bActiveTrails[trail]);
+        for (int element = 0; element < 5; ++element)
+        {
+            EXPECT_EQ(control->m_pTrails[trail][element], nullptr);
+            EXPECT_FALSE(control->m_bActiveElements[trail][element]);
+            EXPECT_EQ(control->m_bDecalIndex[trail][element], 0);
+        }
+    }
+    control->~ZTrailControl();
+}
+
+TEST_F(GameEventsRTTITest, TrailControlRegistrationLookupAndReadBoundariesUseNativeCount)
+{
+    ZTrailControl control;
+    control.m_NumElements = 1234;
+    ZBloodTrail* trails[7];
+    for (int i = 0; i < 7; ++i)
+    {
+        trails[i] = MakeGeom<ZBloodTrail>("TrailElement");
+        EXPECT_FALSE(trails[i]->m_bIsRegistered);
+        control.RegisterItem(trails[i]);
+        EXPECT_EQ(control.m_pTrails[i / 5][i % 5], trails[i]);
+    }
+    EXPECT_EQ(control.m_ElementCount, 7u);
+    EXPECT_EQ(control.m_NumElements, 1234);
+    control.m_currentReadTrail = 3;
+    control.m_currentReadElement = 4;
+    EXPECT_EQ(control.GetTrailByPointer(trails[6]), 1);
+    EXPECT_EQ(control.m_currentReadTrail, 3);
+    EXPECT_EQ(control.m_currentReadElement, 4);
+    EXPECT_EQ(control.GetElementByPointer(trails[5]), 0);
+    EXPECT_EQ(control.m_currentReadTrail, 1);
+    EXPECT_EQ(control.m_currentReadElement, 0);
+    control.m_bActiveElements[1][1] = true;
+    EXPECT_EQ(control.GetNextElementInTrail(), trails[6]);
+    EXPECT_EQ(control.GetNextElementInTrail(), nullptr);
+    auto* absent = MakeGeom<ZBloodTrail>("UnregisteredTrail");
+    EXPECT_EQ(control.GetElementByPointer(absent), -1);
+    EXPECT_EQ(control.GetTrailByPointer(absent), -1);
+    EXPECT_EQ(control.m_currentReadTrail, 1);
+    EXPECT_EQ(control.m_currentReadElement, 2);
+    control.m_currentReadElement = 4;
+    EXPECT_EQ(control.GetNextElementInTrail(), nullptr);
+    EXPECT_EQ(control.m_currentReadElement, 5);
+    control.m_ElementCount = 24;
+    control.RegisterItem(absent);
+    EXPECT_EQ(control.m_pTrails[4][4], absent);
+    EXPECT_EQ(control.m_ElementCount, 25u);
+    control.RegisterItem(trails[0]);
+    EXPECT_EQ(control.m_ElementCount, 25u);
+    EXPECT_EQ(control.m_pTrails[4][4], absent);
+    control.m_currentElement = 4;
+    EXPECT_TRUE(control.NextElement());
+    EXPECT_EQ(control.m_currentElement, 5);
+    EXPECT_FALSE(control.NextElement());
+    EXPECT_EQ(control.m_currentElement, 5);
+}
+
+TEST_F(GameEventsProfileTest, BloodTrailVirtualRegistrationIsOncePerConstructedGeometry)
+{
+    auto* control = ProfileGame().m_pTrailControl;
+    ASSERT_NE(control, nullptr);
+    EXPECT_EQ(control->m_ElementCount, 0u);
+    auto* first = MakeGeom<ZBloodTrail>("BloodTrailFirst");
+    auto* second = MakeGeom<ZBloodTrail>("BloodTrailSecond");
+    ZGEOM* runtime = first;
+    EXPECT_EQ(&runtime->GetProperties(), &ZBloodTrail::Info);
+    EXPECT_TRUE(runtime->IsDerivedFrom<ZBloodTrail>());
+    runtime->PostClassInit2();
+    runtime->PostClassInit2();
+    EXPECT_TRUE(first->m_bIsRegistered);
+    EXPECT_EQ(control->m_ElementCount, 1u);
+    runtime = second;
+    runtime->PostClassInit2();
+    EXPECT_TRUE(second->m_bIsRegistered);
+    EXPECT_EQ(control->m_ElementCount, 2u);
+    EXPECT_EQ(control->m_pTrails[0][0], first);
+    EXPECT_EQ(control->m_pTrails[0][1], second);
+    EXPECT_EQ(control->GetTrailByPointer(second), 0);
+    EXPECT_EQ(control->GetElementByPointer(second), 1);
+}
+
+TEST_F(GameEventsRTTITest, CameraAndMetalAudioFactoriesExposePcMetadataAndSafeDefaults)
+{
+    auto& factory = ZBaseConRout::GetFactory();
+    for (const char* name : {"ZGEOM_SecurityCamera", "SecurityCamera"})
+    {
+        SCOPED_TRACE(name);
+        ASSERT_NE(factory.Find(name), nullptr);
+        auto* camera = MakeEvent<ZSecurityCamera>(name);
+        ASSERT_NE(camera, nullptr);
+        ZEventBase* runtime = camera;
+        EXPECT_STREQ(runtime->EventName(), "SecurityCamera");
+        EXPECT_EQ(&runtime->GetProperties(), &ZSecurityCamera::Info);
+        EXPECT_EQ(runtime->m_lRoutCases, 0x30u);
+        ASSERT_NE(camera->GetRoutClassInfo(), nullptr);
+        EXPECT_EQ(camera->GetRoutClassInfo()->Size(), 0x248u);
+        EXPECT_EQ(camera->m_rSecurityControl, 0u);
+        EXPECT_EQ(camera->m_iMaxBody, 0u);
+        EXPECT_EQ(camera->m_iStoreBody, 0u);
+        EXPECT_FLOAT_EQ(camera->m_ttLastPictureInPictureActivateTime, -120.0f);
+    }
+    for (const char* name : {"ZGEOM_MetalDetectorAudioDef", "MetalDetectorAudioDef"})
+    {
+        SCOPED_TRACE(name);
+        ASSERT_NE(factory.Find(name), nullptr);
+        auto* audio = MakeEvent<CMetalDetectorAudioDef>(name);
+        ASSERT_NE(audio, nullptr);
+        ZEventBase* runtime = audio;
+        EXPECT_STREQ(runtime->EventName(), "MetalDetectorAudioDef");
+        EXPECT_EQ(&runtime->GetProperties(), &CMetalDetectorAudioDef::Info);
+        EXPECT_EQ(runtime->m_lRoutCases, 0x20u);
+        ASSERT_NE(audio->GetRoutClassInfo(), nullptr);
+        EXPECT_EQ(audio->GetRoutClassInfo()->Size(), 0x38u);
+    }
+    ExpectAnonymousChain(CMetalDetectorAudioDef::Info, {1, 1});
+    ExpectAnonymousChain(ZSecurityCamera::Info, {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 1, 2, 2, 2});
+}
+
+TEST_F(GameEventsProfileTest, ActorCommunicationInitPublishesOnlyItsTypedGameDataReference)
+{
+    auto* communication = MakeEvent<ZActorCommunication>("ActorCommunication");
+    ASSERT_NE(communication, nullptr);
+    ProfileGame().m_rActorCommunication = 0;
+    ProfileGame().m_rFightController = 0x12345678u;
+    ProfileGame().m_rCoverList = 0x87654321u;
+
+    communication->Init();
+
+    EXPECT_EQ(ProfileGame().m_rActorCommunication, communication->GetRef());
+    EXPECT_EQ(ProfileGame().m_rFightController, 0x12345678u);
+    EXPECT_EQ(ProfileGame().m_rCoverList, 0x87654321u);
+}
+
+TEST_F(GameEventsRTTITest, ActorCommunicationNonHm3RegistrationIsDiagnosticNotAnAssertion)
+{
+    auto* communication = MakeEvent<ZActorCommunication>("ActorCommunication");
+    auto* receiver = MakeGeom<ZSTDOBJ>("non-HM3 receiver");
+    ASSERT_NE(communication, nullptr);
+    ASSERT_NE(receiver, nullptr);
+
+    EXPECT_NO_THROW(communication->RegisterRadioUser(receiver->GetRef(), 0xFFu));
+    EXPECT_EQ(communication->m_iNrOfRadioUsers, 1);
+    EXPECT_EQ(communication->m_aRadioUsers[0].rUser, receiver->GetRef());
+    EXPECT_EQ(communication->m_aRadioUsers[0].iChannel, 0xFFu);
+    EXPECT_FALSE(communication->IsReceiverDead(receiver));
+    EXPECT_TRUE(communication->IsReceiverDead(nullptr));
+
+    communication->m_iNrOfRadioUsers = 100;
+    EXPECT_NO_THROW(communication->RegisterRadioUser(receiver->GetRef(), 0));
+    EXPECT_EQ(communication->m_iNrOfRadioUsers, 100);
 }
 
 TEST_F(GameEventsRTTITest, BothFactoryNamesCreateRealEventsWithPcMetadataAndVirtualIdentity)

@@ -4,6 +4,7 @@
 #include <Glacier/Render/Prim/ZPrimControlBase.h>
 #include <Glacier/Render/Prim/SPrimHeader.h>
 #include <Glacier/Render/Prim/SPrimStrips.h>
+#include <Glacier/Render/Prim/SPrimMesh.h>
 #include <Glacier/Render/Prim/EPrimType.h>
 #include <Glacier/Render/ZRenderBaseDll.h>
 #include <Glacier/Render/Globals.h>
@@ -243,12 +244,41 @@ namespace Glacier
 
     char* ZCollisionWintel::GetStripVerticesFromId(ZRawStrip* raw, const STempStripsUniqueId* id, uint32_t mask, const float* m0, const float* p0, const float* s0)
     {
-        const auto* strips = reinterpret_cast<const SPrimStripsWintel*>(Prim(id->___u0.__s0.lIdHi));
-        if (!strips || (strips->lColiBits & mask) == 0) return reinterpret_cast<char*>(raw);
-        const uint32_t entry = (id->___u0.__s0.lIdLo >> 16) & 0x7FFFu;
-        const uint32_t length = id->___u0.__s0.lIdLo & 0xFFFFu;
-        GetStripVerticesStrip(raw, strips, id, m0, p0, s0, (id->___u0.__s0.lIdLo & 0x80000000u) != 0, entry, length);
-        return reinterpret_cast<char*>(raw + 1) + (raw->m_lLength & 0x7FFFFFFFu) * sizeof(ZVector3);
+        const auto* header = Prim(id->___u0.__s0.lIdHi);
+        switch (header->lType)
+        {
+            case EPrimType::PTSTRIP:
+            {
+                const auto* strips = static_cast<const SPrimStripsWintel*>(header);
+                if ((strips->lColiBits & mask) == 0)
+                    return reinterpret_cast<char*>(raw);
+                const uint32_t entry = (id->___u0.__s0.lIdLo >> 16) & 0x7FFFu;
+                const uint32_t length = id->___u0.__s0.lIdLo & 0xFFFFu;
+                GetStripVerticesStrip(raw, strips, id, m0, p0, s0,
+                    (id->___u0.__s0.lIdLo & 0x80000000u) != 0, entry, length);
+                if (!raw->m_lLength)
+                    return reinterpret_cast<char*>(raw);
+                return reinterpret_cast<char*>(raw + 1) + raw->m_lLength * sizeof(ZVector3);
+            }
+            case EPrimType::PTOBJECTHEADER:
+                ZASSERT(false);
+                GetStripVerticesObject(raw, const_cast<SPrimObjectHeader*>(static_cast<const SPrimObjectHeader*>(header)), id, m0, p0, s0);
+                return reinterpret_cast<char*>(raw);
+            case EPrimType::PTMESH:
+            {
+                const auto* mesh = static_cast<const SPrimMesh*>(header);
+                if ((mesh->lColiBits & mask) == 0)
+                    return reinterpret_cast<char*>(raw);
+                const ZPrimHandle handle { GetPrimFromStripUniqueId(id) };
+                auto* access = static_cast<ZPrimAccessMesh*>(ZPrimAccess::Create(handle));
+                ZASSERT(access);
+                GetStripVerticesMesh(raw, id->___u0.__s0.lIdLo, access, id, m0, p0, s0);
+                access->Destroy();
+                return reinterpret_cast<char*>(raw + 1) + (raw->m_lLength & 0x7FFFFFFFu) * 3 * sizeof(ZVector3);
+            }
+            default:
+                return reinterpret_cast<char*>(raw);
+        }
     }
 
     bool ZCollisionWintel::CheckLineCollision(const STempStripsUniqueId* id, const float* start, const float* direction, bool twoSided, uint32_t mask)
@@ -267,18 +297,61 @@ namespace Glacier
         return false;
     }
 
-    void ZCollisionWintel::GetStripVerticesStrip(ZRawStrip* raw, const SPrimStripsWintel* strips, const STempStripsUniqueId* id, const float* m0, const float* p0, const float*, bool, uint32_t entry, uint32_t length)
+    void ZCollisionWintel::GetStripVerticesStrip(ZRawStrip* raw, const SPrimStripsWintel* strips, const STempStripsUniqueId* id, const float* m0, const float* p0, const float* s0, bool direction, uint32_t entry, uint32_t length)
     {
         const auto* vertices = reinterpret_cast<const float*>(g_pRenderDll->m_pPrimBuffer + strips->lVertices);
+        if (direction)
+            --entry;
         const auto* indices = reinterpret_cast<const uint16_t*>(g_pRenderDll->m_pPrimBuffer + strips->lIndices) + entry;
-        float* output = reinterpret_cast<float*>(raw + 1);
-        for (uint32_t i = 0; i < length; ++i, output += 3)
+        ZASSERT(length <= 17);
+        auto* output = reinterpret_cast<ZVector3*>(raw + 1);
+        uint8_t outside[17];
+        uint32_t firstTriangleEnd = length;
+        for (uint32_t i = 0; i < length; ++i)
         {
-            vsub(output, vertices + 9 * indices[i], p0);
-            vmtmul(output, m0);
+            vsub(output[i], vertices + 9 * indices[i], p0);
+            vmtmul(output[i], m0);
+            uint8_t code = 0;
+            for (uint32_t axis = 0; axis < 3; ++axis)
+            {
+                if (output[i][axis] > s0[axis])
+                    code |= 1u << (2 * axis);
+                else if (output[i][axis] < -s0[axis])
+                    code |= 2u << (2 * axis);
+            }
+            outside[i] = code;
+            if (i >= 2 && !(outside[i - 2] & outside[i - 1] & code) && firstTriangleEnd == length)
+                firstTriangleEnd = i;
+        }
+        if (firstTriangleEnd == length)
+        {
+            raw->m_lTriangleStartNr = 0;
+            raw->m_lLength = 0;
+            return;
+        }
+
+        uint32_t trailing = 0;
+        for (uint32_t i = firstTriangleEnd + 1; i < length; ++i)
+        {
+            if (outside[i - 2] & outside[i - 1] & outside[i])
+                ++trailing;
+            else
+                trailing = 0;
+        }
+        uint32_t count = length - trailing;
+        // PC 0x4C0530 retains the first four vertices; later trimming preserves strip winding.
+        if (firstTriangleEnd > 3)
+        {
+            const uint32_t skip = firstTriangleEnd - 2;
+            count -= skip;
+            const uint32_t duplicate = firstTriangleEnd & 1;
+            std::memmove(output + duplicate, output + skip, count * sizeof(ZVector3));
+            if (duplicate)
+                output[0] = output[1];
+            count += duplicate;
         }
         raw->m_HitCache = *id;
-        raw->m_lLength = length;
+        raw->m_lLength = count;
         raw->m_lTriangleStartNr = 0;
     }
 
@@ -287,21 +360,27 @@ namespace Glacier
         ZASSERT(false);
     }
 
-    void ZCollisionWintel::GetStripVerticesMesh(ZRawStrip* raw, uint32_t entry, ZPrimAccessMesh* access, const STempStripsUniqueId* id, const float* m0, const float* p0, const float*)
+    void ZCollisionWintel::GetStripVerticesMesh(ZRawStrip* raw, uint32_t entry, ZPrimAccessMesh* access, const STempStripsUniqueId* id, const float* m0, const float* p0, const float* s0)
     {
-        const uint32_t count = access->GetNumTriangles() - entry;
-        const uint32_t batch = count > 32 ? 32 : count;
-        float* output = reinterpret_cast<float*>(raw + 1);
+        ZVector3 size { s0 };
+        TransformBox(m0, size);
+        ZVector3 minimum, maximum;
+        vsub(minimum, p0, size);
+        vadd(maximum, p0, size);
+        ZVector3 vertices[32 * 3];
+        auto* output = reinterpret_cast<ZVector3*>(raw + 1);
         access->Lock(ZPrimAccess::LF_READONLY);
-        access->GetTriangles(entry, batch, output);
-        access->Unlock();
-        for (uint32_t i = 0; i < batch * 3; ++i)
+        const uint32_t remaining = access->GetNumTriangles() - entry;
+        const uint32_t batch = remaining > 32 ? 32 : remaining;
+        const uint32_t count = access->GetTrianglesInBox(entry, batch, vertices[0].Get(), 32, minimum, maximum);
+        for (uint32_t i = 0; i < count * 3; ++i)
         {
-            vsub(output + i * 3, output + i * 3, p0);
-            vmtmul(output + i * 3, m0);
+            vsub(output[i], vertices[i], p0);
+            vmtmul(output[i], m0);
         }
+        access->Unlock();
         raw->m_HitCache = *id;
-        raw->m_lLength = batch | 0x80000000u;
+        raw->m_lLength = count | 0x80000000u;
     }
 
     ZCollisionBase* ZCollisionBase::InitCollision(bool bPackEnabled)

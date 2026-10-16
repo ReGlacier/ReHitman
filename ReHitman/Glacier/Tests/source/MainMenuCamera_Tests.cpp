@@ -1,5 +1,8 @@
 #include <BloodMoney/Game/UI/CMainMenu.h>
 #include <BloodMoney/Game/UI/Elements/ZBackgroundCameraClear.h>
+#include <BloodMoney/Game/UI/Elements/ZFadeGraphic.h>
+#include <BloodMoney/Game/UI/Elements/ZOnlineLevelStats.h>
+#include <BloodMoney/Game/UI/ZHM3MenuFactory.h>
 #include <Glacier/Com/CCom.h>
 #include <Glacier/Com/CGlobalCom.h>
 #include <Glacier/Com/CCOMFormat.h>
@@ -13,6 +16,8 @@
 #include <Glacier/Geom/ZGeomBuffer.h>
 #include <Glacier/Geom/ZROOM.h>
 #include <Glacier/GUI/XMLInterface/System/ZMenuElements.h>
+#include <Glacier/GUI/ZWINGROUP.h>
+#include <Glacier/GUI/ZWINOBJ.h>
 #include <Glacier/Render/View/IView.h>
 #include <Glacier/Render/ZRender.h>
 #include <Glacier/Render/Video/ZBaseVideo.h>
@@ -34,6 +39,8 @@ namespace
     using namespace Glacier;
     using Hitman::CMainMenu;
 
+    static_assert(sizeof(Hitman::ZFadeGraphic) == 0x94);
+    static_assert(std::is_base_of_v<ZGraphic, Hitman::ZFadeGraphic>);
     static_assert(sizeof(CMainMenu) == 0xAC);
     static_assert(std::is_same_v<decltype(&CMainMenu::SetDebugCamera), bool (CMainMenu::*)(int)>);
 
@@ -467,6 +474,218 @@ TEST_F(BackgroundCameraClearParameters, MissingAttributesPreservePCDefaults)
     EXPECT_TRUE(element.m_bUseAlways);
     EXPECT_FALSE(element.m_bClear);
     EXPECT_TRUE(element.m_bRestore);
+}
+
+using FadeGraphicParameters = Tests::EngineFixture;
+
+TEST_F(FadeGraphicParameters, FactoryCreatesFadeGraphicWithExactDerivedDestruction)
+{
+    Hitman::ZHM3MenuFactory factory;
+    // Match the other GUI fixtures: the factory destructor does not own this allocation.
+    ZUniMemory::Delete(static_cast<Hitman::ZOnlineLevelStats*>(factory.m_pOnlineLevelStats));
+    factory.m_pOnlineLevelStats = nullptr;
+
+    auto* element = factory.GUIElementFactory("FadeGraphic");
+    ASSERT_NE(element, nullptr);
+    auto* fade = dynamic_cast<Hitman::ZFadeGraphic*>(element);
+    ASSERT_NE(fade, nullptr);
+    EXPECT_FLOAT_EQ(fade->m_fFadeUpTime, 3.0f);
+    EXPECT_FLOAT_EQ(fade->m_fOnScreenTime, 2.0f);
+    EXPECT_FLOAT_EQ(fade->m_fFadeDownTime, 3.0f);
+    EXPECT_FLOAT_EQ(fade->m_fElapsedTime, 0.0f);
+    ZUniMemory::Delete(fade);
+}
+
+TEST_F(FadeGraphicParameters, DefaultsAndXMLParametersMatchPC)
+{
+    class ParameterMenuElements final : public ZMenuElements
+    {
+    public:
+        void ReadXML() override {}
+    } elements;
+    Hitman::ZFadeGraphic element;
+    EXPECT_FLOAT_EQ(element.m_fFadeUpTime, 3.0f);
+    EXPECT_FLOAT_EQ(element.m_fOnScreenTime, 2.0f);
+    EXPECT_FLOAT_EQ(element.m_fFadeDownTime, 3.0f);
+    EXPECT_FLOAT_EQ(element.m_fElapsedTime, 0.0f);
+
+    const char* empty[] = {nullptr};
+    element.readParams(empty, &elements);
+    EXPECT_FLOAT_EQ(element.m_fFadeUpTime, 3.0f);
+    EXPECT_FLOAT_EQ(element.m_fOnScreenTime, 2.0f);
+    EXPECT_FLOAT_EQ(element.m_fFadeDownTime, 3.0f);
+    EXPECT_FLOAT_EQ(element.m_fElapsedTime, 0.0f);
+
+    const char* params[] = {
+        "FadeUpTime", "1.5", "OnScreenTime", "4.25", "FadeDownTime", "0.5",
+        "Graphic", "CreditsBackground", "Priority", "7", "MirrorY", "True", nullptr};
+    element.readParams(params, &elements);
+    EXPECT_FLOAT_EQ(element.m_fFadeUpTime, 1.5f);
+    EXPECT_FLOAT_EQ(element.m_fOnScreenTime, 4.25f);
+    EXPECT_FLOAT_EQ(element.m_fFadeDownTime, 0.5f);
+    EXPECT_FLOAT_EQ(element.m_fElapsedTime, 0.0f);
+    EXPECT_STREQ(element.m_sGraphic.c_str(), "CreditsBackground");
+    EXPECT_EQ(element.m_iPriority, 7);
+    EXPECT_TRUE(element.m_bMirrorY);
+
+    const char* indefinite[] = {
+        "FadeUpTime", "0", "OnScreenTime", "-1", "FadeDownTime", "0", nullptr};
+    element.readParams(indefinite, &elements);
+    EXPECT_FLOAT_EQ(element.m_fFadeUpTime, 0.0f);
+    EXPECT_FLOAT_EQ(element.m_fOnScreenTime, -1.0f);
+    EXPECT_FLOAT_EQ(element.m_fFadeDownTime, 0.0f);
+}
+
+TEST_F(MainMenuCameraTest, FadeGraphicPhasesUsePreAdvanceTimeAndStrictPCBoundaries)
+{
+    auto* group = Make<ZWINGROUP>("CreditsFadeGroup");
+    auto* window = Make<ZWINOBJ>("CreditsBackground");
+    Append(group, window);
+    Hitman::ZFadeGraphic element;
+    element.m_pGraphicGroup = group;
+    ScopedValue<float> delta(SysInterface().m_fActualTimeDelta, 0.25f);
+
+    const struct
+    {
+        float Time;
+        uint8_t Alpha;
+    } cases[] = {
+        {0.0f, 0}, {0.75f, 63}, {1.5f, 127}, {2.25f, 190},
+        {3.0f, 254}, {4.0f, 254}, {5.0f, 254},
+        {5.75f, 190}, {6.5f, 127}, {7.25f, 63},
+        // PC uses strict comparisons: the exact end is still opaque.
+        {8.0f, 254}, {8.25f, 0}, {12.0f, 0}};
+    for (bool focused : {false, true})
+    {
+        for (const auto& test : cases)
+        {
+            SCOPED_TRACE(testing::Message() << "time=" << test.Time << " focused=" << focused);
+            window->SetColor(0xA5123456u, true);
+            element.m_fElapsedTime = test.Time;
+            element.Update(focused);
+            EXPECT_EQ(window->m_dwAmount, test.Alpha);
+            EXPECT_EQ(window->m_dwFaceColor, (uint32_t(test.Alpha) << 24) | 0x123456u);
+            EXPECT_FLOAT_EQ(element.m_fElapsedTime, test.Time + 0.25f);
+        }
+    }
+}
+
+TEST_F(MainMenuCameraTest, FadeGraphicNegativeOnScreenTimeFreezesWithoutChangingAlpha)
+{
+    auto* group = Make<ZWINGROUP>("IndefiniteFadeGroup");
+    auto* window = Make<ZWINOBJ>("IndefiniteBackground");
+    Append(group, window);
+    Hitman::ZFadeGraphic element;
+    element.m_pGraphicGroup = group;
+    element.m_fOnScreenTime = -1.0f;
+    element.m_fElapsedTime = 1.5f;
+    ScopedValue<float> delta(SysInterface().m_fActualTimeDelta, 1.5f);
+
+    element.Update(false);
+    EXPECT_EQ(window->m_dwAmount, 127);
+    EXPECT_FLOAT_EQ(element.m_fElapsedTime, 3.0f);
+    // The early return must not force 254, even at the fade-up boundary.
+    window->SetAlpha(71);
+    element.Update(true);
+    EXPECT_EQ(window->m_dwAmount, 71);
+    EXPECT_FLOAT_EQ(element.m_fElapsedTime, 3.0f);
+    element.Update(false);
+    EXPECT_EQ(window->m_dwAmount, 71);
+    EXPECT_FLOAT_EQ(element.m_fElapsedTime, 3.0f);
+
+    element.m_fElapsedTime = 20.0f;
+    window->SetAlpha(93);
+    element.Update(true);
+    EXPECT_EQ(window->m_dwAmount, 93);
+    EXPECT_FLOAT_EQ(element.m_fElapsedTime, 20.0f);
+
+    element.m_fFadeUpTime = 0.0f;
+    element.m_fElapsedTime = 0.0f;
+    element.Update(false);
+    EXPECT_EQ(window->m_dwAmount, 93);
+    EXPECT_FLOAT_EQ(element.m_fElapsedTime, 0.0f);
+}
+
+TEST_F(MainMenuCameraTest, FadeGraphicZeroDurationsPreserveStrictEndBoundary)
+{
+    auto* group = Make<ZWINGROUP>("InstantFadeGroup");
+    auto* window = Make<ZWINOBJ>("InstantBackground");
+    Append(group, window);
+    Hitman::ZFadeGraphic element;
+    element.m_pGraphicGroup = group;
+    ScopedValue<float> delta(SysInterface().m_fActualTimeDelta, 0.25f);
+
+    const struct
+    {
+        float Up;
+        float OnScreen;
+        float Down;
+        float Time;
+        uint8_t Alpha;
+    } cases[] = {
+        {0.0f, 2.0f, 0.0f, 0.0f, 254},
+        {0.0f, 2.0f, 0.0f, 2.0f, 254},
+        {0.0f, 2.0f, 0.0f, 2.25f, 0},
+        {2.0f, 0.0f, 2.0f, 2.0f, 254},
+        {2.0f, 0.0f, 2.0f, 3.0f, 127},
+        {2.0f, 0.0f, 2.0f, 4.0f, 254},
+        {2.0f, 0.0f, 2.0f, 4.25f, 0},
+        {0.0f, 0.0f, 0.0f, 0.0f, 254},
+        {0.0f, 0.0f, 0.0f, 0.25f, 0}};
+    for (const auto& test : cases)
+    {
+        SCOPED_TRACE(testing::Message() << "up=" << test.Up << " on=" << test.OnScreen
+            << " down=" << test.Down << " time=" << test.Time);
+        element.m_fFadeUpTime = test.Up;
+        element.m_fOnScreenTime = test.OnScreen;
+        element.m_fFadeDownTime = test.Down;
+        element.m_fElapsedTime = test.Time;
+        window->SetAlpha(71);
+        element.Update(false);
+        EXPECT_EQ(window->m_dwAmount, test.Alpha);
+        EXPECT_FLOAT_EQ(element.m_fElapsedTime, test.Time + 0.25f);
+    }
+}
+
+TEST_F(MainMenuCameraTest, FadeGraphicOnlyChangesDirectWindowChildrenNotNestedOrUnrelated)
+{
+    auto* group = Make<ZWINGROUP>("DirectFadeGroup");
+    auto* nestedGroup = Make<ZWINGROUP>("NestedFadeGroup");
+    auto* nested = Make<ZWINOBJ>("NestedBackground");
+    auto* nonWindow = Make<ZCAMERA>("FadeNonWindow");
+    auto* first = Make<ZWINOBJ>("DirectBackgroundA");
+    auto* second = Make<ZWINOBJ>("DirectBackgroundB");
+    auto* unrelatedGroup = Make<ZWINGROUP>("UnrelatedFadeGroup");
+    auto* unrelated = Make<ZWINOBJ>("UnrelatedBackground");
+    Append(group, nestedGroup);
+    Append(nestedGroup, nested);
+    Append(group, nonWindow);
+    Append(group, first);
+    Append(group, second);
+    Append(unrelatedGroup, unrelated);
+    nested->SetAlpha(193);
+    unrelated->SetAlpha(201);
+    const auto nonWindowControl = nonWindow->BaseGeom()->Control();
+    Hitman::ZFadeGraphic element;
+    element.m_pGraphicGroup = group;
+    ScopedValue<float> delta(SysInterface().m_fActualTimeDelta, 0.25f);
+
+    element.Update(false);
+    EXPECT_EQ(first->m_dwAmount, 0);
+    EXPECT_EQ(second->m_dwAmount, 0);
+    EXPECT_EQ(nested->m_dwAmount, 193);
+    EXPECT_EQ(unrelated->m_dwAmount, 201);
+    EXPECT_EQ(nonWindow->BaseGeom()->Control(), nonWindowControl);
+    EXPECT_FLOAT_EQ(element.m_fElapsedTime, 0.25f);
+
+    element.m_fElapsedTime = 1.5f;
+    element.Update(true);
+    EXPECT_EQ(first->m_dwAmount, 127);
+    EXPECT_EQ(second->m_dwAmount, 127);
+    EXPECT_EQ(nested->m_dwAmount, 193);
+    EXPECT_EQ(unrelated->m_dwAmount, 201);
+    EXPECT_EQ(nonWindow->BaseGeom()->Control(), nonWindowControl);
+    EXPECT_FLOAT_EQ(element.m_fElapsedTime, 1.75f);
 }
 
 TEST_F(MainMenuCameraTest, MovieIsolatesEveryViewAndRestoresOnlyPreviouslyActiveCameras)

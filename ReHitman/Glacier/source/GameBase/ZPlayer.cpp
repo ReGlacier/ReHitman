@@ -39,7 +39,6 @@ namespace Glacier
 {
     namespace
     {
-        bool g_bPlayerGodMode = false;
 
         void Identity(ZMat3x3& m)
         {
@@ -834,8 +833,8 @@ namespace Glacier
 
     float ZPlayer::GetCenterHeight() { return m_fCenterHeight; }
     float* ZPlayer::CenterSpeed() { return m_vCenterSpeed.Get(); }
-    bool ZPlayer::GodMode() { return g_bPlayerGodMode; }
-    void ZPlayer::SetGodMode(bool bGodMode) { g_bPlayerGodMode = bGodMode; }
+    bool ZPlayer::GodMode() { return g_iPlayerGodMode != 0; }
+    void ZPlayer::SetGodMode(bool bGodMode) { g_iPlayerGodMode = bGodMode ? 1 : 0; }
 
     void ZPlayer::Die(const ZVector3&, const ZVector3&, float)
     {

@@ -718,13 +718,14 @@ namespace Glacier
         if (distance <= 1.0f)
             return true;
 
-        ZVector3 wallPointA(0.0f);
-        ZVector3 wallPointB(0.0f);
+        const float endpointXZ[2] = {rLoc.m_vPos.x, rLoc.m_vPos.z};
+        float wall[2][3];
+        float selectedPoint[3];
         PF4::ZLocation endLocation;
         bool hitWall = false;
         const float hitDistance = m_pkPathfinder->FindWallIntersection(
-            m_pMetaNode->m_Location, rLoc.m_vPos, distance - 1.0f,
-            wallPointA, wallPointB, hitWall, endLocation, false, false);
+            m_pMetaNode->m_Location, endpointXZ, distance - 1.0f,
+            wall, selectedPoint, hitWall, &endLocation, false, false);
         return !hitWall && (hitDistance < 0.0f || hitDistance >= distance - 1.0f);
     }
 
@@ -770,12 +771,12 @@ namespace Glacier
 
     ZVector3 ZHumanBoid::AvoidWallIntersections(const ZVector3& vPosition, float fDistance, float& fResult)
     {
-        ZVector3 wallPointA(0.0f);
-        ZVector3 wallPointB(0.0f);
-        PF4::ZLocation endLocation;
+        const float endpointXZ[2] = {vPosition.x, vPosition.z};
+        float wall[2][3];
+        float selectedPoint[3];
         bool hitWall = false;
         fResult = m_pkPathfinder->FindWallIntersection(m_pMetaNode->m_Location,
-            vPosition, fDistance, wallPointA, wallPointB, hitWall, endLocation, false, false);
+            endpointXZ, fDistance, wall, selectedPoint, hitWall, nullptr, false, false);
         if (!hitWall || fResult < 0.0f || fResult >= fDistance)
             return vPosition;
 
@@ -812,13 +813,13 @@ namespace Glacier
         if (targetDistance <= 0.0f)
             return;
 
-        ZVector3 wallPointA(0.0f);
-        ZVector3 wallPointB(0.0f);
-        PF4::ZLocation endLocation;
+        const float endpointXZ[2] = {target.x, target.z};
+        float wall[2][3];
+        float selectedPoint[3] = {};
         bool hitWall = false;
         const float wallDistance = m_pkPathfinder->FindWallIntersection(
-            m_pMetaNode->m_Location, target, targetDistance,
-            wallPointA, wallPointB, hitWall, endLocation, false, false);
+            m_pMetaNode->m_Location, endpointXZ, targetDistance,
+            wall, selectedPoint, hitWall, nullptr, false, false);
 
         if (!hitWall && wallDistance > 0.0f && wallDistance < targetDistance + 1.0f
             && wallDistance < 400.0f)
@@ -832,12 +833,12 @@ namespace Glacier
             && wallDistance < targetDistance + 1.0f)
         {
             const float direction[2] = {
-                wallPointA.x - m_kPosition.x,
-                wallPointA.z - m_kPosition.z
+                selectedPoint[0] - m_kPosition.x,
+                selectedPoint[2] - m_kPosition.z
             };
             if (CheckPathSide(direction, true) && CheckPathSide(direction, false))
             {
-                m_SubTarget = wallPointA;
+                m_SubTarget = ZVector3(selectedPoint[0], selectedPoint[1], selectedPoint[2]);
                 m_bFollowSubTarget = true;
             }
             else
@@ -1002,17 +1003,16 @@ namespace Glacier
         if (distance <= 0.1f)
             return true;
 
-        ZVector3 endPoint(
+        const float endpointXZ[2] = {
             m_pMetaNode->m_Location.m_vPos.x + pDirection[0],
-            m_pMetaNode->m_Location.m_vPos.y,
-            m_pMetaNode->m_Location.m_vPos.z + pDirection[1]);
-        ZVector3 wallPointA(0.0f);
-        ZVector3 wallPointB(0.0f);
-        PF4::ZLocation endLocation;
+            m_pMetaNode->m_Location.m_vPos.z + pDirection[1]
+        };
+        float wall[2][3];
+        float selectedPoint[3];
         bool hitWall = false;
         const float hitDistance = m_pkPathfinder->FindWallIntersection(
-            m_pMetaNode->m_Location, endPoint, distance - 0.1f,
-            wallPointA, wallPointB, hitWall, endLocation, bSide, false);
+            m_pMetaNode->m_Location, endpointXZ, distance - 0.1f,
+            wall, selectedPoint, hitWall, nullptr, false, bSide);
         return !hitWall || hitDistance < 0.0f || hitDistance > distance - 0.1f;
     }
 }

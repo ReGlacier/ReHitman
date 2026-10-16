@@ -19,6 +19,9 @@ namespace Glacier
     class ZLNKWHANDS;
     struct COLI;
     class ZDrawDebugRender;
+    class ZDebugInt;
+
+    extern ZDebugInt g_lInvisible;
 
     // Seeable type bitmask constants (namespace Vision in checkvisible.cpp).
     namespace Vision

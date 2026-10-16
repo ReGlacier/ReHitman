@@ -13,14 +13,20 @@ namespace Glacier
     class ZVehicle;
     class ZSoundObject;
 
-    struct ZBaseMoverAudio 
+    struct ZBaseMoverAudio
     {
+        void PlaySound_Running();
+        void PlaySound_Stop();
+
         ZVehicle* m_pVehicle;
         bool m_pAudio_IsRunnin;
         ZSoundObject* m_pAudio_Running;
         ZSoundObject* m_pAudio_Skid;
     };
     RE_VERIFY_SIZE(ZBaseMoverAudio, 0x10);
+    RE_VERIFY_OFFSET(ZBaseMoverAudio, m_pVehicle, 0x0);
+    RE_VERIFY_OFFSET(ZBaseMoverAudio, m_pAudio_IsRunnin, 0x4);
+    RE_VERIFY_OFFSET(ZBaseMoverAudio, m_pAudio_Running, 0x8);
 
     struct BaseMover
     {
@@ -52,4 +58,5 @@ namespace Glacier
         ZBaseMoverAudio m_Audio;
     };
     RE_VERIFY_SIZE(BaseMover, 0x324);
+    RE_VERIFY_OFFSET(BaseMover, m_Audio, 0x314);
 }

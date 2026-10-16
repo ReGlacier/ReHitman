@@ -1262,11 +1262,12 @@ namespace Hitman
         const auto& location = m_pkBoid->m_pMetaNode->m_Location;
         if (location.m_Inside)
         {
-            Glacier::PF4::ZLocation endLocation;
-            Glacier::ZVector3 wallA, wallB;
+            const float endpointXZ[2] = {to.x, to.z};
+            float wall[2][3];
+            float selectedPoint[3];
             bool hitWall;
-            Glacier::g_pEngineData->m_pPathfinder4Data->FindWallIntersection(location, to,
-                static_cast<float>(Glacier::vdist(from, to) * 2.0), wallA, wallB, hitWall, endLocation, false, false);
+            Glacier::g_pEngineData->m_pPathfinder4Data->FindWallIntersection(location, endpointXZ,
+                static_cast<float>(Glacier::vdist(from, to) * 2.0), wall, selectedPoint, hitWall, nullptr, false, false);
             if (!hitWall) return true;
         }
         if (!collisionFallback) return false;

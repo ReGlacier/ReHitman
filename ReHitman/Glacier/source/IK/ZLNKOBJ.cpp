@@ -2,6 +2,8 @@
 #include <Glacier/IK/ZBoneModifyBase.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/Animation/ZAnimVariationHandle.h>
+#include <Glacier/Animation/ZAnimExclude.h>
+#include <Glacier/Data/ZGameData.h>
 #include <Glacier/Render/ZRenderBaseDll.h>
 #include <Glacier/Render/Prim/ZPrimControlBase.h>
 #include <Glacier/Render/Prim/SBoneDefinition.h>
@@ -291,6 +293,23 @@ namespace Glacier
     const Animation::Model* ZLNKOBJ::Model() const
     {
         return m_Model;
+    }
+
+    int ZLNKOBJ::GetAnimVariationHandle(ZAnimVariationHandle& handle, const char* pszName) const
+    {
+        if (!pszName)
+            return 0;
+        if (const_cast<ZAnimTemplatesNames&>(m_TemplateNames).FindAnimVariationHandle(handle, pszName))
+            return 1;
+
+        const auto* pExclude = g_pGameData->GetAnimExclude();
+        const zstring name(pszName);
+        for (const auto& excludedName : pExclude->m_vActualExcludedAnimsNames)
+        {
+            if (excludedName == name)
+                return -1;
+        }
+        return 0;
     }
 
     ZAnimVariationHandle ZLNKOBJ::GetAnimVariationHandle(const char* pszName)
@@ -850,6 +869,31 @@ namespace Glacier
         m_QGroundAnimDestOld = {};
         m_QGroundAnimCurrent = {};
         pAnimation->mode |= 0x200;
+        return true;
+    }
+
+    bool ZLNKOBJ::GetActiveAnimDestination(float* pMat, float* pPos)
+    {
+        if (m_GroundAnimDestStartFrame == -1.0f)
+            return false;
+        auto* pAnimation = GetGroundAnimation();
+        if (!pAnimation || (pAnimation->mode & 0x600) == 0)
+            return false;
+
+        ZDeltaBone ground;
+        pAnimation->header->GetGround(g_pEngineData->m_AnimationManager, m_GroundAnimDestEndFrame,
+            ground.m_OffsetQuat, ground.m_OffsetPos, (pAnimation->mode & 0x100) != 0);
+        const ZDeltaBone current = ComposeTransform(m_QGroundAnimCurrent, m_QGroundAnimDestOld);
+        const ZDeltaBone destination = ComposeTransform(ground, m_QGroundAnimDest);
+        const ZDeltaBone delta = RelativeTransform(current, destination);
+        ZMat3x3 deltaMat;
+        quattomat(deltaMat, delta.m_OffsetQuat);
+        ZMat3x3 rootMat;
+        ZVector3 rootPos;
+        GetRootTM(rootMat, rootPos);
+        vmmul(pPos, delta.m_OffsetPos, rootMat);
+        vadd(pPos, rootPos);
+        mmmul(pMat, rootMat, deltaMat);
         return true;
     }
 
@@ -1433,7 +1477,7 @@ namespace Glacier
 
     bool ZLNKOBJ::ChangeMesh(ZGROUP* pGroup)
     {
-        if (!pGroup || !pGroup->Is<ZGROUP>())
+        if (!pGroup || !pGroup->IsDerivedFrom<ZGROUP>())
             return false;
         for (ZBaseGeom* pGeom = pGroup->m_pGroupLast; pGeom && !ForGroupsCheck(pGeom); pGeom = pGeom->GetPrev())
         {

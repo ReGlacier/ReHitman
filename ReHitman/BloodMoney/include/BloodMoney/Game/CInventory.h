@@ -29,6 +29,7 @@ namespace Hitman
         STATIC_CLASS_VAR(CInventory, Glacier::ZMessageResolver, m_msgRemoveAllFromInventory);
         STATIC_CLASS_VAR(CInventory, Glacier::ZMessageResolver, m_msgGetInventoryList);
         STATIC_CLASS_VAR(CInventory, Glacier::ZMessageResolver, m_msgGetInventoryListPtr);
+
         STATIC_CLASS_VAR(CInventory, Glacier::ZMessageResolver, m_msgIsItemInInventory);
 
         CInventory();

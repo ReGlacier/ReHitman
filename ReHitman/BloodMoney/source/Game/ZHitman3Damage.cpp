@@ -33,6 +33,7 @@
 #include <Glacier/Render/ZRenderBaseDll.h>
 #include <Glacier/ZSTL/LINKREFTAB.h>
 #include <Glacier/ZUniAssert.h>
+#include <bit>
 
 #ifdef PlaySound
 #undef PlaySound
@@ -305,10 +306,15 @@ namespace Hitman
 
     void ZHitman3::Die(bool animateDeath, bool forceRagdoll)
     {
+        DieReturnAL(animateDeath, forceRagdoll);
+    }
+
+    uint8_t ZHitman3::DieReturnAL(bool animateDeath, bool forceRagdoll)
+    {
         // PC 0x5FD4B0 (1055 bytes); the pre-GodMode side effects are unconditional.
         static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_pEventCamera->HideEventCamera();
         StopAllAnims(false);
-        if (GodMode()) return;
+        if (GodMode()) return 0; // PC 0x5FD8C6: XOR AL,AL.
         if (auto* target = m_pHumanShieldTarget)
         {
             Glacier::ZVector3 position{};
@@ -319,7 +325,7 @@ namespace Hitman
         }
         Glacier::g_pSysInterface->Set_TimeMultiplier(m_fDeathSequenceTimeMultiplier);
         auto* game = static_cast<ZHM3GameData*>(Glacier::g_pGameData);
-        if (game->m_Gui->m_ActionButtons & 8u)
+        if (game->m_Gui->m_MenuOpenFlags & 8u)
         {
             // PC ZOSD::ShowMap(false), 0x660D30, reaches only PopWindow.
             int windowsRef = 0;
@@ -397,6 +403,7 @@ namespace Hitman
         }
         if (auto* level = static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_LevelControl)
             level->HitmanDied();
+        return 1; // PC 0x5FD8BD: MOV AL,1, after every death side effect.
     }
 
     bool ZHitman3::CanPlayHitAnimation()
@@ -444,47 +451,76 @@ namespace Hitman
 
     void ZHitman3::TakeDamageBase(float damage)
     {
-        // PC 0x5FC1A0, including M00 near-death and delayed fall death sequencing.
-        if (m_bDeathSequenceActive) return;
+        TakeDamageBaseReturnAL(damage);
+    }
+
+    uint8_t ZHitman3::TakeDamageBaseReturnAL(float damage)
+    {
+        // Preserve AL at each native exit, not a made-up "damage succeeded" result.
+        if (m_bDeathSequenceActive)
+            return 1; // 0x5FC1A3 MOV AL,[deathActive]; JNE straight to the epilogue.
         if (!GodMode()) m_fHitpoints -= damage;
         auto* game = static_cast<ZHM3GameData*>(Glacier::g_pGameData);
         const int level = game->m_LevelLinking.GetCurrentLevelNum();
         if (!level && m_fHitpoints < 2.0f) game->m_LevelControl->HitmanNearDeath();
         if (game->m_OSD) game->m_OSD->SetHitpoints(static_cast<int>(m_fHitpoints / m_fHitpointsMax * 100.0f));
         if (m_fHitpoints < 0.0f && game->m_OSD) game->m_OSD->SetHitpoints(0);
-        if (m_bDeathSequenceActive || m_fHitpoints > 0.0f)
+        // FNSTSW/TEST AH,0x41/JP also takes the live branch for unordered (NaN).
+        if (m_bDeathSequenceActive || !(m_fHitpoints <= 0.0f))
         {
-            PlayHitmanSound(0);
-            if (m_HitAnimHandle.IsValid()
-                && Glacier::g_pSysInterface->FrameTime.secs - m_ttLastHitAnimTime.secs > 512)
+            const auto sound = PlayHitmanSound(0);
+            if (!m_HitAnimHandle.IsValid())
+                return static_cast<uint8_t>(sound); // 0x5FC2DC: JL; no subsequent EAX write.
+            const int32_t elapsed = static_cast<int32_t>(
+                static_cast<uint32_t>(Glacier::g_pSysInterface->FrameTime.secs) -
+                static_cast<uint32_t>(m_ttLastHitAnimTime.secs));
+            if (elapsed <= 512)
             {
-                m_ttLastHitAnimTime = Glacier::g_pSysInterface->FrameTime;
-                auto* animation = GetAnimHeaderFromVariation(m_HitAnimHandle,
-                    static_cast<uint8_t>(m_iAnimVariationFlags),
-                    Glacier::g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__));
-                if (animation && CanPlayHitAnimation()) ActivateAnim(animation, 1);
+                // 0x5FC2F0 LEA EAX,[ESI+0xF98]; 0x5FC2FE JLE to epilogue.
+                return static_cast<uint8_t>(reinterpret_cast<uintptr_t>(&m_ttLastHitAnimTime));
             }
+            m_ttLastHitAnimTime = Glacier::g_pSysInterface->FrameTime;
+            auto* animation = GetAnimHeaderFromVariation(m_HitAnimHandle,
+                static_cast<uint8_t>(m_iAnimVariationFlags),
+                Glacier::g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__));
+            if (!animation)
+                return 0; // EAX from GetAnimHeaderFromVariation is null.
+            if (!CanPlayHitAnimation())
+                return 0; // AL from CanPlayHitAnimation is zero.
+            return static_cast<uint8_t>(reinterpret_cast<uintptr_t>(ActivateAnim(animation, 1)));
         }
-        else
-        {
-            if (m_CurrentStatusExtended & 0x40000u) m_pCameraControl->PopCameraMode(eCameraMode_HideCloset);
-            if (level && (m_CurrentStatusExtended & 0x400u)) Die(true, false);
-            else ActivateDeathSequence();
-        }
+        if (m_CurrentStatusExtended & 0x40000u)
+            m_pCameraControl->PopCameraMode(eCameraMode_HideCloset);
+        if (level && (m_CurrentStatusExtended & 0x400u))
+            return DieReturnAL(true, false);
+        return ActivateDeathSequenceReturnAL();
     }
 
     void ZHitman3::ActivateDeathSequence()
+    {
+        ActivateDeathSequenceReturnAL();
+    }
+
+    uint8_t ZHitman3::ActivateDeathSequenceReturnAL()
     {
         // PC 0x5F98D0.
         if (CurrentLnkActionId() == 0x10000039u) StopAllAnims(false);
         if (m_iDeathSequenceNrKills > 0)
         {
-            Die(true, false);
-            if (m_pPostFilterAnimDeathSequence) m_pPostFilterAnimDeathSequence->Seek(0.0f);
+            auto result = DieReturnAL(true, false);
             if (m_pPostFilterAnimDeathSequence)
-                m_pPostFilterAnimDeathSequence->SetFramesPerSecond(
-                    m_pPostFilterAnimDeathSequence->GetFramesPerSecond() * 1.5f);
-            return;
+            {
+                m_pPostFilterAnimDeathSequence->Seek(0.0f);
+                result = 0; // PC 0x5385F0 returns the seek time converted to ticks.
+            }
+            if (m_pPostFilterAnimDeathSequence)
+            {
+                const float fps = m_pPostFilterAnimDeathSequence->GetFramesPerSecond() * 1.5f;
+                m_pPostFilterAnimDeathSequence->SetFramesPerSecond(fps);
+                // PC 0x536200: MOV EAX,[ESP+4]; store the same float bits; RET 4.
+                result = static_cast<uint8_t>(std::bit_cast<uint32_t>(fps));
+            }
+            return result;
         }
         auto* game = static_cast<ZHM3GameData*>(Glacier::g_pGameData);
         game->m_pEventCamera->HideEventCamera();
@@ -500,5 +536,6 @@ namespace Hitman
         auto* sound = game->GetAudioEffectsInterface().PlaySound(1);
         auto* soundDll = Glacier::g_pSysInterface->GetSoundDll();
         m_AudioEffect_Dying = soundDll ? soundDll->SPtrToRef(sound) : 0;
+        return static_cast<uint8_t>(m_AudioEffect_Dying); // PC stores final EAX before RET.
     }
 }

@@ -1,9 +1,12 @@
 #include <BloodMoney/Game/ZHM3GameData.h>
+#include <BloodMoney/Game/ZWantedPoster.h>
 #include <BloodMoney/Game/UI/ZHM3MenuElements.h>
 #include <BloodMoney/Game/ZItemUpgradeSelector.h>
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/Com/CGlobalCom.h>
 #include <Glacier/Geom/ZGEOM.h>
+#include <Glacier/Geom/ZGROUP.h>
+#include <Glacier/Items/ZItem.h>
 #include <Glacier/GUI/XMLInterface/System/IOptionsInterface.h>
 #include <Glacier/ZSTL/ZMath.h>
 #include <cstring>
@@ -31,13 +34,17 @@ namespace Hitman
 
         // PC 0x69EA30 creates ZHM3MenuElements immediately after publishing g_pGameData.
         m_pMenuElements = ZUniMemory::New<ZHM3MenuElements>();
+        // PC 0x69ECCC constructs the controller before blood-trail ClassInit2 registration.
+        m_pTrailControl = ZUniMemory::New<ZTrailControl>();
     }
 
     ZHM3GameData::~ZHM3GameData()
     {
         ZUniMemory::Delete(static_cast<ZHM3MenuElements*>(m_pMenuElements));
         m_pMenuElements = nullptr;
-        // PC 0x69ED10 frees the packed weapon-prim tables (InitWeaponHandles).
+        ZUniMemory::Delete(m_pTrailControl);
+        m_pTrailControl = nullptr;
+        // PC 0x69E7A0 frees the packed weapon-prim tables (InitWeaponHandles).
         if (m_pTotalWeaponPrims)
         {
             ZUniMemory::Free(m_pTotalWeaponPrims);
@@ -129,12 +136,76 @@ namespace Hitman
         return m_LevelControl;
     }
 
+    const SFriskGuard* ZHM3GameData::FindFriskGuard(Glacier::ZREF actor) const
+    {
+        if (!m_FriskGuards.Exists(actor))
+            return nullptr;
+        auto* entry = reinterpret_cast<const SFriskGuard*>(m_FriskGuards.Find(actor));
+        ZASSERT(entry);
+        return entry;
+    }
+
+    Glacier::ZREF ZHM3GameData::GetGuardsFriskBox(Glacier::ZREF actor) const
+    {
+        const auto* entry = FindFriskGuard(actor);
+        return entry ? entry->m_rFriskBox : 0;
+    }
+
+    void ZHM3GameData::GetClosestPoster(Glacier::ZREF reference, Glacier::ZREF& poster,
+        Glacier::ZVector3& position)
+    {
+        auto* geom = Glacier::ZGEOM::RefToPtr(reference);
+        poster = 0;
+        if (!geom)
+            return;
+        Glacier::ZVector3 referencePosition;
+        geom->GetWorldPosition(referencePosition);
+        float closestDistance = 9.9999997e37f;
+        Glacier::RefRun run;
+        m_WantedPosts.RunInitNxtRef(&run);
+        for (auto ref = m_WantedPosts.RunNxtRef(&run); run; ref = m_WantedPosts.RunNxtRef(&run))
+        {
+            auto* candidate = static_cast<ZWantedPoster*>(Glacier::ZGEOM::RefToPtr(ref));
+            const auto candidatePosition = candidate->m_Location.m_vPos;
+            const double distance = Glacier::vdist(candidatePosition.Get(), referencePosition.Get());
+            if (distance < closestDistance)
+            {
+                closestDistance = static_cast<float>(distance);
+                poster = ref;
+                position = candidatePosition;
+            }
+        }
+    }
+
     // PC 0x69D880
     EDifficulty ZHM3GameData::GetDifficulty()
     {
         EDifficulty eDifficulty;
         std::memcpy(&eDifficulty, m_LevelLinking.m_Profile + 0x5C04, sizeof(eDifficulty));
         return eDifficulty;
+    }
+
+    // PC 0x69E1A0.
+    Glacier::ZREF ZHM3GameData::IsItemInElevator(Glacier::ZItem* item)
+    {
+        if (!item)
+            return 0;
+
+        ZASSERT(item->IsDerivedFrom<Glacier::ZItem>());
+        auto* parent = item->BaseGeom()->ParentGroup();
+        if (!parent || !parent->IsDerivedFrom<Glacier::ZGROUP>()
+            || (parent->BaseGeom()->Control() & Glacier::ZCDYNAMIC) == 0)
+            return 0;
+
+        const auto parentRef = parent->GetRef();
+        Glacier::RefRun run;
+        m_Elevators.RunInitNxtRef(&run);
+        for (auto ref = m_Elevators.RunNxtRef(&run); run; ref = m_Elevators.RunNxtRef(&run))
+        {
+            if (ref == parentRef)
+                return ref;
+        }
+        return 0;
     }
 
     // PC 0x69D9E0. Walks m_Elevators and returns the one closest (in the XZ plane) to rID.

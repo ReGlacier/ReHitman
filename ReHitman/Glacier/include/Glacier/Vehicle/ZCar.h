@@ -12,6 +12,8 @@ namespace Glacier
     class ZCar : public ZDriving, public ZCarMoveModelIF
     {
     public:
+        void SetCarPosDir(const float* position, const float* direction);
+
         // vtbl (no changes)
         // data
         OrgCarMoveModel m_CarMoveModel;

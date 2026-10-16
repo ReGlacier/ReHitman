@@ -25,6 +25,8 @@ namespace Glacier
 
         // methods
         ZCigs(const char* psName, ZBaseGeom* pBaseGeom);
+        ZREF GetCig(ZREF& rCig);
+        void FreeCig(ZREF rCig);
 
         // members
     };

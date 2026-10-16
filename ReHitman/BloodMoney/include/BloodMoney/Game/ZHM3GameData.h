@@ -405,19 +405,49 @@ namespace Hitman
 
     struct ZBloodTrail : public Glacier::ZSTDOBJ
     {
+        DECLARE_GEOM_CLASS(ZBloodTrail, 0x200456u);
+
+        ZBloodTrail(const char* name, Glacier::ZBaseGeom* baseGeom);
+        ~ZBloodTrail() override;
+        const Glacier::RTP::ZPropertyInfo& GetProperties() const override;
+        uint32_t GetObjectId() const override;
+        void GetObjectIdAndMask(uint32_t& id, uint32_t& mask) const override;
+        Glacier::ZGEOMCLASSINFO* GetOldClassInfo() const override;
+        void ClassInit() override;
+        void ClassInit2() override;
+        void PostClassInit2() override;
+        void CopyData(const Glacier::ZGEOM* source) override;
+
         int m_iTrailIndex;
         int m_iElementNr;
         bool m_bIsRegistered;
     };
 
+    RE_VERIFY_SIZE(ZBloodTrail, 0x1C);
+    RE_VERIFY_OFFSET(ZBloodTrail, m_iTrailIndex, 0x10);
+    RE_VERIFY_OFFSET(ZBloodTrail, m_iElementNr, 0x14);
+    RE_VERIFY_OFFSET(ZBloodTrail, m_bIsRegistered, 0x18);
+
     class ZTrailControl {
     public:
+        ZTrailControl();
         virtual ~ZTrailControl();
+
+        void RegisterItem(ZBloodTrail* trail);
+        int GetElementByPointer(ZBloodTrail* trail);
+        int GetTrailByPointer(ZBloodTrail* trail);
+        ZBloodTrail* GetNextElementInTrail();
+        void NextTrail();
+        bool NextElement();
+        void DeactivateElement(int trail, int element);
+        void DeactivateTrail(ZBloodTrail* trail);
+        void DeactivateTrail(int trail);
 
         struct ZBloodTrail* m_pTrails[5][5];
         bool m_bActiveElements[5][5];
         int m_bDecalIndex[5][5];
         bool m_bActiveTrails[5];
+        uint8_t m_ElementCount; // PC +0xED, formerly compiler padding; m_NumElements stays at +0xEE.
         short m_NumElements;
         int m_currentTrail;
         int m_currentElement;
@@ -426,6 +456,16 @@ namespace Hitman
     };
 
     static_assert(sizeof(ZTrailControl) == 0x100, "Bad size of ZTrailControl");
+    RE_VERIFY_OFFSET(ZTrailControl, m_pTrails, 0x04);
+    RE_VERIFY_OFFSET(ZTrailControl, m_bActiveElements, 0x68);
+    RE_VERIFY_OFFSET(ZTrailControl, m_bDecalIndex, 0x84);
+    RE_VERIFY_OFFSET(ZTrailControl, m_bActiveTrails, 0xE8);
+    RE_VERIFY_OFFSET(ZTrailControl, m_ElementCount, 0xED);
+    RE_VERIFY_OFFSET(ZTrailControl, m_NumElements, 0xEE);
+    RE_VERIFY_OFFSET(ZTrailControl, m_currentTrail, 0xF0);
+    RE_VERIFY_OFFSET(ZTrailControl, m_currentElement, 0xF4);
+    RE_VERIFY_OFFSET(ZTrailControl, m_currentReadTrail, 0xF8);
+    RE_VERIFY_OFFSET(ZTrailControl, m_currentReadElement, 0xFC);
 
     struct ZWeaponUpgradeUtils {
         ZWeaponUpgradeUtils();
@@ -442,6 +482,16 @@ namespace Hitman
     };
 
     static_assert(sizeof(ZWeaponUpgradeUtils) == 0x20, "Bad size of ZWeaponUpgradeUtils");
+
+    // PC m_FriskGuards is REFTAB(16, 1): one key and one ZREF payload word.
+    struct SFriskGuard
+    {
+        Glacier::ZREF m_rActor;
+        Glacier::ZREF m_rFriskBox;
+    };
+    RE_VERIFY_SIZE(SFriskGuard, 0x8);
+    RE_VERIFY_OFFSET(SFriskGuard, m_rActor, 0x0);
+    RE_VERIFY_OFFSET(SFriskGuard, m_rFriskBox, 0x4);
 
     class ZHM3GameData final : public Glacier::ZGameData
     {
@@ -463,6 +513,11 @@ namespace Hitman
         EDifficulty GetDifficulty();
         // PC 0x69D9E0. Returns the REF of the elevator nearest to rID (Y ignored), or 0.
         Glacier::ZREF FindClosestElevator(Glacier::ZREF rID, float fMaxDist);
+        const SFriskGuard* FindFriskGuard(Glacier::ZREF actor) const;
+        Glacier::ZREF GetGuardsFriskBox(Glacier::ZREF actor) const; // PC 0x69DB80
+        void GetClosestPoster(Glacier::ZREF reference, Glacier::ZREF& poster,
+            Glacier::ZVector3& position); // PC 0x69E280
+        Glacier::ZREF IsItemInElevator(Glacier::ZItem* item);
 
         // members
         ZHitman3* m_Hitman3; //0x0A40
@@ -529,5 +584,6 @@ namespace Hitman
     RE_VERIFY_OFFSET(ZHM3GameData, m_pClothTracker, 0x699C);
     RE_VERIFY_OFFSET(ZHM3GameData, m_DialogControl, 0x69A8);
     RE_VERIFY_OFFSET(ZHM3GameData, m_pWeaponUpgradeUtils, 0x69C8);
+    RE_VERIFY_OFFSET(ZHM3GameData, m_Elevators, 0x69AC);
     RE_VERIFY_OFFSET(ZHM3GameData, m_aExcluded, 0x6A50);
 }

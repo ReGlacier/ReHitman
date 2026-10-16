@@ -1,4 +1,11 @@
 #include <Glacier/Geom/ZCigs.h>
+#include <BloodMoney/Game/Items/ZHM3Item.h>
+#include <Glacier/Data/ZEngineDataBase.h>
+#include <Glacier/Geom/ZBaseGeom.h>
+#include <Glacier/Geom/ZParticleEmitter.h>
+#include <Glacier/Geom/ZROOM.h>
+#include <Glacier/System/ZSysInterface.h>
+#include <Glacier/ZUniAssert.h>
 
 
 
@@ -9,6 +16,43 @@ namespace Glacier
     ZCigs::ZCigs(const char* psName, ZBaseGeom* pBaseGeom)
         : ZAllocMany(psName, pBaseGeom)
     {
+    }
+
+    ZREF ZCigs::GetCig(ZREF& rCig)
+    {
+        if (m_iNumFree <= 0)
+            return 0;
+
+        auto* pCigs = static_cast<ZGROUP*>(AllocOne(g_pEngineData->m_pRoot, false));
+        if (!pCigs)
+            return 0;
+
+        pCigs->MakeActiveRecursive();
+        ZREF rItem = 0;
+        for (auto* pBase = pCigs->FirstChild(); pBase; pBase = pBase->Next())
+        {
+            auto* pGeom = pBase->GetGeom();
+            if (pGeom->IsDerivedFrom<ZParticleEmitter>())
+                rCig = pGeom->GetRef();
+            else if (pGeom->IsDerivedFrom<Hitman::ZHM3Item>())
+                rItem = pGeom->GetRef();
+            else
+                ZASSERT(false);
+        }
+        return rItem;
+    }
+
+    void ZCigs::FreeCig(ZREF rCig)
+    {
+        for (int i = 0; i < m_iNumObjects; ++i)
+        {
+            auto* pCigs = m_pFreeObjects[i];
+            if (pCigs->FirstChild()->GetGeom()->GetRef() == rCig)
+            {
+                pCigs->Free(true);
+                return;
+            }
+        }
     }
 
     const RTP::ZPropertyInfo& ZCigs::GetProperties() const

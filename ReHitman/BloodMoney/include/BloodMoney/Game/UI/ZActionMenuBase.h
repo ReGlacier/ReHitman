@@ -23,6 +23,8 @@ namespace Hitman
             Glacier::ZItem* pExtra;
         };
 
+        ZActionMenuBase() = default;
+        ~ZActionMenuBase() override = default;
         EEventPriority GetEventPriority() override;
         void Init() override;
         void PostInit() override;
@@ -36,11 +38,14 @@ namespace Hitman
         void ClearLastRetrieved();
         void Draw(Glacier::ZDrawBuffer* drawBuffer, Glacier::ZCameraSpace* cameraSpace,
             const float* transform, const float* position);
+        void Draw(Glacier::ZDrawBuffer* drawBuffer, Glacier::ZCameraSpace* cameraSpace,
+            const Glacier::ZMat3x3& transform, const Glacier::ZVector3& position);
         bool Open();
         void Close();
         bool FocusUp();
         bool FocusDown();
         sActionEntry GetFocused(bool force);
+        Glacier::ZAction* GetFastPickup();
 
         Glacier::ZStackArrayInsert<42, sActionEntry, float> m_ActionEntrys;
         bool m_bChanged;
@@ -70,6 +75,8 @@ namespace Hitman
         bool IgnoreObject(Glacier::ZGEOM* object);
         virtual bool IgnoreAction(Glacier::ZAction* action) = 0;
         Glacier::ZLINEOBJ* GetLineObject(bool outline);
+        void ReleaseEntryText(sActionEntry& entry);
+        void SetEntryText(sActionEntry& entry, const char* text);
 
     private:
         void SetVisibility(float visibility) override;

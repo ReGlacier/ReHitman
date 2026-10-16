@@ -21,6 +21,7 @@
 #include <Glacier/ZAction.h>
 #include <Glacier/ZUniAssert.h>
 
+#include <cstddef>
 #include <string.h>
 
 namespace Hitman
@@ -101,6 +102,7 @@ namespace Hitman
         Glacier::ZMessageResolver{"MSG_GETINVENTORYLISTPTR"});
     STATIC_CLASS_VAR_IMPL(CInventory, Glacier::ZMessageResolver, m_msgIsItemInInventory, 0x009AED14,
         Glacier::ZMessageResolver{"IsItemInInventory"});
+
 
     // PC 0x5C4F90
     CInventory::CInventory() : m_rCUI(0), m_StartInventory(1, 0)
@@ -605,6 +607,7 @@ namespace Hitman
                     destination->Add(ref);
             }
         }
+
         else if (m_msgGetInventoryListPtr == command)
         {
             *static_cast<Glacier::REFTAB32**>(data) = &m_Inventory;

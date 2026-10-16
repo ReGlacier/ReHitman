@@ -91,12 +91,12 @@ namespace Glacier::PF4
         virtual void FindCornersInGraph(int, int&, float*) = 0;
         virtual float FindWallIntersection(
             const ZLocation& kLoc,
-            const ZVector3& vEndPoint,
+            const float endpointXZ[2],
             float fMaxDistance,
-            ZVector3& rWallPointA,
-            ZVector3& rWallPointB,
+            float wall[2][3],
+            float selectedPoint[3],
             bool& bHitWall,
-            ZLocation& endLocation,
+            ZLocation* endLocation,
             bool bReportDoorsAsWalls,
             bool bIgnoreObstacles) = 0;
         virtual int FindWalls(const ZLocation& kSource, float fMaxDistance, float* pWall) = 0;

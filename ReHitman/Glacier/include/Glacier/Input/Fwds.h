@@ -20,6 +20,6 @@ namespace Glacier
 
 namespace Glacier::SysInput
 {
-    class ZDevice;
-    class ZInterface;
+    struct ZDevice;
+    struct ZInterface;
 }

@@ -10,6 +10,10 @@ namespace Glacier
     class ZLinkBase : public ZLNKOBJ, public PPart
     {
     public:
+        bool AttachGeomToBone(ZGEOM* geom, uint32_t boneNr, const ZMat3x3& matrix, const ZVector3& position);
+        bool AttachGeomToBone(ZGEOM* geom, uint32_t boneNr);
+        void DetachGeomFromBone(ZGEOM* geom, uint32_t boneNr);
+
         // vtbl (new methods)
         virtual void InitBoneIndexes();
         virtual void OnCameraLeave();
@@ -18,4 +22,5 @@ namespace Glacier
         virtual void GlobalBoneUpdate();
     };
     RE_VERIFY_SIZE(ZLinkBase, 0x110); // Verified
+    RE_VERIFY_OFFSET(ZLinkBase, BoneDefs, 0x100);
 }

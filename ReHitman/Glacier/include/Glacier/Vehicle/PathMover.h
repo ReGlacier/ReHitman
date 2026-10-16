@@ -28,6 +28,9 @@ namespace Glacier
     class PathMover : public BaseMover
     {
     public:
+        void TempStop(float distance);
+        void Continue_();
+
         // vtbl (no new entries)
         // data
         PathFinderIF* m_pPathFinder;
@@ -48,4 +51,12 @@ namespace Glacier
         ZMSGID m_msgPathFinished;
     };
     RE_VERIFY_SIZE(PathMover, 0x360);
+    RE_VERIFY_OFFSET(PathMover, m_fSpd, 0x328);
+    RE_VERIFY_OFFSET(PathMover, m_fAcc, 0x32C);
+    RE_VERIFY_OFFSET(PathMover, m_fTargetSpd, 0x330);
+    RE_VERIFY_OFFSET(PathMover, m_eMoveState, 0x33C);
+    RE_VERIFY_OFFSET(PathMover, m_bTempStop, 0x345);
+    RE_VERIFY_OFFSET(PathMover, m_fTempStopStartTim, 0x348);
+    RE_VERIFY_OFFSET(PathMover, m_fDefaultSpd, 0x34C);
+    RE_VERIFY_OFFSET(PathMover, m_fDefaultAcc, 0x354);
 }

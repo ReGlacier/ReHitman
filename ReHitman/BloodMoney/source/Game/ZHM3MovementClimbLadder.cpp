@@ -108,7 +108,7 @@ namespace Hitman
         const float*, const float* pPos, const float*, const float* pWantedSpeed, int&)
     {
         bool restoreAttached = false;
-        const bool pressed = static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_Gui->IsLadderTogglePressed();
+        const bool pressed = static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_Gui->IsMapOpen();
         if (m_bTogglePressed)
         {
             if (!pressed)

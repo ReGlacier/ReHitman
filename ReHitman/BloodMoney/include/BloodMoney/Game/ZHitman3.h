@@ -122,9 +122,11 @@ namespace Hitman
         EHM3ItemType GetItemType(Glacier::ZGEOM* pItem);
                 Glacier::ZREF IsItemInInventory(const char* itemName, bool templateName) const;
                 Glacier::ZItem* GetItemInInventory(EHM3ItemType type);
+                Glacier::ZItem* AddItemToInventory(Glacier::ZREF item); // PC 0x618550
                 Glacier::ZItem* AddItemToInventory(const char* itemName, bool allowDuplicate);
                 Glacier::ZItem* AddItemToInventory(EHM3ItemType type, bool allowDuplicate);
                 ZHM3ItemTemplateWeapon* GetWeaponTemplateInWeaponsGroup(EHM3ItemType type);
+        void RemoveWeaponsFromInventory(Glacier::REFTAB* keep); // PC 0x618290
 
         // members
 		CInventory* m_pInventoryEvent;
@@ -472,6 +474,17 @@ namespace Hitman
                 bool IsInElevator() const override; // PC 0x600EF0; typed bool adapter, native ref also stored in m_rContainingElevator.
                 float GetElevatorDeltaY() const override; // PC 0x5F27E0
 
+        // Existing inherited PC slots 243/244 (0x791258/0x79125C).
+        bool CanOperateObject(Glacier::ZAction* action, Glacier::ZMat3x3& matrix,
+            Glacier::ZVector3& position, bool useValues) override;
+        void OperateObject(Glacier::ZAction* action) override;
+
+        // Nonvirtual PC GUI action entrypoints; no instance/vtable additions.
+        void StartActionChangeClothesFromBundle(ZHM3ClothBundle* bundle); // 0x601AA0
+        void StartActionChangeClothesFromBody(ZHM3HmAs* suit, ZHM3Actor* actor); // 0x601B30
+        void StartActionBalconyJump(Glacier::ZGEOM* balcony); // 0x5F29D0
+        bool StartActionPlaceItemToPos(Glacier::ZGEOM* target, Glacier::ZItem* item, bool enablePickup); // 0x6030E0
+
         // vtbl (valid & reconstructed)
         virtual bool GetHideInThisView() const;
         virtual void Die(bool bUnknown1, bool bUnknown2);
@@ -491,6 +504,12 @@ namespace Hitman
         virtual void AttachItemToHitman(Glacier::ZItem* pItem);
 
         // methods
+        bool IsIngameMenusAllowed(); // PC 0x5F6D90
+        bool IsWeaponSelectionBlocked() const; // PC 0x5ED790
+        bool IsInventoryItemUseBlocked(); // PC 0x5ECF50
+        bool IsDropThrowItemAllowed(Glacier::ZItem* item) const; // PC 0x5F4E20
+        void UpdateActionControl(); // PC 0x5EBF40
+        void UseItem(Glacier::ZItem* item); // PC 0x5EC480
         bool CanUseMovementGuides() const;       // PC 0x5ECE50
         bool HasBlockedMovementAction() const;  // PC 0x5ED7E0
         bool CheckActionQueueForId(uint32_t actionId) const;
@@ -516,6 +535,9 @@ namespace Hitman
                 void OnReleaseItemFromHands(Glacier::ZItem* item); // PC 0x5FFBF0
                 void ArmBomb(Glacier::ZItem* item); // PC 0x5FDAF0
                         void TakeDamageBase(float damage); // PC 0x5FC1A0
+        uint8_t TakeDamageBaseReturnAL(float damage);
+        uint8_t DieReturnAL(bool animateDeath, bool forceRagdoll);
+        uint8_t ActivateDeathSequenceReturnAL();
                         bool CanPlayHitAnimation(); // PC 0x5F2A30
                         Glacier::SREF PlayHitmanSound(int definition); // PC 0x5F1EB0
                         void ActivateDeathSequence(); // PC 0x5F98D0
@@ -578,10 +600,15 @@ namespace Hitman
         void StartActionUseWeaponStorage(Glacier::ZAction* action); // 0x5F2D00
         void StartActionBreakUtilityBox(Glacier::ZGEOM* geom); // 0x603170
         void StartActionPutDownSuitcase(); // 0x5F2BD0
+        void PlayTransferWeaponAnim(); // PC 0x5F3270
         void CombineItems(Glacier::ZGEOM* master, Glacier::ZItem* first, Glacier::ZItem* second); // 0x5EBBF0
         void OnKeyholeEnter(Glacier::ZGEOM* door); // 0x5F0FD0
         void OnHideClosetEnter(Glacier::ZGEOM* closet); // 0x5F10E0
         void SendObjectVisibleUpdate();
+
+        // PC GUI map hooks (nonvirtual).
+        void OnMapOpened(); // 0x5F1510
+        void OnMapClosed(); // 0x5F1590
         ZHM3ItemAmmo* GetInventoryAmmo(Glacier::ZItemTemplateAmmo* itemTemplate); // 0x5F7BF0
         ZHM3ItemAmmo* GetInventoryAmmoFor(ZHM3ItemWeapon* weapon); // 0x5FD8D0
         ZHM3ItemAmmo* CreateInventoryAmmoFor(Glacier::ZItemWeapon* weapon); // 0x618840
@@ -617,6 +644,10 @@ namespace Hitman
         // PC 0x5EC390. Registers rInspector (a seer actor ref) as inspecting the hitman's
         // current disguise in the level cloth tracker.
         bool OnStartInspection(uint32_t rInspector);
+
+        bool StartActionUseComputer(Glacier::ZGEOM* computer, bool fullAnimation); // PC 0x601EA0
+        bool StartActionPlayAnim(Glacier::Animation::Header* animation, int flags = 0); // PC 0x5EE650
+        void OnActorBlowingHitmansCover(Glacier::ZREF rInspector); // PC 0x5EC430
 
         // Test only
         ZTimeMultEffectControl* m_pTimeMultEffectControl;

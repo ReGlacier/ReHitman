@@ -51,6 +51,6 @@ namespace Hitman
 
         auto* pGameData = static_cast<ZHM3GameData*>(Glacier::g_pGameData);
         if (pGameData->m_OSD)
-            pGameData->m_OSD->field_1D = 1;
+            pGameData->m_OSD->m_bRefreshActionPrompts = true;
     }
 }

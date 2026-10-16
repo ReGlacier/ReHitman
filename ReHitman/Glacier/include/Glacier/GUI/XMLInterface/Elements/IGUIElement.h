@@ -56,6 +56,7 @@ namespace Glacier
         void ChangeType(ZWINGROUP* pGroup, uint8_t uType);
         void SetAnimateAlpha(ZWINGROUP* pGroup, bool bAnimate);
         void SetAnimateAlphaRecur(ZWINGROUP* pGroup, bool bAnimate);
+        void Fade(ZWINGROUP* pGroup, uint8_t alpha);
         void FadeRecur(ZWINGROUP* pGroup, uint8_t alpha);
 
         // members

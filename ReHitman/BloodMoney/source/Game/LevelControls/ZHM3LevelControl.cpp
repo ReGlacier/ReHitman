@@ -375,8 +375,18 @@ namespace Hitman
 
     void ZHM3LevelControl::SubscribeHitmanChangeClothes(Glacier::ZREF subscriber)
     {
-        if (!m_rHitmanChangeClothesSubscribers.Exists(subscriber))
-            m_rHitmanChangeClothesSubscribers.Add(subscriber);
+        SubscribeHitmanChangeClothesReturnAL(subscriber);
+    }
+
+    uint8_t ZHM3LevelControl::SubscribeHitmanChangeClothesReturnAL(Glacier::ZREF subscriber)
+    {
+        // PC 0x6ACAF2 tests AL from Exists; both exits preserve AL through the epilogue.
+        if (m_rHitmanChangeClothesSubscribers.Exists(subscriber))
+            return 1;
+        // REFTAB::Add (0x42E320) returns a payload pointer, NOT a success flag.
+        // Preserve its low byte; a successful insertion can therefore produce zero.
+        return static_cast<uint8_t>(reinterpret_cast<uintptr_t>(
+            m_rHitmanChangeClothesSubscribers.Add(subscriber)));
     }
 
     void ZHM3LevelControl::SetTargetNum(Glacier::ZREF target, int targetNumber)

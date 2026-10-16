@@ -584,7 +584,7 @@ namespace Hitman
 
 		m_fActivateTime = 0.0f;
 		if (pGameData->m_Gui)
-			pGameData->m_Gui->m_bScopeMode = false;
+			pGameData->m_Gui->m_bHolsterScopeRequested = false;
 		s_fZoomTurnFactor = 1.0f;
 	}
 

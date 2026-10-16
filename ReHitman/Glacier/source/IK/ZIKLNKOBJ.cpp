@@ -13,6 +13,7 @@
 #include <Glacier/Geom/ZLIST.h>
 #include <Glacier/Geom/ZROOM.h>
 #include <Glacier/IK/ZBoneModifyBase.h>
+#include <Glacier/Physics/CRagdoll2.h>
 #include <Glacier/IK/ZLnkAction.h>
 #include <Glacier/Render/Prim/SBoneDefinition.h>
 #include <Glacier/Physics/ZCollisionBase.h>
@@ -63,6 +64,12 @@ namespace Glacier
         }
 
         m_pActionDispatcher = nullptr;
+    }
+
+    void ZIKLNKOBJ::HitRagdoll(const float* position, const float* direction, float force)
+    {
+        if (auto* ragdoll = m_pBoneModify->m_pRagdoll)
+            ragdoll->Hit(position, direction, force);
     }
 
     void ZIKLNKOBJ::LoadSave(ISerializerStream& stream, bool bSaving)

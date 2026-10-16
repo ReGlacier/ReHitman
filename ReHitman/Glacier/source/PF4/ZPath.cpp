@@ -126,6 +126,43 @@ namespace Glacier::PF4
         return fDistance;
     }
 
+    // PC 0x4D92A0; PS2 0x1EEB00.
+    bool ZPath::PositionAtDistance(float distance, ZVector3& position)
+    {
+        if (m_Size < 2)
+            return false;
+        if (!(distance > 0.0f))
+        {
+            GetPosition(0, position);
+            return true;
+        }
+        if (!(m_Cost > distance))
+        {
+            GetPosition(static_cast<uint16_t>(m_Size) - 1, position);
+            return true;
+        }
+        int index = 0;
+        while (GetDistanceFromStart(index) < distance)
+        {
+            if (++index >= static_cast<uint16_t>(m_Size))
+            {
+                GetPosition(static_cast<uint16_t>(m_Size) - 1, position);
+                return true;
+            }
+        }
+        ZASSERT(index > 0);
+        ZVector3 end, start;
+        GetPosition(index, end);
+        GetPosition(index - 1, start);
+        const ZVector3 segment = end - start;
+        const float offset = distance - GetDistanceFromStart(index - 1);
+        const float endDistance = GetDistanceFromStart(index);
+        const float fraction = offset / (endDistance - GetDistanceFromStart(index - 1));
+        ZASSERT(fraction >= 0.0f && fraction <= 1.0f);
+        position = end + segment * (fraction - 1.0f);
+        return true;
+    }
+
     // ZPath (PC 004D8CC0)
     ZPath::ZPath(ZDataRef* pDataRef, int iMaxLen)
     {

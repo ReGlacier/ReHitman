@@ -111,6 +111,7 @@ namespace Glacier
         ZIKLNKOBJ(const char* psName, ZBaseGeom* pBaseGeom);
 
         void SetSoundActive(bool bState);
+        void HitRagdoll(const float* position, const float* direction, float force); // PC 0x50C200
 
         bool CanPlayAnimSegment(Animation::Header* pAnimHeader, float fFrom, float fTo, bool bMirror);
         bool CanPlayAnimSegment(Animation::Header* pAnimHeader, float fFrom, float fTo, const float* pRootMat, const float* pRootPos, bool bMirror, float fHeight, float fDepth);

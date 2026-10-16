@@ -242,7 +242,7 @@ namespace Glacier
         virtual void SetStopDistance(float);
         virtual void SetEndDir(const Vector3*);
         virtual const Vector3* GetEndDir();
-        virtual void MoveToPosition(ZVector3*, ZVector3*);
+        virtual int MoveToPosition(const ZVector3* pvEndPos, const ZVector3* pEndDir);
         virtual void SlideToPosition(ZVector3*, ZVector3*);
         virtual void SetPathNotify(float);
         virtual void SetPathNotifySyncToCycle(bool);
@@ -297,6 +297,7 @@ namespace Glacier
         // methods
         ZActor(const char* psName, ZBaseGeom* pBaseGeom);
         void Initialize(const char* psName, ZBaseGeom* pBaseGeom);
+
         void SetMovePoolWeigh(float weight);
         void DetermineBanking(LocomotionInfo* pInfo);
         void PreparePath();

@@ -362,6 +362,7 @@ namespace Glacier
         uint32_t NumActiveBones() const;
         bool HideBone(uint8_t lBoneIndex, bool bHide);
         Animation::ActiveAnimation* GetGroundAnimation() const;
+        bool GetActiveAnimDestination(float* pMat, float* pPos);
         Animation::Header* GetAnimHeaderFromVariation(ZAnimVariationHandle handle, int flags, float random) const;
         Animation::Header* GetAnimHeaderFromHandleName(const char* pszName) const;
         bool MetaKeyCallBack(Animation::ActiveAnimation* pAnimation, float frame, float deltaFrame, uint32_t metaKeyOffset);
@@ -370,6 +371,7 @@ namespace Glacier
         Animation::Model* Model();
         const Animation::Model* Model() const;
         ZAnimVariationHandle GetAnimVariationHandle(const char* pszName);
+        int GetAnimVariationHandle(ZAnimVariationHandle& handle, const char* pszName) const;
         Animation::ActiveAnimation* IsAnimationRunning(int hAnim);
                 void ResetFrameAnims(); // PC 0x516060
         int PlayAnimSegment(Animation::Header* pAnimHeader, int32_t dwMode, float fFrom, float fTo, float fSpeed);

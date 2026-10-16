@@ -584,7 +584,7 @@ namespace Glacier
                 ZROOM* pCurrentRoom = aRooms[i];
 
                 pCurrentRoom->GetLocalMatPos(mMatrix, vCenter);
-                lCount += pCurrentRoom->GetStaticGeomsInBound(&pGeomList[lCount], pGeomListEnd, eGTT, mMatrix, vCen, vSize,GeomConMask, bExact);
+                lCount += pCurrentRoom->GetStaticGeomsInBound(&pGeomList[lCount], pGeomListEnd, eGTT, mMatrix, vCenter, vSize, GeomConMask, bExact);
             }
         }
 
@@ -940,6 +940,8 @@ namespace Glacier
         {
             info.pBaseGeom = geoms[i];
             const auto* hdr = ZPrimControlBase::GetPrimitive<const SPrimHeader>(geoms[i]->Prim());
+            if (!hdr)
+                continue;
             uint32_t id = 0;
             if (hdr->lType == EPrimType::PTSTRIP || hdr->lType == EPrimType::PTDOT3STRIP)
                 id = reinterpret_cast<const SPrimStrips*>(hdr)->lColiId;
@@ -951,11 +953,12 @@ namespace Glacier
             ZVector3 localPos { vBoxPosition };
             ZMat3x3 localMat { mBoxMatrix };
             geoms[i]->GetLocalMatPos(localMat, localPos);
-            vcpy(info.vBaseGeomToBox, localMat.data);
-            vcpy(info.vBaseGeomToBox + 3, localMat.data + 3);
-            vcpy(info.vBaseGeomToBox + 6, localMat.data + 6);
+            mcpy(info.mBaseGeomToBox, localMat.data);
+            vcpy(info.vBaseGeomToBox, localPos);
             vcpy(info.vBoxDimensions, vBoxDimensions);
-            tree->CheckCube(&info, localPos - ZVector3(vBoxDimensions), localPos + ZVector3(vBoxDimensions));
+            ZVector3 localSize { vBoxDimensions };
+            TransformBox(localMat, localSize);
+            tree->CheckCube(&info, localPos - localSize, localPos + localSize);
         }
         *pNrStrips = info.lNrStrips;
         return info.pMemBufferEnd - info.pMemBuffer >= 0x498;

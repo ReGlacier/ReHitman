@@ -1,52 +1,57 @@
 #include <SI/SI_M04Levelcontrol.h>
+#include <BloodMoney/Game/ZHM3GameData.h>
+#include <BloodMoney/Game/LevelControls/ZHM3LevelControlM04.h>
 
 namespace Glacier
 {
+    namespace
+    {
+        Hitman::ZHM3LevelControlM04* LevelControlM04()
+        {
+            return static_cast<Hitman::ZHM3LevelControlM04*>(
+                static_cast<Hitman::ZHM3GameData*>(g_pGameData)->m_LevelControl);
+        }
+    }
+
     char M04Levelcontrol__Isglobeopen()
     {
-        // TODO: Finish me
-        return 0;
+        auto* level = LevelControlM04();
+        return level && (level->m_eGlobeLidState == Hitman::eOpened ||
+            level->m_eGlobeLidState == Hitman::eOpening);
     }
 
     char M04Levelcontrol__Didhmtalktoagent()
     {
-        // TODO: Finish me
-        return 0;
+        return LevelControlM04()->m_Vars.m_HMTalkedToAgent;
     }
 
     char M04Levelcontrol__Ishmashitman()
     {
-        // TODO: Finish me
-        return 0;
+        return LevelControlM04()->m_HMas.m_bHMasHitman;
     }
 
     char M04Levelcontrol__Ishmasbodyguard()
     {
-        // TODO: Finish me
-        return 0;
+        return LevelControlM04()->m_HMas.m_bHMasBodyguard;
     }
 
     char M04Levelcontrol__Ishmaspatient()
     {
-        // TODO: Finish me
-        return 0;
+        return LevelControlM04()->m_HMas.m_bHMasPatient;
     }
 
     char M04Levelcontrol__Ishmasguard()
     {
-        // TODO: Finish me
-        return 0;
+        return LevelControlM04()->m_HMas.m_bHMasGuard;
     }
 
     char M04Levelcontrol__Ishmaswarden()
     {
-        // TODO: Finish me
-        return 0;
+        return LevelControlM04()->m_HMas.m_bHMasWarden;
     }
 
     char M04Levelcontrol__Ishmastherapist()
     {
-        // TODO: Finish me
-        return 0;
+        return LevelControlM04()->m_HMas.m_bHMasTherapist;
     }
 }

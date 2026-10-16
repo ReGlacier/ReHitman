@@ -531,10 +531,10 @@ typedef struct SCRIPTIMPORTSTABLE
     void (*Coverlist__Getpissposdir)(ZREF rCoverList, ZREF rCover, sCover* cover);
     void (*Coverlist__Getcoverposdir)(ZREF rCoverList, sCover* cover);
     void (*Coverlist__Getcoverposdir_Pos)(ZREF rCoverList, sCover* cover, v3 position);
-    void (*Coverlist__Getcoverposition)(ZREF rCoverList, int coverIndex, ZREF rPosition, v3* position);
+    v3 (*Coverlist__Getcoverposition)(ZREF rCoverList, int coverIndex, ZREF rPosition, v3 position);
     void (*Coverlist__Getshootposdir)(ZREF rCoverList, sCover* cover, int alternate);
     void (*Coverlist__Getshootposdir_Pos)(ZREF rCoverList, sCover* cover, v3 position, int alternate);
-    void (*Coverlist__Getintermediateposition)(ZREF rCoverList, sCover cover, v3 position, sCover target, float distance, v3* result);
+    v3 (*Coverlist__Getintermediateposition)(ZREF rCoverList, sCover cover, v3 position, v3 target, float distance);
     void (*Actorcommunication__Registerradiouser)(ZREF rActor, int iChannel);
     void (*Actorcommunication__Sendradiomessage)(ZREF rActor, int iChannel, ZSC_EVENT event);
     void (*Actorcommunication__Sendradiomessagetoclosestn)(ZREF rActor, int iChannel, int n, ZSC_EVENT event);

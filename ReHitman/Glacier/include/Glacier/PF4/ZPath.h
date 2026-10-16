@@ -23,6 +23,7 @@ namespace Glacier::PF4
 		void GetPosition(int iPathEntryIndex, ZVector3& vPosition) const;
 		bool GetNormal(int iPathEntryIndex, ZVector3& vNormal) const;
 		float GetDistanceFromStart(int iPathEntryIndex) const;
+		bool PositionAtDistance(float distance, ZVector3& position); // PC 0x4D92A0
 		int GetAction(int iPos) const;
 		bool CutAtDistance(float fDistance);
 		void GetEndPosition(ZVector3& vPosition) const;

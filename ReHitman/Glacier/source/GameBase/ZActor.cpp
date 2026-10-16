@@ -39,6 +39,8 @@
 #include <Glacier/ZSTL/REFTAB.h>
 #include <Glacier/ZUniAssert.h>
 #include <cmath>
+#include <intrin.h>
+#pragma intrinsic(__rdtsc)
 
 
 namespace Glacier
@@ -1036,47 +1038,61 @@ namespace Glacier
         return &m_vEndDir;
     }
 
-    void ZActor::MoveToPosition(ZVector3* pvEndPos, ZVector3* pEndDir)
+    // PC 0x5059F0: EAX=0/2, RET 8; const float* inputs use ABI-equivalent ZVector3 pointers.
+    // SI 0x59CB40/0x59CBE0 consume EAX from slot 356. The cycle budget is shared across actors.
+    int ZActor::MoveToPosition(const ZVector3* pvEndPos, const ZVector3* pEndDir)
     {
-        PF4::ZInterface* pPathFinder = g_pEngineData->m_pPathfinder4Data;
-        uint8_t* pMask1 = reinterpret_cast<uint8_t*>(&m_Mask1);
+        static uint64_t cyclesUsed = 0;
+        static uint32_t frameNumber = g_pSysInterface->m_lFrameCount;
+        // PC 0x450BE0 reads raw RDTSC, unlike the replay-aware TimeStampCounter API.
+        const uint64_t startCycles = __rdtsc();
+        const uint32_t currentFrame = g_pSysInterface->m_lFrameCount;
+        if (currentFrame == frameNumber)
+        {
+            if (static_cast<int64_t>(cyclesUsed) > 200000)
+                return 0;
+        }
+        else
+        {
+            cyclesUsed = 0;
+            frameNumber = currentFrame;
+        }
 
-        pMask1[3] &= 0xFC;
-        pMask1[2] &= 0x7F;
-        m_Mask2 &= 0xFFFFFFFD;
-
+        m_bPathDoneMsgSent = false;
+        m_bCancelPathWhenPossible = false;
+        m_bPathNotifyMsgSent = false;
+        m_bStopMovement = false;
         if (m_Action[0] != -1 && !Locomotion::GetProgram(m_Action[0])->Interruptable(this))
         {
             OnPathError(NO_PATH);
-            return;
+            cyclesUsed += __rdtsc() - startCycles;
+            return 2;
         }
 
-        pMask1[1] &= 0xDF;
-        pMask1[2] &= ~0x01;
-
-        float vMoveFromPos[3];
-        GetMoveFromPos(vMoveFromPos);
-        (void)vMoveFromPos;
-
+        m_bPositionLock = false;
+        m_bPathDone = false;
+        ZVector3 moveFromPosition;
+        GetMoveFromPos(moveFromPosition);
         m_vEndPos = *pvEndPos;
         SetEndDir(pEndDir);
 
+        const ZVector3 target = *pvEndPos;
+        auto* pPathFinder = g_pSysInterface->m_pEngineData->m_pPathfinder4Data;
         PF4::ZLocation dest;
-        if (!pPathFinder->MapValidLocation(*pvEndPos, dest))
+        if (!pPathFinder->MapValidLocation(target, dest))
         {
-            pPathFinder->MapLocation(*pvEndPos, dest);
+            pPathFinder->MapLocation(target, dest);
             pPathFinder->MapInside(dest, dest, true);
         }
-
-        if (dest.m_Component == -1 || m_Entity.m_Location.m_Graph == -1)
+        if (dest.m_Graph == -1 || m_Entity.m_Location.m_Graph == -1)
         {
             OnPathError(NO_PATH);
-            return;
+            return 2;
         }
-
         ZASSERT(dest.m_Inside != 0);
 
         PF4::ZPathRequest request{};
+        m_Reservation.m_Type = g_pSysInterface->m_pEngineData->m_pEntityTracker->m_ReservedPointId;
         request.m_Source = &m_Entity.m_Location;
         request.m_Dest = &dest;
         request.m_Reservation = &m_Reservation;
@@ -1085,68 +1101,60 @@ namespace Glacier
         request.m_ActorKeymask = m_iPathfinderDoorKeyMask;
         request.m_IgnoreReservation = m_bIgnoreReservations;
         request.m_StoppingDistance = m_fEndDist;
-
-        m_Reservation.m_Type = g_pEngineData->m_pEntityTracker->m_ReservedPointId;
-
         if (!pPathFinder->FindPath(&request))
         {
             OnPathError(NO_PATH);
             m_Path.Clear();
             PreparePath();
-            return;
+            cyclesUsed += __rdtsc() - startCycles;
+            return 2;
         }
-
         if (!m_Path.m_pathIdx)
         {
             m_Path.Clear();
             PreparePath();
-            return;
+            return 0;
         }
 
         if (m_pkBoid->IsMovementPausing())
             m_pkBoid->m_fPauseMovementAtDistanc = -1.0f;
-
-        const float fPathCost = -m_Path.m_Cost;
+        const float negativePathCost = -m_Path.m_Cost;
         m_fPathNotify = m_fPathNotifyNext;
         m_fPathNotifyNext = 0.0f;
-        if (!(fPathCost < m_fPathNotify) && !(fPathCost == m_fPathNotify))
+        if (negativePathCost > m_fPathNotify)
             OnPathNotify();
         if (m_fPathNotify > 0.0f)
             m_fPathNotify -= m_Path.m_Cost;
-
         if (m_fEndDist != 0.0f)
         {
-            pMask1[1] &= 0xFE; // clear m_bUseEndDir
+            if (m_bUseEndDir)
+                m_bUseEndDir = false;
             m_fEndDist = 0.0f;
         }
-
-        pMask1[0] |= 0x01; // set m_bShootIntoGround
-        pMask1[0] &= ~0x20; // clear m_bPathRequest
-
-        if (m_pkBoid)
-            m_pkBoid->m_fPauseMovementAtDistanc = -1.0f;
-
+        if (!m_bShootIntoGround)
+            m_bShootIntoGround = true;
+        m_bPathRequest = false;
+        m_pkBoid->m_fPauseMovementAtDistanc = -1.0f;
         OnNewPath();
-
         if (m_Locomotion.m_State == LOCOSTATE_DISABLED)
             RestartLocomotionSystem();
-
         if (m_Action[0] != -1)
             Locomotion::GetProgram(m_Action[0])->ReleaseControl(this, true);
-
         PreparePath();
-
         if (m_Path.m_Size > 0 && !m_bCancelPathWhenPossible)
         {
             m_Action[0] = 0;
             Locomotion::GetProgram(0)->TakeControl(this, true);
             ++m_iQuePos;
-            return;
+            cyclesUsed += __rdtsc() - startCycles;
+            return 2;
         }
 
+        // This exit and the invalid-graph/null-buffer exits are uncharged in PC.
         OnPathError(NO_PATH);
         m_Path.Clear();
         PreparePath();
+        return 2;
     }
 
     void ZActor::SlideToPosition(ZVector3*, ZVector3*)

@@ -8,6 +8,10 @@
 #include <Glacier/ZSTL/MYSTR.h>
 #include <cstring>
 
+#ifdef GetCharWidth
+#undef GetCharWidth
+#endif
+
 
 namespace Glacier
 {

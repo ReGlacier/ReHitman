@@ -6,34 +6,29 @@
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/ZUniAssert.h>
 
-#include <cstdio>
 #include <cmath>
 
 
 namespace Glacier
 {
+    // PC ScriptInterfaces[644..646] all point to the empty body at 0x4715C0.
+    // Only PS2 routes these through IOIformat (including %A/%N and packed floats).
     void Print(const char* format, ...)
     {
-        // TODO: Re-implement IOI formatter? See PS2 IOIformat method
     }
 
     void Error(const char* format, ...)
     {
-        // TODO: Finish me
     }
 
     void Warning(const char* format, ...)
     {
-        // TODO: Finish me
     }
 
     void Zscassert(bool bCond)
     {
-        if (!bCond)
-        {
-            printf("[SI_Engine.cpp] ASSERT: Script condition failed\n");
-            ZASSERT(false);
-        }
+        // Restore the PS2 assertion; the retail PC registry strips this as well.
+        ZASSERT(bCond);
     }
 
     float Engine__Random()
@@ -43,7 +38,7 @@ namespace Glacier
 
     int Engine__Randomrange(int min, int max)
     {
-        return static_cast<int>(g_pSysInterface->FRand(nullptr, 0)) * (max - min) + min;
+        return static_cast<int>(static_cast<double>(g_pSysInterface->FRand(nullptr, 0)) * (max - min) + min);
     }
 
     float Engine__Gettime()
@@ -53,20 +48,18 @@ namespace Glacier
 
     ZREF Engine__Getsceneval(const char* name)
     {
-        CComRead sRead { g_pEngineData->GetSceneCom(), name };
+        CComRead sRead { g_pSysInterface->m_pEngineData->GetSceneCom(), name };
         return static_cast<ZREF>(sRead);
     }
 
     void Engine__Setsceneval(const char* name, ZREF value)
     {
-        g_pEngineData->GetSceneCom()->SetVal(name, value, CCOMType::CCOM_TYPE_REF);
+        g_pSysInterface->m_pEngineData->GetSceneCom()->SetVal(name, value, CCOMType::CCOM_TYPE_REF);
     }
 
     bool Engine__Localeexists(const char* name)
     {
-        ZASSERT(g_pEngineData);(g_pEngineData);
-
-        return g_pEngineData->m_pLocaleResources->HasResource(name);
+        return g_pSysInterface->m_pEngineData->m_pLocaleResources->HasResource(name);
     }
 
     bool Engine__Isvalidvector(float x, float y, float z)

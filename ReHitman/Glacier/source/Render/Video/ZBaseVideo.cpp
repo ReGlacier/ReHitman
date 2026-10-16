@@ -149,7 +149,7 @@ namespace Glacier
         g_pSysInterface->WindowFirst->m_bMovieRunning = true;
     }
 
-    // PC 0x59B670. On begin play: disables every enabled camera in the currently active view and
+    // PC 0x59B670. On begin play: disables every enabled camera across all views and
     // adds it to the disabled-camera list, then starts the subtitle window.
     void ZBaseVideo::OnBeginPlay()
     {
@@ -159,21 +159,25 @@ namespace Glacier
         if (pSubtitleCamera)
         {
             ZRender* pRender = g_pSysInterface->WindowFirst;
-            IView* pView = pRender->FindView(0);
-            for (int i = 0; pView; ++i)
+            for (unsigned int iView = 0; IView* pView = pRender->FindView(iView); ++iView)
             {
-                ZCAMERA* pCamera = pView->GetCamera(i);
-                if (!pCamera)
-                    break;
-                if (pCamera->IsActive())
+                for (int i = 0; ZCAMERA* pCamera = pView->GetCamera(i); ++i)
                 {
-                    pCamera->DeactivateCam();
-                    m_rtDisabledCameras.Add(pCamera->GetRef());
+                    if (pCamera->IsActive())
+                    {
+                        pCamera->DeactivateCam();
+                        m_rtDisabledCameras.Add(pCamera->GetRef());
+                    }
                 }
             }
 
-            static_cast<ZCAMERA*>(pSubtitleCamera)->ActivateCam();
-            pRender->AddCamera(static_cast<ZCAMERA*>(pSubtitleCamera), 0, 0.0f);
+            int rWindow = 0;
+            g_pSysInterface->m_pEngineData->GetSceneCom()->GetVal("SubtitleWindow", &rWindow);
+            auto* pCamera = static_cast<ZCAMERA*>(pSubtitleCamera);
+            pCamera->SetCameraRoot(rWindow);
+            pCamera->CameraCon |= 0x298000;
+            pCamera->ActivateCam();
+            pRender->FindView(0)->AddCamera(pCamera);
         }
     }
 
@@ -187,7 +191,7 @@ namespace Glacier
 
         ZGEOM* pSubtitleCamera = FindSubtitleCamera();
         if (pSubtitleCamera)
-            pRender->RemoveCamera(static_cast<ZCAMERA*>(pSubtitleCamera), 0);
+            pRender->FindView(0)->RemoveCamera(static_cast<ZCAMERA*>(pSubtitleCamera));
 
         int rObject = 0;
         if (g_pSysInterface->m_pEngineData->GetSceneCom()->GetVal("FMVSubtitles", &rObject))

@@ -21,6 +21,7 @@ namespace Hitman
         int GetRndUsePoint();
         void SetExternalWaypointList(unsigned int REF);
         void SetWaypointIndex(int index);
+        void SetWaypointList(int listIndex);
 
         /// === members ===
         // --> ZPathFollower

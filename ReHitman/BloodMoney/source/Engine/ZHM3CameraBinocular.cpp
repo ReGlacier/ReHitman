@@ -605,7 +605,7 @@ namespace Hitman
 		if (pGameData->m_OSD)
 			pGameData->m_OSD->m_bForceHideCrosshair = false;
 		if (pGameData->m_Gui)
-			pGameData->m_Gui->m_bScopeMode = false;
+			pGameData->m_Gui->m_bHolsterScopeRequested = false;
 
 		m_fActivateTime = 0.0f;
 		m_fCurFov = m_fMaxFov;

@@ -94,12 +94,12 @@ namespace
         int GraphCount() override { return 0; }
         void FindCornersInGraph(int, int&, float*) override {}
         float FindWallIntersection(const PF4::ZLocation& kLoc,
-        const ZVector3& vEndPoint,
+        const float endpointXZ[2],
         float fMaxDistance,
-        ZVector3&,
-        ZVector3&,
+        float wall[2][3],
+        float selectedPoint[3],
         bool& bHitWall,
-        PF4::ZLocation& endLocation,
+        PF4::ZLocation* endLocation,
         bool bReportDoorsAsWalls,
         bool bIgnoreObstacles) override { return 0.0f; }
         int FindWalls(const PF4::ZLocation&, float, float*) override { return 0; }

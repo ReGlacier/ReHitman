@@ -141,6 +141,7 @@ namespace Hitman
         void IncCleanKills(Glacier::ZREF rActor);
         Glacier::ZREF GetWaterSplashParticlesystem() const;
         void SubscribeHitmanChangeClothes(Glacier::ZREF subscriber);
+        uint8_t SubscribeHitmanChangeClothesReturnAL(Glacier::ZREF subscriber);
         void SetTargetNum(Glacier::ZREF target, int targetNumber);
         void GetShootIntoGroundData(float* p1, float* p2, float* p3, float* normal);
         bool HitmanWeaponStorageExists(bool normalStorage);
