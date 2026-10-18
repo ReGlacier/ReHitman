@@ -591,7 +591,7 @@ namespace Glacier
     void ZGEOM::CorrectOwnerDrawMatrix(ZMat3x3& mMat, ZVector3& vPos, ZBaseGeom *pOwnerBaseGeom, uint32_t lBoneId)
     {}
 
-    void ZGEOM::CorrectOwnerDrawPartMatrix(ZMat4x4*,ZBaseGeom*)
+    void ZGEOM::CorrectOwnerDrawPartMatrix(ZMatrix&, ZBaseGeom*, ZBone*)
     {}
 
     bool ZGEOM::WantDrawBufferControl() const

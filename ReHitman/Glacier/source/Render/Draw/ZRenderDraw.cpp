@@ -938,7 +938,7 @@ namespace Glacier
         };
 
         const auto updateEntry = [&](ZBaseGeom* pBaseGeom, const ZMat3x3& mat, const ZVector3& pos,
-                                     uint32_t lBoneId, bool bCorrectOwnerDraw)
+                                     bool bCorrectPartMatrix)
         {
             if (!pBaseGeom || !pBaseGeom->m_lPrim || !pBaseGeom->m_lDrawId
                 || (pBaseGeom->m_lControl & 0x2C00u) != 0)
@@ -948,15 +948,12 @@ namespace Glacier
             if (!pEntry)
                 return;
 
-            ZMat3x3 correctedMat = mat;
-            ZVector3 correctedPos = pos;
-            if (bCorrectOwnerDraw && pBaseGeom->GetGeom())
-                pBaseGeom->GetGeom()->CorrectOwnerDrawMatrix(correctedMat, correctedPos,
-                                                              pOwnerEntry->m_pBaseGeom, lBoneId);
-
             ZMatrix objectToWorld = pEntry->m_ObjectToWorldMatrix;
-            objectToWorld.m0 = correctedMat;
-            objectToWorld.p0 = correctedPos;
+            objectToWorld.m0 = mat;
+            objectToWorld.p0 = pos;
+            if (bCorrectPartMatrix && pBaseGeom->GetGeom())
+                pBaseGeom->GetGeom()->CorrectOwnerDrawPartMatrix(
+                    objectToWorld, pOwnerEntry->m_pBaseGeom, nullptr);
             pEntry->SetObjectToWorldMatrix(objectToWorld);
             const float fOwnerFade = pOwnerEntry->m_lFade == 0xFF
                 ? 2.0f
@@ -1013,15 +1010,15 @@ namespace Glacier
 
                     ZMat3x3 childMat;
                     ZVector3 childPos;
-                    pChild->GetLocalMatPos(childMat, childPos);
+                    pChild->GetMatPos(childMat, childPos);
                     vmmul(childPos, attachedMat);
                     childPos += bonePos;
                     mmmul(childMat, attachedMat);
-                    updateEntry(pChild, childMat, childPos, pAttached->m_lBoneId, true);
+                    updateEntry(pChild, childMat, childPos, true);
                 }
                 return;
             }
-            updateEntry(pBaseGeom, attachedMat, bonePos, pAttached->m_lBoneId, false);
+            updateEntry(pBaseGeom, attachedMat, bonePos, false);
         };
 
         uint32_t i = 0;
@@ -1056,7 +1053,7 @@ namespace Glacier
                 ZMat3x3 childMat;
                 ZVector3 childPos;
                 pChild->GetRootTM(childMat, childPos);
-                updateEntry(pChild, childMat, childPos, 0, false);
+                updateEntry(pChild, childMat, childPos, false);
             }
         };
 
@@ -1076,7 +1073,7 @@ namespace Glacier
                 ZMat3x3 mat;
                 ZVector3 pos;
                 pConnected->GetRootTM(mat, pos);
-                updateEntry(pConnectedBase, mat, pos, 0, false);
+                updateEntry(pConnectedBase, mat, pos, false);
             }
         }
 

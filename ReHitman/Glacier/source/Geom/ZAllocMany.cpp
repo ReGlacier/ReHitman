@@ -9,6 +9,13 @@ namespace Glacier
 {
     ZAllocMany::ZAllocMany(const char* psName, ZBaseGeom* pBaseGeom)
         : ZGROUP(psName, pBaseGeom)
+        , m_iNumObjects(0)
+        , m_iNumFree(0)
+        , m_iFreeIndex(0)
+        , m_pOriginal(nullptr)
+        , m_bClone(false)
+        , m_bInitClones(true)
+        , m_pFreeObjects(nullptr)
     {
     }
 

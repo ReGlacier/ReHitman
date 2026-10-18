@@ -1,4 +1,18 @@
 #include <Glacier/Render/Draw/ZRenderDraw.h>
+#include <Glacier/Render/Entry/ZRenderEntryBones.h>
+#include <Glacier/Render/Prim/ZPrimControlWintel.h>
+#include <Glacier/Render/Prim/SBoneDefinition.h>
+#include <Glacier/Render/ZRenderBaseDll.h>
+#include <Glacier/Render/Globals.h>
+#include <Glacier/EventBase/ZEventBuffer.h>
+#include <Glacier/Geom/GeomControlMasks.h>
+#include <Glacier/Geom/ZGeomBuffer.h>
+#include <Glacier/Geom/ZGeomEventList.h>
+#include <Glacier/Geom/ZGROUP.h>
+#include <Glacier/IK/ZLNKOBJ.h>
+#include <Glacier/IK/ZBoneModifyBase.h>
+#include <Glacier/ZUniMemory.h>
+#include <Tests/EngineFixture.h>
 #include <gtest/gtest.h>
 
 #include <cstddef>
@@ -232,4 +246,287 @@ TEST(ZRenderEntryMap, AddGetAndRemoveRoundTripWithManyEntries)
 
     // Free-list is LIFO: the last removed slot (COUNT-1) becomes the head again
     EXPECT_EQ(map.Add(0x00000AB0u, reinterpret_cast<ZRenderEntry*>(0xFFFF)), map.m_Entries.GetEntry(COUNT - 1));
+}
+
+namespace
+{
+    class AttachedDrawProbe final : public ZRenderDraw
+    {
+    public:
+        void CalcBoneLightSources(ZRenderEntryBones*, float*) override { ADD_FAILURE(); }
+        ZRenderViewBase* NewView(ZRender*, uint32_t, uint32_t) override
+        {
+            ADD_FAILURE();
+            return nullptr;
+        }
+    };
+
+    class AttachedPrimProbe final : public ZPrimControlWintel
+    {
+    public:
+        AttachedPrimProbe() : ZPrimControlWintel(false)
+        {
+            Conversion.Reset();
+            Definition.lPrevBoneNr = 0xFFu;
+        }
+        const float* GetConvBones(uint32_t) override { return Conversion; }
+        const uint8_t* GetBoneIdToIndexLookup(uint32_t) override { return Lookup; }
+        const SBoneDefinition* GetBoneDefinitions(uint32_t) override { return &Definition; }
+
+        ZMat3x3 Conversion;
+        uint8_t Lookup[256]{};
+        SBoneDefinition Definition{};
+    };
+
+    class AttachedEntryProbe final : public ZRenderEntryGeom
+    {
+    public:
+        AttachedEntryProbe() : ZRenderEntryGeom({nullptr, nullptr, 0}) {}
+        void Update() override
+        {
+            ++Updates;
+            InstalledAtUpdate = m_ObjectToWorldMatrix;
+        }
+        int Updates = 0;
+        ZMatrix InstalledAtUpdate{};
+    };
+
+    class AttachedRootProbe final : public ZGROUP
+    {
+    public:
+        using ZGROUP::ZGROUP;
+        void CorrectOwnerDrawMatrix(ZMat3x3& mat, ZVector3& pos,
+                                    ZBaseGeom* owner, uint32_t boneId) override
+        {
+            ++RootCalls;
+            Owner = owner;
+            BoneId = boneId;
+            mat.data[6] = 2.0f;
+            pos += ZVector3(10.0f, 20.0f, 30.0f);
+        }
+        void CorrectOwnerDrawPartMatrix(ZMatrix&, ZBaseGeom*, ZBone*) override { ++PartCalls; }
+
+        int RootCalls = 0;
+        int PartCalls = 0;
+        ZBaseGeom* Owner = nullptr;
+        uint32_t BoneId = 0;
+    };
+
+    class AttachedChildProbe final : public ZSTDOBJ
+    {
+    public:
+        using ZSTDOBJ::ZSTDOBJ;
+        void CorrectOwnerDrawMatrix(ZMat3x3&, ZVector3&, ZBaseGeom*, uint32_t) override
+        {
+            ++RootCalls;
+        }
+        void CorrectOwnerDrawPartMatrix(ZMatrix& matrix, ZBaseGeom* owner, ZBone* bones) override
+        {
+            ++PartCalls;
+            Owner = owner;
+            Bones = bones;
+            Incoming = matrix;
+            matrix.m0.Reset();
+            matrix.m0.data[2] = 5.0f;
+            matrix.m0.data[4] = 6.0f;
+            matrix.m0.data[6] = 7.0f;
+            matrix.p0 = ZVector3(-11.0f, -22.0f, -33.0f);
+        }
+
+        int RootCalls = 0;
+        int PartCalls = 0;
+        ZBaseGeom* Owner = nullptr;
+        ZBone* Bones = nullptr;
+        ZMatrix Incoming{};
+    };
+
+    class ZRenderDrawAttachmentTest : public Tests::EngineFixture
+    {
+    protected:
+        void SetUp() override
+        {
+            PreviousBuffer = ZGeomBuffer::m_Instance;
+            PreviousEvents = ZEventBuffer::m_Instance;
+            PreviousLists = ZGeomEventList::m_pGeomEventListBuffers;
+            PreviousDeleteType = ZGeomBuffer::m_lDeleteGeomType;
+            PreviousName = g_pGeomName;
+            PreviousBase = g_pBaseGeom;
+            PreviousRender = g_pRenderDll;
+            EngineFixture::SetUp();
+            EngineData().m_pGeomBuffer = ZUniMemory::New<ZGeomBuffer>(
+                sizeof(ZBaseGeom) * 8, 32768, 4096, 8192);
+            Render = ZUniMemory::New<ZRenderBaseDll>();
+            Prim = ZUniMemory::New<AttachedPrimProbe>();
+            Render->m_pPrimControl = Prim;
+            g_pRenderDll = Render;
+            Draw = ZUniMemory::New<AttachedDrawProbe>();
+
+            Owner = MakeGeom<ZLNKOBJ>("attachment owner");
+            Root = MakeGeom<AttachedRootProbe>("attachment root");
+            Root->m_pGroupFirst = Root->m_pGroupLast = nullptr;
+            Root->m_NrAttachGeom = 0;
+            Child = MakeGeom<AttachedChildProbe>("attachment child");
+            Owner->BaseGeom()->m_vPos = ZVector3(100.0f, 200.0f, 300.0f);
+            Owner->m_pBoneModify = ZUniMemory::New<ZBoneModifyBase>(1u);
+
+            OwnerEntry = ZUniMemory::New<ZRenderEntryBones>(ZRenderEntryGeomCreateInfo{nullptr, nullptr, 0});
+            OwnerEntry->m_pBaseGeom = Owner->BaseGeom();
+            OwnerEntry->m_lPrimId = 1;
+            OwnerEntry->m_lNumAllocatedBones = 1;
+            // Exactly the storage span used by ZRenderEntryBones::GetBones: 144 + 48*N,
+            // followed by N real ZBone records. No model/pose layout is fabricated.
+            OwnerEntry->m_pBoneData = static_cast<char*>(ZUniMemory::Allocate(144 + 2 * sizeof(ZBone)));
+            ASSERT_NE(OwnerEntry->m_pBoneData, nullptr);
+            std::memset(OwnerEntry->m_pBoneData, 0, 144 + 2 * sizeof(ZBone));
+            auto* bone = const_cast<ZBone*>(OwnerEntry->GetBones());
+            bone->_Mat.Reset();
+            bone->_Pos = ZVector3(1.0f, 2.0f, 3.0f);
+
+            auto& attached = Owner->m_pBoneModify->m_AttachedGeoms;
+            attached.m_lNrEntries = 1;
+            attached.m_Array[0].m_rBaseGeom = ZGeomBuffer::Instance().GeomPtrToRef(Root->BaseGeom());
+            attached.m_Array[0].m_lBoneId = 7;
+            attached.m_Array[0].m_mOffset.Reset();
+            attached.m_Array[0].m_vOffset.Reset();
+
+            Root->m_pGroupFirst = Root->m_pGroupLast = Child->BaseGeom();
+            Root->m_NrAttachGeom = 1;
+            Child->BaseGeom()->m_pParent = Root->BaseGeom();
+            Child->BaseGeom()->m_vPos = ZVector3(4.0f, 5.0f, 6.0f);
+            Child->BaseGeom()->m_lControl = 0;
+            Child->BaseGeom()->m_lPrim = 2;
+            Child->BaseGeom()->m_lDrawId = 1;
+            Entry = ZUniMemory::New<AttachedEntryProbe>();
+            Draw->m_apRenderEntryLookup[1] = Entry;
+        }
+
+        void TearDown() override
+        {
+            ZUniMemory::Delete(Entry);
+            ZUniMemory::Delete(OwnerEntry);
+            if (Root)
+            {
+                Root->m_pGroupFirst = Root->m_pGroupLast = nullptr;
+                Root->m_NrAttachGeom = 0;
+            }
+            while (GeomCount)
+            {
+                auto* geom = Geoms[--GeomCount];
+                auto* base = geom->BaseGeom();
+                base->m_pParent = nullptr;
+                base->SetPrev(nullptr);
+                base->SetNext(nullptr);
+                base->m_lControl |= 0x80000000u;
+                ZUniMemory::Delete(geom);
+                base->m_pExtraGeom = nullptr;
+                base->~ZBaseGeom();
+            }
+            ZUniMemory::Delete(Draw);
+            if (Render) Render->m_pPrimControl = nullptr;
+            ZUniMemory::Delete(Prim);
+            ZUniMemory::Delete(Render);
+            g_pRenderDll = PreviousRender;
+            EngineFixture::TearDown();
+            ZGeomBuffer::m_Instance = PreviousBuffer;
+            ZEventBuffer::m_Instance = PreviousEvents;
+            ZGeomEventList::m_pGeomEventListBuffers = PreviousLists;
+            ZGeomBuffer::m_lDeleteGeomType = PreviousDeleteType;
+            g_pGeomName = PreviousName;
+            g_pBaseGeom = PreviousBase;
+        }
+
+        template <typename T>
+        T* MakeGeom(const char* name)
+        {
+            auto* base = znew_placement(ZGeomBuffer::Instance().AllocBaseGeom());
+            auto* geom = ZUniMemory::New<T>(name, base);
+            Geoms[GeomCount++] = geom;
+            return geom;
+        }
+
+        ZLNKOBJ* Owner = nullptr;
+        AttachedRootProbe* Root = nullptr;
+        AttachedChildProbe* Child = nullptr;
+        ZRenderEntryBones* OwnerEntry = nullptr;
+        AttachedEntryProbe* Entry = nullptr;
+        AttachedDrawProbe* Draw = nullptr;
+        AttachedPrimProbe* Prim = nullptr;
+        ZRenderBaseDll* Render = nullptr;
+        ZGEOM* Geoms[8]{};
+        uint32_t GeomCount = 0;
+        ZGeomBuffer* PreviousBuffer = nullptr;
+        ZEventBuffer* PreviousEvents = nullptr;
+        ZGeomEventListBuffers* PreviousLists = nullptr;
+        uint32_t PreviousDeleteType = 0;
+        const char* PreviousName = nullptr;
+        ZBaseGeom* PreviousBase = nullptr;
+        ZRenderBaseDll* PreviousRender = nullptr;
+    };
+}
+
+TEST_F(ZRenderDrawAttachmentTest, ChildPartHookReceivesComposedMatrixOwnerAndNullPose)
+{
+    ASSERT_TRUE(Draw->UpdateAttachedBaseGeomsPositions(OwnerEntry, true));
+
+    EXPECT_EQ(Root->RootCalls, 1);
+    EXPECT_EQ(Root->PartCalls, 0);
+    EXPECT_EQ(Root->Owner, Owner->BaseGeom());
+    EXPECT_EQ(Root->BoneId, 7u);
+    EXPECT_EQ(Child->RootCalls, 0);
+    EXPECT_EQ(Child->PartCalls, 1);
+    EXPECT_EQ(Child->Owner, Owner->BaseGeom());
+    EXPECT_EQ(Child->Bones, nullptr);
+    EXPECT_EQ(Child->Incoming.p0, ZVector3(119.0f, 227.0f, 339.0f));
+    ZMat3x3 expected;
+    expected.Reset();
+    expected.data[6] = 2.0f;
+    EXPECT_EQ(Child->Incoming.m0, expected);
+    EXPECT_EQ(Entry->Updates, 1);
+    EXPECT_EQ(Entry->m_ObjectToWorldMatrix.p0, ZVector3(-11.0f, -22.0f, -33.0f));
+    EXPECT_EQ(Entry->m_ObjectToWorldMatrix.m0.data[2], 5.0f);
+    EXPECT_EQ(Entry->m_ObjectToWorldMatrix.m0.data[4], 6.0f);
+    EXPECT_EQ(Entry->m_ObjectToWorldMatrix.m0.data[6], 7.0f);
+    EXPECT_EQ(Entry->InstalledAtUpdate.m0, Entry->m_ObjectToWorldMatrix.m0);
+    EXPECT_EQ(Entry->InstalledAtUpdate.p0, Entry->m_ObjectToWorldMatrix.p0);
+}
+
+TEST_F(ZRenderDrawAttachmentTest, DirectAttachmentRetainsRootHookAndSkipsPartHook)
+{
+    auto& attached = Owner->m_pBoneModify->m_AttachedGeoms.m_Array[0];
+    attached.m_rBaseGeom = ZGeomBuffer::Instance().GeomPtrToRef(Child->BaseGeom());
+
+    ASSERT_TRUE(Draw->UpdateAttachedBaseGeomsPositions(OwnerEntry, true));
+
+    EXPECT_EQ(Root->RootCalls, 0);
+    EXPECT_EQ(Child->RootCalls, 1);
+    EXPECT_EQ(Child->PartCalls, 0);
+    EXPECT_EQ(Entry->Updates, 1);
+    EXPECT_EQ(Entry->m_ObjectToWorldMatrix.p0, ZVector3(101.0f, 202.0f, 303.0f));
+}
+
+TEST_F(ZRenderDrawAttachmentTest, HiddenChildDoesNotDispatchPartHookOrUpdateEntry)
+{
+    Child->BaseGeom()->m_lControl |= ZCHIDDEN;
+
+    ASSERT_TRUE(Draw->UpdateAttachedBaseGeomsPositions(OwnerEntry, true));
+
+    EXPECT_EQ(Root->RootCalls, 1);
+    EXPECT_EQ(Child->RootCalls, 0);
+    EXPECT_EQ(Child->PartCalls, 0);
+    EXPECT_EQ(Entry->Updates, 0);
+}
+
+TEST_F(ZRenderDrawAttachmentTest, InheritedPartHookLeavesMatrixUntouchedWithExplicitPose)
+{
+    ZGEOM* geom = MakeGeom<ZSTDOBJ>("default part hook");
+    ZMatrix matrix;
+    matrix.m0 = ZMat3x3(1, 2, 3, 4, 5, 6, 7, 8, 9);
+    matrix.p0 = ZVector3(10.0f, 20.0f, 30.0f);
+    const ZMatrix original = matrix;
+    ZBone pose{};
+
+    geom->CorrectOwnerDrawPartMatrix(matrix, Owner->BaseGeom(), &pose);
+
+    EXPECT_EQ(matrix.m0, original.m0);
+    EXPECT_EQ(matrix.p0, original.p0);
 }

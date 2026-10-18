@@ -13,15 +13,50 @@
 #include <Glacier/Geom/ZGROUP.h>
 #include <Glacier/Geom/ZROOM.h>
 #include <Glacier/Physics/SRigidBodyVelocity.h>
+#include <Glacier/RTP/VirtualTables.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/ZSTL/ZMath.h>
 #include <Glacier/ZUniAssert.h>
 
 namespace Hitman
 {
-    // PC 0x64CED0. The weapon must be a ZHM3ItemWeapon; when its owner is an actor the casing is
-    // only spawned if the weapon is in hand and the actor is within 2000 units (squared 4000000)
-    // of the player, otherwise the owner is non-actor geometry and the casing always spawns.
+    using Glacier::ZAllocMany;
+
+    ZHM3ClipParticleControl::ZHM3ClipParticleControl(const char* name, Glacier::ZBaseGeom* baseGeom)
+        : ZAllocMany(name, baseGeom)
+        , m_iClipNr(0)
+    {
+    }
+
+    ZHM3ClipParticleControl::~ZHM3ClipParticleControl() = default;
+
+    const Glacier::RTP::ZPropertyInfo& ZHM3ClipParticleControl::GetProperties() const
+    {
+        return Info;
+    }
+
+    uint32_t ZHM3ClipParticleControl::GetObjectId() const
+    {
+        return m_Id;
+    }
+
+    void ZHM3ClipParticleControl::GetObjectIdAndMask(uint32_t& id, uint32_t& mask) const
+    {
+        id = m_Id;
+        mask = m_Mask;
+    }
+
+    Glacier::ZGEOMCLASSINFO* ZHM3ClipParticleControl::GetOldClassInfo() const
+    {
+        return m_OldClassInfo;
+    }
+
+    // PC 0x649D00 -> 0x4257B0 -> 0x4715C0: intentionally no parent ClassInit call.
+    void ZHM3ClipParticleControl::ClassInit()
+    {
+    }
+
+    // PC 0x64CED0. Non-actor owners bypass the in-view and player-distance checks.
     void ZHM3ClipParticleControl::SpawnClipAtMatPosSpeed(
         const Glacier::ZMat3x3& mat,
         const Glacier::ZVector3& pos,
@@ -29,8 +64,8 @@ namespace Hitman
         ZHM3ItemWeapon* pWeapon,
         bool bSixShooter)
     {
-        ZASSERT(pWeapon != nullptr);
-        ZASSERT((ZHM3ItemWeapon::m_Mask & pWeapon->GetObjectId()) == ZHM3ItemWeapon::m_Id);
+        if (!pWeapon->IsDerivedFrom<ZHM3ItemWeapon>())
+            return;
 
         Glacier::ZGEOM* pOwner = pWeapon->GetItemOwner();
         if (pOwner == nullptr)
@@ -38,7 +73,7 @@ namespace Hitman
 
         if ((Glacier::ZActor::m_Mask & pOwner->GetObjectId()) == Glacier::ZActor::m_Id)
         {
-            if ((pOwner->BaseGeom()->m_lControl & 0x1000) == 0)
+            if ((pOwner->BaseGeom()->m_lControl & Glacier::ZCINVIEW) == 0)
                 return;
 
             auto* pGameData = static_cast<ZHM3GameData*>(Glacier::g_pGameData);
@@ -52,12 +87,13 @@ namespace Hitman
                 return;
         }
 
-        auto* pShell = static_cast<Glacier::ZGEOM*>(AllocOne(Glacier::g_pEngineData->m_pRoot, true));
+        auto* pShell = static_cast<Glacier::ZGEOM*>(AllocOne(Glacier::g_pSysInterface->m_pEngineData->m_pRoot, true));
         if (pShell == nullptr)
             return;
 
         // Reset every sub-geom of the freshly popped casing back to the origin.
-        for (Glacier::ZBaseGeom* pBase = pShell->BaseGeom(); pBase != nullptr; pBase = pBase->Next())
+        for (Glacier::ZBaseGeom* pBase = static_cast<Glacier::ZGROUP*>(pShell)->m_pGroupFirst;
+             pBase != nullptr; pBase = pBase->Next())
         {
             Glacier::ZMat3x3 matReset;
             Glacier::ZVector3 posReset;
@@ -75,7 +111,7 @@ namespace Hitman
         if (pRigidBody == nullptr)
             pRigidBody = static_cast<CRigidBody*>(pShell->AddEvent(CRigidBody::ClassName));
 
-        const Glacier::ZMSGID lSetVelocity = Glacier::g_pEngineData->RegisterZMsg("SetVelocity", 0, __FILE__, __LINE__);
+        const Glacier::ZMSGID lSetVelocity = Glacier::g_pSysInterface->m_pEngineData->RegisterZMsg("SetVelocity", 0, __FILE__, __LINE__);
 
         // The casing is launched by reporting an old position ahead of the current one: SetVelocity
         // derives its impulse from (m_vOldPos - m_vPos).
@@ -92,4 +128,19 @@ namespace Hitman
 
         pRigidBody->m_bDoNotAddSoundEvent = true;
     }
+
+    namespace ClipParticleControlProperties
+    {
+        static Glacier::RTP::ZDataProperty<uint32_t> ClipNr{
+            .m_Node = {.m_Next = nullptr, .m_Name = nullptr, .m_Filter = 2},
+            .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_uint,
+            .m_Offset = CLASS_PROPERTY(ZHM3ClipParticleControl, m_iClipNr)};
+    }
+
+    STATIC_CLASS_VAR_IMPL(ZHM3ClipParticleControl, const char*, FactoryName, 0, "ZHM3ClipParticleControl");
+    STATIC_CLASS_VAR_IMPL(ZHM3ClipParticleControl, Glacier::RTP::ZPropertyInfo, Info, 0x80FC28,
+        (Glacier::RTP::ZPropertyInfo{ClipParticleControlProperties::ClipNr, &Glacier::ZAllocMany::Info, nullptr}));
+    DECLARE_ID_AND_MASK_IMPL(ZHM3ClipParticleControl, 0x9B1558, 0x9B155C);
+    REGISTER_GLACIER_GEOM_CLASS(ZHM3ClipParticleControl, ZAllocMany,
+        ZHM3ClipParticleControl::m_TypeId, 0x9B1980);
 }

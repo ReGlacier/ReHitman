@@ -147,7 +147,7 @@ namespace Glacier
         virtual void DrawDebugObjects(ZDrawDebugRender* pRender) {}
 #       endif
         virtual void CorrectOwnerDrawMatrix(ZMat3x3& mMat, ZVector3& vPos, ZBaseGeom *pOwnerBaseGeom, uint32_t lBoneId);
-        virtual void CorrectOwnerDrawPartMatrix(ZMat4x4*,ZBaseGeom*);
+        virtual void CorrectOwnerDrawPartMatrix(ZMatrix& mMatrix, ZBaseGeom* pOwnerBaseGeom, ZBone* pBones);
         virtual bool WantDrawBufferControl() const;
         virtual void DrawUpdate();
         virtual bool DrawBufferViewUpdate(ZDrawBuffer* pDrawBuffer, ZCameraSpace* pCameraSpace);
