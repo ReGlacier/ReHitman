@@ -30,6 +30,7 @@
 
 namespace Hitman
 {
+    STATIC_GLOBAL_CLASS_INSTANCE(int32_t, g_iActionTimeEffectsEnabled);
     STATIC_GLOBAL_CLASS_INSTANCE_IMPL(int32_t, g_iProjectilesFired, 0x009B3B54, 0);
 
     // PC 0x62E5D0; camera thunks 0x5DEE80 / 0x5DEE90 and shot statistics helper 0x6AE550.
@@ -73,6 +74,8 @@ namespace Hitman
 
     void ZTimeMultEffectControl::Activate(float fWantedTimeMult, float fEaseInSecs, float fEaseOutSecs)
     {
+        if (!Hitman::g_iActionTimeEffectsEnabled)
+            return;
         m_fOriginalTimeMult = Glacier::g_pSysInterface->GetTimeMultiplier();
         m_fCurrentTimeMult = m_fOriginalTimeMult;
         m_fWantedTimeMult = fWantedTimeMult;
@@ -91,7 +94,7 @@ namespace Hitman
     {
         // PC 0x62C360.
         ZASSERT(eMovementType == eMovementType_Strafe || eMovementType == eMovementType_Normal);
-        const bool bGameController = Glacier::g_pSysInterface->m_bUseGameController;
+        const bool bGameController = UseGameController();
         if (eMovementType == eMovementType_Strafe)
         {
             m_pCurrentControl = bGameController ? m_pControlConsoleStrafe : m_pControlMouseStrafe;

@@ -773,7 +773,55 @@ namespace Hitman
         return active;
     }
 
-    void ZHM3Actor::CalcAnimRemapNames() { Glacier::ZActor::CalcAnimRemapNames(); }
+    void ZHM3Actor::CalcAnimRemapNames()
+    {
+        // PC 0x633B70: preserve lookup order, including the two Aim_Start bindings.
+        Glacier::ZLNKWHANDS::CalcAnimRemapNames();
+        if (!bInitializedStaticAnimsZHM3Actor)
+        {
+            m_pPickupItemLeft = GetAnimVariationHandle("/PickPut/Left");
+            m_pPickupItemRight = GetAnimVariationHandle("/PickPut/Right");
+            static Glacier::ZAnimVariationHandle remaps[33];
+            struct Binding { const char* Name; Glacier::ZAnimVariationHandle* Handle; };
+            const Binding bindings[] = {
+                {"/CloseCombat/Punch_Hand_Left", &m_pPunchUnarmed},
+                {"/CloseCombat/Punch_Gun_01", &m_pPunchOneHanded},
+                {"/CloseCombat/Punch_Rifle_01", &m_pPunchTwoHanded},
+                {"/CloseCombat/Punch_Rifle_02", &remaps[0]},
+                {"/Die/Forward", &remaps[1]}, {"/Die/Backward", &remaps[2]},
+                {"/Die/Die_OnSpot", &remaps[3]},
+                {"/Die/Syringe", &m_pSyringeStandingFallback},
+                {"/Die/Syringe_Costume", &m_pSyringeSitting},
+                {"/Die/Syringe_Sit", &m_pSyringeLying},
+                {"/Die/Garotte_01", &remaps[4]}, {"/Die/Garotte_Sit", &remaps[5]},
+                {"/Human_Shield/Grab", &remaps[6]}, {"/Human_Shield/Ambient", &remaps[7]},
+                {"/Human_Shield/Walk_Forward", &remaps[8]}, {"/Human_Shield/Walk_Backwards", &remaps[9]},
+                {"/Human_Shield/Walk_Right", &remaps[10]}, {"/Human_Shield/Walk_Left", &remaps[11]},
+                {"/Human_Shield/Turn_Left_90", &remaps[12]}, {"/Human_Shield/Turn_Right_90", &remaps[13]},
+                {"/Weapon/UB_Aim_Human_Shield", &remaps[14]}, {"/Weapon/UB_Aim_Human_Shield_Walk", &remaps[15]},
+                {"/Human_Shield/Aim_Start", &remaps[16]}, {"/Human_Shield/Aim_Start", &remaps[17]},
+                {"/Human_Shield/KnockOut", &remaps[18]},
+                {"/Human_Shield/Reload_Down", &remaps[19]}, {"/Human_Shield/Reload_Up", &remaps[20]},
+                {"/Die/HedgeCutter", &remaps[21]}, {"/Die/BaseballBat", &remaps[22]},
+                {"/Die/FireExtinguisher", &remaps[23]}, {"/Die/Hammer_Behind", &remaps[24]},
+                {"/Die/Pickaxe", &remaps[25]}, {"/Die/Pitchfork", &remaps[26]},
+                {"/Die/BaseballBat", &remaps[27]}, {"/Die/Sword", &remaps[28]},
+                {"/Die/StunGun", &remaps[29]}, {"/Die/Screwdriver", &remaps[30]},
+                {"/CloseCombat/Pacify_Front_01", &remaps[31]},
+                {"/CloseCombat/Pacify_Front_Take_Gun01", &remaps[32]},
+                {"/Throw_Body/Throw_Dumpster", &m_pBodyPlacement},
+                {"/Throw_Body/Dump_Truck", &m_pBodyPlacementAlt},
+                {"/Ambient_02/Sleep_SitDown", &m_pSleepSitDown}
+            };
+            for (const auto& binding : bindings) *binding.Handle = GetAnimVariationHandle(binding.Name);
+            bInitializedStaticAnimsZHM3Actor = true;
+        }
+        auto& linking = static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_LevelLinking;
+        if (linking.GetCurrentLevelNum() != 12 && linking.IsGameInProgress()) m_pPutBodyOnTable = {};
+        else m_pPutBodyOnTable = GetAnimVariationHandle("/Throw_Body/Throw_75cm");
+        if (linking.GetCurrentLevelNum() != 3) m_pStunGunAttack = {};
+        else m_pStunGunAttack = GetAnimVariationHandle("/CloseCombat/Stab_Stungun");
+    }
 
     Glacier::ZLnkAction* ZHM3Actor::CreateLnkAction(uint32_t lActionId)
     {

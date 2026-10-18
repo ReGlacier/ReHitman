@@ -43,9 +43,6 @@ namespace Hitman
     // PC 0x62F250; called at 0x60072F, 0x60079F and 0x5FBDF3.
     void ZHM3WeaponsControl::UpdateWeaponInfo(WeaponInfo* info, ZHM3ItemWeapon* weapon)
     {
-        ZASSERT(info && weapon && m_pHitman);
-        if (!info || !weapon || !m_pHitman)
-            return;
 
         info->m_pAnimReloadWeapon = nullptr;
         info->m_pAnimChamberWeapon = nullptr;
@@ -56,8 +53,7 @@ namespace Hitman
             reloadCount = custom->m_nNumOfReloads;
         auto* itemTemplate = Glacier::geom_cast<ZHM3ItemTemplateWeapon>(weapon->GetItemTemplate());
         ZASSERT(itemTemplate != nullptr);
-        if (!itemTemplate)
-            return;
+
 
         // PC 0x519A60 samples FRand even for invalid handles and uses only the low flag byte.
         const auto resolve = [this](Glacier::ZAnimVariationHandle handle)
@@ -67,8 +63,8 @@ namespace Hitman
         };
         const char* reloadName = itemTemplate->GetAnimNameActorReload(reloadCount);
         const char* chamberName = itemTemplate->GetAnimNameActorChamber();
-        info->m_pGround = Glacier::geom_cast<Glacier::ZLNKOBJ>(weapon->FindGeom("Ground*", nullptr));
-        if (info->m_pGround)
+        info->m_pGround = weapon->FindGeom("Ground*", nullptr);
+        if (info->m_pGround && info->m_pGround->IsDerivedFrom<Glacier::ZLNKOBJ>())
         {
             if (reloadName && *reloadName)
                 info->m_pAnimReloadWeapon = resolve(m_pHitman->GetAnimVariationHandle(reloadName));
@@ -125,13 +121,12 @@ namespace Hitman
         int spare = 999;
         if (!Glacier::g_pEngineData->m_bInfAmmo)
         {
-            auto* ammo = FindAmmo(Inventory(*this), weapon->GetWeaponTemplate()->GetAmmoTemplate(0));
-            spare = ammo ? ammo->GetNrProjectiles() : 0;
+            spare = m_pHitman->GetWeaponAmmoCount(weapon);
         }
         if (m_pHitman->IsDualWeaponInBothHands())
             m_iProjectilesInMagazine += m_pHitman->GetLHandWeapon()->GetProjectilesInMagazine();
         if (auto* osd = static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_OSD)
-            osd->GetWeaponDisplay()->UpdateWeaponBullets(m_iProjectilesInMagazine, spare);
+            osd->UpdateWeaponBullets(m_iProjectilesInMagazine, spare);
     }
     void ZHM3WeaponsControl::ReloadWeapon(Glacier::ZItemWeapon* weapon, bool force)
     {

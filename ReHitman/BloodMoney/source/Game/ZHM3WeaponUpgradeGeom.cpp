@@ -6,11 +6,12 @@
 
 namespace Hitman
 {
+    using Glacier::ZSTDOBJ;
     // PC 0x653110. Only chains ZSTDOBJ and installs the vftable; the PC ctor does not initialise
     // m_eType (it is filled from the RTP "m_eType" property on load).
     ZHM3WeaponUpgradeGeom::ZHM3WeaponUpgradeGeom(const char* psName, Glacier::ZBaseGeom* pBaseGeom)
-        : Glacier::ZSTDOBJ(psName, pBaseGeom)
-        , m_eType(UT_Dummy)
+        : ZSTDOBJ(psName, pBaseGeom)
+
     {
     }
 
@@ -99,22 +100,16 @@ namespace Hitman
 
         // Game offset 0x0C -> class offset +0x10 (ZHM3WeaponUpgradeGeom::Info.First is 0x809130).
         static Glacier::RTP::ZEnumProperty Type{
-            .m_Node = {.m_Next = nullptr, .m_Name = "m_eType", .m_Filter = 1},
+            .m_Node = {.m_Next = nullptr, .m_Name = nullptr, .m_Filter = 1},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Enum,
             .m_Offset = CLASS_PROPERTY(ZHM3WeaponUpgradeGeom, m_eType),
             .m_Info = &UpgradeTypeInfo};
     }
 
-    DECLARE_GEOM_CLASS_IMPL(
-        ZHM3WeaponUpgradeGeom,   // ClassName
-        Glacier::ZSTDOBJ,        // BaseClass
-        0x0,                     // OldClassInfoAddr (documentation only; not bound by the macro)
-        "ZHM3WeaponUpgradeGeom", // FactoryName
-        0x0,                     // FactoryNameAddr (documentation only; not bound by the macro)
-        cProperties::Type,       // FirstProperty
-        0x00809148,              // PropertiesAddr (ZHM3WeaponUpgradeGeom::Info)
-        0x0,                     // IdAddr (documentation only; not bound by the macro)
-        0x0                      // MaskAddr (documentation only; not bound by the macro)
-    );
+    STATIC_CLASS_VAR_IMPL(ZHM3WeaponUpgradeGeom, const char*, FactoryName, 0, "ZHM3WeaponUpgradeGeom");
+    STATIC_CLASS_VAR_IMPL(ZHM3WeaponUpgradeGeom, Glacier::RTP::ZPropertyInfo, Info, 0x809148,
+        (Glacier::RTP::ZPropertyInfo{cProperties::Type, &ZSTDOBJ::Info, nullptr}));
+    DECLARE_ID_AND_MASK_IMPL(ZHM3WeaponUpgradeGeom, 0x9B1C70, 0x9B1C74);
+    REGISTER_GLACIER_GEOM_CLASS(ZHM3WeaponUpgradeGeom, ZSTDOBJ, ZHM3WeaponUpgradeGeom::m_TypeId, 0x9B1D60);
 #   pragma endregion
 }

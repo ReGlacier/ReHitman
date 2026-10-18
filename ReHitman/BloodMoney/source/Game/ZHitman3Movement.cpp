@@ -15,7 +15,6 @@ namespace Hitman
     RE_VERIFY_OFFSET(ZHitman3, m_pMovementGuideList, 0xB60);
     RE_VERIFY_OFFSET(ZHitman3, m_pDualWeaponsPickupItem, 0x113C);
 
-    using Glacier::ZPlayer;
     Glacier::RTP::cNode* GetHitmanPropertyHead();
     // Metadata/validator only: ControlBody remains pure, so no constructor producer.
     DECLARE_GEOM_CLASS_PURE_IMPL(ZHitman3, ZPlayer, 0x9B0EE8, "ZHitman3", 0x790E8C,
@@ -24,6 +23,8 @@ namespace Hitman
     ZHitman3::~ZHitman3()
         {
             ZUniMemory::Delete(m_pMovementGuideList);
+            ZUniMemory::Delete(m_pAutoAim);
+            ZUniMemory::Delete(m_pTimeMultEffectControl);
         }
 
         void ZHitman3::ClassInit2()
@@ -34,8 +35,17 @@ namespace Hitman
 
         void ZHitman3::ClassFrameUpdate()
         {
+            m_pTimeMultEffectControl->Update();
+            if (m_bAutoAimEnabled)
+                m_pAutoAim->Update(); // PC 0x604E6E
             m_pMovementGuideList->Update(); // PC 0x604FF6, before base movement selection.
-            Glacier::ZPlayer::ClassFrameUpdate();
+            UpdateAimingAtTarget(); // PC 0x605003
+            const Glacier::ZVector3 enemyCenter(0.0f, 0.0f, -70.0f);
+            const Glacier::ZVector3 enemySize(30.0f, 60.0f, 80.0f);
+            m_rNearestFrontEnemy = ZPlayer::GetNearestEnemy(enemyCenter, enemySize);
+            UpdateActorAimOffset();
+            ZPlayer::ClassFrameUpdate();
+            UpdateAimColi(); // PC 0x60505F
             m_bRightDualWeaponUnequipInProgress = false;
             m_bLeftDualWeaponUnequipInProgress = false;
         }

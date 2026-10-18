@@ -46,7 +46,6 @@ namespace Glacier
         // ZProjectMarks
         virtual void SaveCleanup(bool bSaving);
         virtual void CallBack(ZDecalCallBack* pDecal, uint32_t lValue);
-        virtual void RemoveAllMarks();
 
         // methods
         ZProjectMarks(const char* psName, ZBaseGeom* pBaseGeom);

@@ -9,6 +9,12 @@
 #include <BloodMoney/Game/UI/Elements/ZEnterProfileName.h>
 #include <BloodMoney/Game/UI/Elements/ZEnumerateProfiles.h>
 #include <BloodMoney/Game/UI/Elements/ZHM3OpenHint.h>
+#include <BloodMoney/Game/UI/Elements/ZHM3Objectives.h>
+#include <BloodMoney/Game/UI/Elements/ZHM3ObjectivesBrief.h>
+#include <BloodMoney/Game/UI/Elements/ZHM3ToggleOption.h>
+#include <BloodMoney/Game/UI/Elements/ZHM3TrainingInfo.h>
+#include <BloodMoney/Game/UI/Elements/ZHM3TrainingNext.h>
+#include <BloodMoney/Game/UI/Elements/ZHM3TrainingPrev.h>
 #include <BloodMoney/Game/UI/Elements/ZLimitSaves.h>
 #include <BloodMoney/Game/UI/Elements/ZLevelList.h>
 #include <BloodMoney/Game/UI/Elements/ZLoadProfile.h>
@@ -108,6 +114,18 @@ namespace Hitman
             return ZUniMemory::New<ZMaxProfileTextBlock>();
         if (std::strcmp(pszName, "OpenHint") == 0)
             return ZUniMemory::New<ZHM3OpenHint>();
+        if (std::strcmp(pszName, "Objectives") == 0)
+            return ZUniMemory::New<ZHM3Objectives>();
+        if (std::strcmp(pszName, "ObjectivesBrief") == 0)
+            return ZUniMemory::New<ZHM3ObjectivesBrief>();
+        if (std::strcmp(pszName, "TrainingInfo") == 0)
+            return ZUniMemory::New<ZHM3TrainingInfo>();
+        if (std::strcmp(pszName, "TrainingNext") == 0)
+            return ZUniMemory::New<ZHM3TrainingNext>();
+        if (std::strcmp(pszName, "TrainingPrev") == 0)
+            return ZUniMemory::New<ZHM3TrainingPrev>();
+        if (std::strcmp(pszName, "HM3ToggleOption") == 0)
+            return ZUniMemory::New<ZHM3ToggleOption>();
         if (std::strcmp(pszName, "SaveGameSizeTextBlock") == 0)
             return ZUniMemory::New<ZSaveGameSizeTextBlock>();
         if (std::strcmp(pszName, "SaveProfile") == 0)

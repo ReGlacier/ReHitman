@@ -57,7 +57,7 @@ namespace Hitman
         void CopyData(const Glacier::ZGEOM* Source) override;
 
         // methods
-        // PC 0x652980. Applies (or, with bApply == false, only re-reads) this upgrade on the item.
+        // PC 0x652980. bApply controls the stat-event broadcast; feature changes always run.
         void ApplyUpgrade(ZHM3ItemWeaponCustom* pWeapon, bool bApply);
 
         // data (total size is 0x2C, base ZSTDOBJ is 0x10)

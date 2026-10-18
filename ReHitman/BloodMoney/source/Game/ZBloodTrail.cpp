@@ -183,6 +183,7 @@ namespace Hitman
 
     namespace cBloodTrailProperties
     {
+        // PC 0x808420..0x80845C: encoded offsets are relative to ZSerializableBase (+4).
         static Glacier::RTP::ZDataProperty<bool> IsRegistered
         {
             .m_Node = {

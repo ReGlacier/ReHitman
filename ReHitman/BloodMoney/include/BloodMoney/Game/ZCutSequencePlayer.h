@@ -1,63 +1,31 @@
 #pragma once
 
-#include <Glacier/GlacierFWD.h>
+#include <Glacier/CBaseEvent.h>
+#include <Glacier/Runtime/Macro.h>
 
 namespace Hitman
 {
-    class ZCutSequencePlayer
+    struct SCutSequencePlayerQueueEntry
+    {
+        Glacier::ZREF m_Caller;
+        uint32_t m_Message;
+    };
+    RE_VERIFY_SIZE(SCutSequencePlayerQueueEntry, 0x8);
+
+    class ZCutSequencePlayer : public Glacier::CBaseEvent<Glacier::ZLIST>
     {
     public:
-        // vftable
-        virtual void Release(bool);
-        virtual void PreSave(int&);
-        virtual void PostSave(int&);
-        virtual void PreLoad(int&);
-        virtual void PostLoad(int&);
-        virtual void PostProcess(int, int);
-        virtual void LoadSave(Glacier::ZPackedInput*);
-        virtual void LoadObject(int&);
-        virtual void SaveObject(int&);
-        virtual void ExchangeObject(Glacier::ZPackedInput*);
-        virtual void SetToDefault();
-        virtual int GetTypeID(); //deprecated
-        virtual int32_t GetProperties();
-        virtual int32_t GetEventPriority();
-        virtual void Init();
-        virtual void Init2();
-        virtual void PostInit();
-        virtual void PostInit2();
-        virtual void CopyData(Glacier::ZEventBase*);
-        virtual int32_t EventName();
-        virtual void ExpandBounds(float*, float*, float*, Glacier::ZBaseGeom*);
-        virtual void PreSaveGame();
-        virtual void RegisterInstance();
-        virtual void CheckPointSave(int&); //ZCheckPointBuffer&
-        virtual void CheckPointLoad(int&); //ZCheckPointBuffer&
-        virtual void Reset();
-        virtual void TimeUpdate();
-        virtual void FrameUpdate();
-        virtual void Command(Glacier::ZMSGID command, void* argOrRes);
-        virtual void DoEvent(int, int, void*);
-        virtual void End();
-        virtual void EditorCommand(Glacier::ZMSGID command, void* argOrRes);
-        virtual void Remove();
-        virtual void SchedUpdate();
-        virtual void InitBaseConRout(Glacier::ZROUTCLASSINFO*);
-        virtual int32_t UnknownCommand(Glacier::ZMSGID, void*);
+        DECLARE_ROUT_CLASS(ZCutSequencePlayer, ZLIST, CutSequencePlayer, 0x30, 0);
 
-        // data
-        int32_t field_4;
-        int32_t field_8;
-        int32_t field_C;
-        int32_t field_10;
-        int32_t field_14;
-        int32_t field_18;
-        int32_t field_1C;
-        int32_t field_20;
-        Glacier::ZLIST* m_ZLIST_24;
-        int field_28;
-        int field_2C;
-        int field_30;
+        ZCutSequencePlayer();
+        ~ZCutSequencePlayer() override;
+        const Glacier::RTP::ZPropertyInfo& GetProperties() const override;
+        void Init() override;
+        void FrameUpdate() override;
+        int Command(Glacier::ZMSGID command, Glacier::ZDATA data) override;
+        void PlayCutScene();
+
+        int32_t field_30;
         Glacier::ZMSGID m_MSG_CutEnd;
         Glacier::ZMSGID m_MSG_ReplyWhenReady;
         Glacier::ZMSGID m_MSG_CutSequence_StartScene;
@@ -65,22 +33,31 @@ namespace Hitman
         int32_t field_3C;
         int32_t field_40;
         int32_t field_44;
-        int32_t field_48;
-        int32_t field_4C;
-        int32_t field_50;
+        void* field_48;
+        void* field_4C;
+        void* field_50;
         int32_t field_54;
         bool m_isPlaying;
-        char field_59;
-        char field_5A;
-        char field_5B;
+        RE_ADD_PADDING(3);
         int32_t field_5C;
-        int32_t field_60;
-        int32_t m_isWaitingForReady;
-        int32_t m_activeSound;
-        char field_6C;
-        char field_6D;
-        char field_6E;
-        char field_6F;
-        int32_t m_sound;
+        Glacier::ZREF field_60;
+        Glacier::ZREF m_isWaitingForReady;
+        Glacier::SREF m_activeSound;
+        bool field_6C;
+        bool field_6D;
+        RE_ADD_PADDING(2);
+        uint32_t m_sound;
     };
+    RE_VERIFY_SIZE(ZCutSequencePlayer, 0x74);
+    RE_VERIFY_OFFSET(ZCutSequencePlayer, m_MSG_CutEnd, 0x34);
+    RE_VERIFY_OFFSET(ZCutSequencePlayer, m_MSG_CutSequence_StartScene, 0x38);
+    RE_VERIFY_OFFSET(ZCutSequencePlayer, field_48, 0x48);
+    RE_VERIFY_OFFSET(ZCutSequencePlayer, m_isPlaying, 0x58);
+    RE_VERIFY_OFFSET(ZCutSequencePlayer, field_5C, 0x5C);
+    RE_VERIFY_OFFSET(ZCutSequencePlayer, field_60, 0x60);
+    RE_VERIFY_OFFSET(ZCutSequencePlayer, m_isWaitingForReady, 0x64);
+    RE_VERIFY_OFFSET(ZCutSequencePlayer, m_activeSound, 0x68);
+    RE_VERIFY_OFFSET(ZCutSequencePlayer, field_6C, 0x6C);
+    RE_VERIFY_OFFSET(ZCutSequencePlayer, field_6D, 0x6D);
+    RE_VERIFY_OFFSET(ZCutSequencePlayer, m_sound, 0x70);
 }

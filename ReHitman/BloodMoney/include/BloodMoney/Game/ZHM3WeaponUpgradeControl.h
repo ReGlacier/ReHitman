@@ -64,4 +64,9 @@ namespace Hitman {
         Glacier::ZGEOM* m_pCustomRifleShotgunUpgradeWeapon;
     };
     RE_VERIFY_SIZE(ZHM3WeaponUpgradeControl, 0x60);
+    RE_VERIFY_OFFSET(ZHM3WeaponUpgradeControl, m_pCustomRifleSniperUpgradeWeapon, 0x4C);
+    RE_VERIFY_OFFSET(ZHM3WeaponUpgradeControl, m_pCustomGunHardballerUpgradeWeapon, 0x50);
+    RE_VERIFY_OFFSET(ZHM3WeaponUpgradeControl, m_pCustomRifleAssaultUpgradeWeapon, 0x54);
+    RE_VERIFY_OFFSET(ZHM3WeaponUpgradeControl, m_pCusomSmgUpgradeWeapon, 0x58);
+    RE_VERIFY_OFFSET(ZHM3WeaponUpgradeControl, m_pCustomRifleShotgunUpgradeWeapon, 0x5C);
 }

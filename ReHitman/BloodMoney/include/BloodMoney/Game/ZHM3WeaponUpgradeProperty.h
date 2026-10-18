@@ -54,8 +54,8 @@ namespace Hitman
             ePFDecAbsValue = 8,
         };
 
-        // RTTI. PC class info: ZGEOM_WeaponUpgradeProperty, 32 rout cases, priority 0.
-        DECLARE_ROUT_CLASS(ZHM3WeaponUpgradeProperty, ZGEOM, WeaponUpgradeProperty, 32, 0);
+        // RTTI. PC class info: ZGEOM_WeaponUpgradeProperty, 32 rout cases, priority 1000.
+        DECLARE_ROUT_CLASS(ZHM3WeaponUpgradeProperty, ZGEOM, WeaponUpgradeProperty, 32, 1000);
 
         // static
         STATIC_CLASS_VAR(ZHM3WeaponUpgradeProperty, Glacier::ZMessageResolver, m_msgApplyUpgrade);

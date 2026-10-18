@@ -12,6 +12,7 @@
 
 namespace Hitman
 {
+    using Glacier::ZGROUP;
     namespace
     {
         Glacier::ZGEOM* GetUpgradeWeapon(const ZHM3WeaponUpgradeControl& control, EWeaponType type)
@@ -31,23 +32,13 @@ namespace Hitman
         // PC 0x64CAC0 -> 0x64A5D0. True when the weapon's custom template lists eUpgradeType.
         bool HasUpgrade(ZHM3ItemWeaponCustom* pWeapon, EUpgradeType eUpgradeType)
         {
-            ZHM3ItemWeaponCustomTemplate* pTemplate = pWeapon->GetHM3WeaponTemplate();
-            if (pTemplate == nullptr || pTemplate->m_pUpgrades == nullptr)
-                return false;
-
-            for (auto it = pTemplate->m_pUpgrades->begin(); it != pTemplate->m_pUpgrades->end(); ++it)
-            {
-                if (static_cast<EUpgradeType>(*it) == eUpgradeType)
-                    return true;
-            }
-
-            return false;
+            return pWeapon->HasUpgrade(static_cast<int>(eUpgradeType));
         }
     }
 
     // PC 0x653770.
     ZHM3WeaponUpgradeControl::ZHM3WeaponUpgradeControl(const char* psName, Glacier::ZBaseGeom* pBaseGeom)
-        : Glacier::ZGROUP(psName, pBaseGeom)
+        : ZGROUP(psName, pBaseGeom)
     {
         if (Glacier::g_pGameData != nullptr)
             static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_pWeaponUgradeControl = this;
@@ -92,43 +83,23 @@ namespace Hitman
     // PC 0x653820. The five upgrade weapons live contiguously and are indexed by EWeaponType.
     void ZHM3WeaponUpgradeControl::InitWeaponReferences()
     {
-        m_pCustomRifleSniperUpgradeWeapon = FindGeom("CustomRifleSniper", nullptr);
-        m_pCustomGunHardballerUpgradeWeapon = FindGeom("CustomGunHardballer", nullptr);
-        m_pCustomRifleAssaultUpgradeWeapon = FindGeom("CustomRifleAssault", nullptr);
-        m_pCusomSmgUpgradeWeapon = FindGeom("CustomSmg", nullptr);
-        m_pCustomRifleShotgunUpgradeWeapon = FindGeom("CustomRifleShotgun", nullptr);
-        Glacier::ZGEOM* apUpgradeWeapons[] = {
-            m_pCustomRifleSniperUpgradeWeapon, m_pCustomGunHardballerUpgradeWeapon,
-            m_pCustomRifleAssaultUpgradeWeapon, m_pCusomSmgUpgradeWeapon, m_pCustomRifleShotgunUpgradeWeapon};
-
-        for (int i = 0; i < 5; ++i)
+        const auto resolve = [this](Glacier::ZGEOM*& field, const char* name)
         {
-            ZASSERT(apUpgradeWeapons[i] != nullptr);
-            ZASSERT((apUpgradeWeapons[i]->GetObjectId() & ZHM3WeaponUpgradeWeapon::m_Mask) == ZHM3WeaponUpgradeWeapon::m_Id);
-        }
+            field = FindGeom(name, nullptr);
+            ZASSERT(field && (field->GetObjectId() & ZHM3WeaponUpgradeWeapon::m_Mask) == ZHM3WeaponUpgradeWeapon::m_Id);
+        };
+        resolve(m_pCustomRifleSniperUpgradeWeapon, "CustomRifleSniper");
+        resolve(m_pCustomGunHardballerUpgradeWeapon, "CustomGunHardballer");
+        resolve(m_pCustomRifleAssaultUpgradeWeapon, "CustomRifleAssault");
+        resolve(m_pCusomSmgUpgradeWeapon, "CustomSmg");
+        resolve(m_pCustomRifleShotgunUpgradeWeapon, "CustomRifleShotgun");
     }
 
     // PC 0x653350.
     ZHM3WeaponUpgrade* ZHM3WeaponUpgradeControl::GetUpgrade(EWeaponType weaponType, EUpgradeType upgradeType)
     {
-        auto* pGroup = static_cast<Glacier::ZGROUP*>(GetUpgradeWeapon(*this, weaponType));
-
-        for (Glacier::ZBaseGeom* pBaseGeom = pGroup->m_pGroupFirst; pBaseGeom != nullptr;
-             pBaseGeom = pBaseGeom->Next())
-        {
-            Glacier::ZGEOM* pGeom = pBaseGeom->GetGeom();
-            if (pGeom == nullptr ||
-                (pGeom->GetObjectId() & ZHM3WeaponUpgrade::m_Mask) != ZHM3WeaponUpgrade::m_Id)
-            {
-                continue;
-            }
-
-            auto* pUpgrade = static_cast<ZHM3WeaponUpgrade*>(pGeom);
-            if (pUpgrade->m_eType == upgradeType)
-                return pUpgrade;
-        }
-
-        return nullptr;
+        auto* pWeapon = static_cast<ZHM3WeaponUpgradeWeapon*>(GetUpgradeWeapon(*this, weaponType));
+        return pWeapon->GetUpgrade(upgradeType);
     }
 
     // PC 0x653A00.
@@ -179,12 +150,10 @@ namespace Hitman
 
         Glacier::RefRun cRun;
         pUpgrade->m_BoneIncludes->RunInitNxtRef(&cRun);
-        for (uint32_t* pEntry = pUpgrade->m_BoneIncludes->RunNxtRefPtr(&cRun); pEntry != nullptr;
-             pEntry = pUpgrade->m_BoneIncludes->RunNxtRefPtr(&cRun))
+        for (uint32_t ref = pUpgrade->m_BoneIncludes->RunNxtRef(&cRun); cRun;
+             ref = pUpgrade->m_BoneIncludes->RunNxtRef(&cRun))
         {
-            Glacier::ZGEOM* pGeom = Glacier::ZGEOM::RefToPtr(*pEntry);
-            if (pGeom == nullptr || pGeom->BaseGeom() == nullptr)
-                continue;
+            Glacier::ZGEOM* pGeom = Glacier::ZGEOM::RefToPtr(ref);
 
             const char* psBoneName = pGeom->BaseGeom()->m_Name;
             if (psBoneName == nullptr)
@@ -202,12 +171,10 @@ namespace Hitman
 
         Glacier::RefRun cRun;
         pUpgrade->m_BoneExcludes->RunInitNxtRef(&cRun);
-        for (uint32_t* pEntry = pUpgrade->m_BoneExcludes->RunNxtRefPtr(&cRun); pEntry != nullptr;
-             pEntry = pUpgrade->m_BoneExcludes->RunNxtRefPtr(&cRun))
+        for (uint32_t ref = pUpgrade->m_BoneExcludes->RunNxtRef(&cRun); cRun;
+             ref = pUpgrade->m_BoneExcludes->RunNxtRef(&cRun))
         {
-            Glacier::ZGEOM* pGeom = Glacier::ZGEOM::RefToPtr(*pEntry);
-            if (pGeom == nullptr || pGeom->BaseGeom() == nullptr)
-                continue;
+            Glacier::ZGEOM* pGeom = Glacier::ZGEOM::RefToPtr(ref);
 
             const char* psBoneName = pGeom->BaseGeom()->m_Name;
             if (psBoneName == nullptr)
@@ -266,13 +233,11 @@ namespace Hitman
         for (Glacier::ZBaseGeom* pBaseGeom = pGroup->m_pGroupFirst; pBaseGeom != nullptr; pBaseGeom = pBaseGeom->Next())
         {
             Glacier::ZGEOM* pGeom = pBaseGeom->GetGeom();
-            if (pGeom == nullptr)
-                continue;
-
-            if ((pGeom->GetObjectId() & ZHM3WeaponUpgrade::m_Mask) != ZHM3WeaponUpgrade::m_Id)
-                continue;
-
-            pOut->Add(reinterpret_cast<uint32_t>(pGeom));
+            const bool matches = pGeom
+                ? (pGeom->GetObjectId() & ZHM3WeaponUpgrade::m_Mask) == ZHM3WeaponUpgrade::m_Id
+                : pBaseGeom->IsDerivedFromStdObj(ZHM3WeaponUpgrade::m_Id);
+            if (matches)
+                pOut->Add(reinterpret_cast<uint32_t>(pBaseGeom->GetGeom()));
         }
     }
 
@@ -289,16 +254,10 @@ namespace Hitman
     }
 
 #   pragma region " --- RTTI --- "
-    DECLARE_GEOM_CLASS_IMPL(
-        ZHM3WeaponUpgradeControl,   // ClassName
-        Glacier::ZGROUP,            // BaseClass
-        0x009B1E38,                 // OldClassInfoAddr
-        "ZHM3WeaponUpgradeControl", // FactoryName
-        0x0,                        // FactoryNameAddr
-        nullptr,                    // FirstProperty (PC Info.First == nullptr)
-        0x0080FF1C,                 // PropertiesAddr
-        0x009B1E30,                 // IdAddr
-        0x009B1E34                  // MaskAddr
-    );
+    STATIC_CLASS_VAR_IMPL(ZHM3WeaponUpgradeControl, const char*, FactoryName, 0, "ZHM3WeaponUpgradeControl");
+    STATIC_CLASS_VAR_IMPL(ZHM3WeaponUpgradeControl, Glacier::RTP::ZPropertyInfo, Info, 0x80FF1C,
+        (Glacier::RTP::ZPropertyInfo{nullptr, &ZGROUP::Info, nullptr}));
+    DECLARE_ID_AND_MASK_IMPL(ZHM3WeaponUpgradeControl, 0x9B1E30, 0x9B1E34);
+    REGISTER_GLACIER_GEOM_CLASS(ZHM3WeaponUpgradeControl, ZGROUP, ZHM3WeaponUpgradeControl::m_TypeId, 0x9B1E80);
 #   pragma endregion
 }

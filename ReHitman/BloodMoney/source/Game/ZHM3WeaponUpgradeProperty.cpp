@@ -21,7 +21,7 @@ namespace Hitman
         return ZHM3WeaponUpgradeProperty::Info;
     }
 
-    // PC 0x804018 (PS2). The event must run late so it sees the fully applied weapon state.
+    // PC vtable slot 13 -> 0x5A5FB0, returns 5.
     Glacier::ZEventBase::EEventPriority ZHM3WeaponUpgradeProperty::GetEventPriority()
     {
         return Glacier::ZEventBase::PRIORITY_SuperHigh;
@@ -53,8 +53,7 @@ namespace Hitman
     // PC 0x652BD0. Reads the stat selected by m_eProperty from the custom weapon / its template.
     float ZHM3WeaponUpgradeProperty::GetValue(ZHM3ItemWeaponCustom* pWeapon)
     {
-        ZHM3ItemWeaponCustomTemplate* pTemplate = pWeapon->GetHM3WeaponTemplate();
-        ZASSERT(pTemplate != nullptr);
+        auto* pTemplate = static_cast<ZHM3ItemWeaponCustomTemplate*>(pWeapon->GetItemTemplate());
 
         switch (m_eProperty)
         {
@@ -72,9 +71,12 @@ namespace Hitman
             return pTemplate->GetImpact();
         case ePTRecoilX:
         case ePTRecoilY:
-            return pTemplate->GetRecoilStrengthY();
+            return pWeapon->GetRecoilStrengthY();
         case ePTRecoilXY:
-            return (pTemplate->GetRecoilStrengthY() + pTemplate->GetRecoilStrengthY()) * 0.5f;
+        {
+            const float recoil = pWeapon->GetRecoilStrengthY();
+            return (pWeapon->GetRecoilStrengthY() + recoil) * 0.5f;
+        }
         case ePTPrecisionDeg:
             return pWeapon->GetPrecisionDegrees();
         case ePTMuzzleVelocity:
@@ -134,49 +136,44 @@ namespace Hitman
     // PC 0x652E40. Writes the combined value back through the matching setter.
     void ZHM3WeaponUpgradeProperty::SetValue(ZHM3ItemWeaponCustom* pWeapon, float fValue)
     {
-        ZHM3ItemWeaponCustomTemplate* pTemplate = pWeapon->GetHM3WeaponTemplate();
-        ZASSERT(pTemplate != nullptr);
+        auto* pTemplate = static_cast<ZHM3ItemWeaponCustomTemplate*>(pWeapon->GetItemTemplate());
 
         switch (m_eProperty)
         {
         case ePTNearDamage:
             {
-                Glacier::ZItemTemplateAmmo* pAmmo = pWeapon->GetAmmoTemplate();
-                ZASSERT(pAmmo != nullptr);
-                pAmmo->m_fNearDamage = fValue;
+                pWeapon->SetNearDamage(fValue);
             }
             break;
         case ePTFarDamage:
             {
-                Glacier::ZItemTemplateAmmo* pAmmo = pWeapon->GetAmmoTemplate();
-                ZASSERT(pAmmo != nullptr);
-                pAmmo->m_fFarDamage = fValue;
+                pWeapon->SetFarDamage(fValue);
             }
             break;
         case ePTDamageMultiplier:
             pTemplate->m_fDamageMultiplier = fValue;
             break;
         case ePTNearRange:
-            pTemplate->m_fNearRange = fValue * 100.f;
+            pTemplate->SetNearRange(fValue);
             break;
         case ePTFarRange:
-            pTemplate->m_fFarRange = fValue * 100.f;
+            pTemplate->SetFarRange(fValue);
             break;
         case ePTImpact:
-            pTemplate->m_fImpact = fValue;
+            pTemplate->SetImpact(fValue);
             break;
         case ePTRecoilX:
-            pTemplate->m_fRecoilStrengthX = fValue;
+            pWeapon->SetRecoilStrengthX(fValue);
             break;
         case ePTRecoilY:
-            pTemplate->m_fRecoilStrengthY = fValue;
+            pWeapon->SetRecoilStrengthY(fValue);
             break;
         case ePTRecoilXY:
-            pTemplate->m_fRecoilStrengthX = fValue;
-            pTemplate->m_fRecoilStrengthY = fValue;
+            pWeapon->SetRecoilStrengthX(fValue);
+            pWeapon->SetRecoilStrengthY(fValue);
             break;
         case ePTPrecisionDeg:
-            pTemplate->m_fPrecisionDeg = fValue;
+            pWeapon->SetPrecisionDegrees(fValue);
             break;
         case ePTMuzzleVelocity:
             // The template stores the velocity scaled by 100.
@@ -184,15 +181,13 @@ namespace Hitman
             break;
         case ePTProjectilesPerMagazine:
             {
-                Glacier::ZItemTemplateAmmo* pAmmo = pWeapon->GetAmmoTemplate();
-                ZASSERT(pAmmo != nullptr);
-                pAmmo->m_lProjectilesPerMagazine = static_cast<int>(fValue);
+                pWeapon->SetProjectilesPerMagazine(static_cast<int>(fValue));
                 // Re-read the (now updated) magazine capacity into the live weapon.
                 pWeapon->SetProjectilesInMagazine(pWeapon->GetProjectilesPerMagazine());
             }
             break;
         case ePTShotsPerMinute:
-            pTemplate->m_fTimeBetweenShots = 60.f / fValue;
+            pTemplate->SetTimeBetweenShots(60.f / fValue);
             break;
         default:
             break;
@@ -240,32 +235,33 @@ namespace Hitman
         // The PC chain is laid out tail-first in memory; the head ("m_eProperty", PC 0x80910C) is the
         // FirstProperty passed to DEFINE_ROUT_CLASS. Game offset -> class offset = +4.
         static Glacier::RTP::ZDataProperty<float> Value{
-            .m_Node = {.m_Next = nullptr, .m_Name = "m_fValue", .m_Filter = 1},
+            .m_Node = {.m_Next = nullptr, .m_Name = nullptr, .m_Filter = 1},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_float,
             .m_Offset = CLASS_PROPERTY(ZHM3WeaponUpgradeProperty, m_fValue)};
 
         static Glacier::RTP::ZEnumProperty PropertyFunc{
-            .m_Node = {.m_Next = Value, .m_Name = "m_ePropertyFunc", .m_Filter = 1},
+            .m_Node = {.m_Next = Value, .m_Name = nullptr, .m_Filter = 1},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Enum,
             .m_Offset = CLASS_PROPERTY(ZHM3WeaponUpgradeProperty, m_ePropertyFunc),
             .m_Info = &PropertyFuncInfo};
 
         static Glacier::RTP::ZEnumProperty Property{
-            .m_Node = {.m_Next = PropertyFunc, .m_Name = "m_eProperty", .m_Filter = 1},
+            .m_Node = {.m_Next = PropertyFunc, .m_Name = nullptr, .m_Filter = 1},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Enum,
             .m_Offset = CLASS_PROPERTY(ZHM3WeaponUpgradeProperty, m_eProperty),
             .m_Info = &PropertyTypeInfo};
     }
 
-    DEFINE_ROUT_CLASS(
+    DEFINE_ROUT_CLASS_NAMED(
         ZHM3WeaponUpgradeProperty, // Class
         ZGEOM,                     // BaseClass
         WeaponUpgradeProperty,     // FactoryName
         32,                        // RoutCases
-        0,                         // Prio
+        1000,                      // Prio (PC 0x746ED0)
         0x00809124,                // PropertiesAddr (ZHM3WeaponUpgradeProperty::Info)
         cProperties::Property,     // FirstProperty
-        Glacier::ZEventBase        // SuperClass
+        Glacier::ZEventBase,       // SuperClass
+        nullptr                    // PC Info.Name
     );
 
     STATIC_CLASS_VAR_IMPL(ZHM3WeaponUpgradeProperty, Glacier::ZMessageResolver, m_msgApplyUpgrade, 0x009B1E24, {"ApplyWeaponUpgrade"});

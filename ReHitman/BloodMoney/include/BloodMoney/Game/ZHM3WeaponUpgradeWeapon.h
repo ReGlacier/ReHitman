@@ -5,12 +5,14 @@
 #include <Glacier/RTP/Base.h>
 #include <Glacier/Runtime/Macro.h>
 #include <Glacier/ZSTL/REFTAB.h>
+#include <BloodMoney/Game/Items/EUpgradeType.h>
 #include <cstdint>
 
 
 namespace Hitman
 {
     class ZHM3ItemWeaponCustom;
+    class ZHM3WeaponUpgrade;
 
     /**
      * @brief PC RTTI 0x79D0CC (147 vtable slots, identical to ZGROUP, so the class adds no
@@ -38,9 +40,11 @@ namespace Hitman
 
         // methods
         void ApplyDefaultBones(ZHM3ItemWeaponCustom* pCustomGun);
+        ZHM3WeaponUpgrade* GetUpgrade(EUpgradeType type); // PC 0x653350
 
         // data (total size is 0x50, base ZGROUP is 0x4C)
         Glacier::REFTAB* m_pDefaultBones; // +0x4C
     };
     RE_VERIFY_SIZE(ZHM3WeaponUpgradeWeapon, 0x50);
+    RE_VERIFY_OFFSET(ZHM3WeaponUpgradeWeapon, m_pDefaultBones, 0x4C);
 }

@@ -372,7 +372,7 @@ namespace Glacier
             };
 
             RTP::ZDataProperty<int32_t> CutSequencePrimIndex{
-                .m_Node = {.m_Next = nullptr, .m_Name = "m_PrimIndex", .m_Filter = 1},
+                .m_Node = {.m_Next = nullptr, .m_Name = nullptr, .m_Filter = 1},
                 .m_VirtualTable = &RTP::VirtualTables::Data_int,
                 .m_Offset = CLASS_PROPERTY(ZCutSequencePostFilterCollectionEvent, m_PrimIndex),
             };
@@ -1858,24 +1858,18 @@ namespace Glacier
     }
 
     ZCutSequencePostFilterCollectionEvent::ZCutSequencePostFilterCollectionEvent()
-        : m_PostfilterIndices(),
-          m_PrimIndex(0)
+        : m_PostfilterIndices()
     {
     }
 
     bool ZCutSequencePostFilterCollectionEvent::PostLoad(ISerializerStream& stream)
     {
         ZEventBase::PostLoad(stream);
-        if (m_PrimIndex && g_pRenderDll && g_pRenderDll->m_pPrimControl)
+        if (m_PrimIndex)
         {
-            const auto* pData = static_cast<const uint32_t*>(g_pRenderDll->m_pPrimControl->GetPrimData(m_PrimIndex));
-            if (pData)
-            {
-                for (uint32_t i = 0; i < pData[0]; ++i)
-                {
-                    m_PostfilterIndices.Add(pData[i + 1]);
-                }
-            }
+            const auto* data = static_cast<const int32_t*>(g_pRenderDll->m_pPrimControl->GetPrimData(m_PrimIndex));
+            for (int32_t i = 0; i < data[0]; ++i)
+                m_PostfilterIndices.Add(static_cast<uint32_t>(data[i + 1]));
         }
         return true;
     }
@@ -1884,7 +1878,7 @@ namespace Glacier
 
     uint32_t ZCutSequencePostFilterCollectionEvent::GetPostfilterIndex(int32_t index) const
     {
-        return index >= 0 && index < m_PostfilterIndices.Count() ? m_PostfilterIndices[index] : 0;
+        return m_PostfilterIndices.GetRefNr(index);
     }
 
     DEFINE_ROUT_CLASS(ZPostFilterEvent, ZCAMERA, PostFilter, 0x220, 0,
@@ -1897,6 +1891,6 @@ namespace Glacier
         0x0080DB20, Properties::AnimPostFilter, ZEventBase);
     DEFINE_ROUT_CLASS(ZPostFilterCollectionEvent, ZGEOM, PostFilterCollection, 0, 0,
         0x0080DBD8, Properties::CollectionPostFilter, ZEventBase);
-    DEFINE_ROUT_CLASS(ZCutSequencePostFilterCollectionEvent, ZCAMERA, CutSequencePostFilterCollection, 0, 0,
-        0x0080DBF8, Properties::CutSequencePrimIndex, ZEventBase);
+    DEFINE_ROUT_CLASS_NAMED(ZCutSequencePostFilterCollectionEvent, ZCAMERA, CutSequencePostFilterCollection, 0, 0,
+        0x0080DBF8, Properties::CutSequencePrimIndex, ZEventBase, nullptr);
 }

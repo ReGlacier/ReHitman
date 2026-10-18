@@ -3138,8 +3138,9 @@ namespace Glacier
                 ZASSERT(pEvent->m_pBaseGeom);
 
                 auto* pRout = static_cast<ZBaseConRout*>(pEvent);
-                ++const_cast<ZROUTCLASSINFO*>(pRout->m_pRoutClassInfo)->m_lSceneInstanceCount;
-                pEvent->RegisterInstance();
+                const uint32_t instanceCount =
+                    const_cast<ZROUTCLASSINFO*>(pRout->m_pRoutClassInfo)->m_lSceneInstanceCount++;
+                pEvent->RegisterInstance(instanceCount);
 
                 ZASSERT(pEvent->m_pBaseGeom);
             }

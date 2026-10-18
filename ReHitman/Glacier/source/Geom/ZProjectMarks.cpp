@@ -6,12 +6,118 @@
 
 namespace Glacier
 {
+    // PC 0x4F4D80. Pointer-backed arrays are supplied by each concrete mark class.
+    ZProjectMarks::ZProjectMarks(const char* name, ZBaseGeom* baseGeom)
+        : ZSTDOBJ(name, baseGeom)
+        , m_lMaxPersistentMarks(0)
+        , m_lMaxNrMarks(0)
+        , m_lMaxNrMarksTypes(0)
+        , m_lFrameCount(0)
+        , m_fFade(8.0f)
+        , m_fRemove(10.0f)
+        , m_lNrRemove(0)
+        , m_lNrActive(0)
+        , m_lWriteCount(0)
+        , m_lReadCount(0)
+        , m_lArrayIndex(0xFFFFFFFFu)
+        , m_bStoreUV(false)
+        , m_ttLastSeeableDecal(0)
+    {
+    }
+
+    ZProjectMarks::~ZProjectMarks() = default;
+
+    const RTP::ZPropertyInfo& ZProjectMarks::GetProperties() const { return ZSTDOBJ::Info; }
+    uint32_t ZProjectMarks::GetObjectId() const { return ZSTDOBJ::GetObjectId(); }
+    void ZProjectMarks::GetObjectIdAndMask(uint32_t& id, uint32_t& mask) const
+    {
+        ZSTDOBJ::GetObjectIdAndMask(id, mask);
+    }
+    ZGEOMCLASSINFO* ZProjectMarks::GetOldClassInfo() const { return ZSTDOBJ::GetOldClassInfo(); }
+
+    // PC 0x4F4DF0 / 0x4F5D20.
+    void ZProjectMarks::ClassInit()
+    {
+        EnableClassCall(16);
+        ZSTDOBJ::ClassInit();
+    }
+    void ZProjectMarks::ClassFrameUpdate() { UpdateActiveMarks(); }
+
+    // Native slots 118/119 are nullsub_4/nullsub_7.
+    void ZProjectMarks::SaveCleanup(bool) {}
+    void ZProjectMarks::CallBack(ZDecalCallBack*, uint32_t) {}
+    void ZProjectMarks::RunMark(int) {}
+
+    // PC 0x4F4E10 / 0x4F4E40.
+    void ZProjectMarks::FadeMark(uint32_t mark, float fade)
+    {
+        IDraw::Instance()->ModifyMark(m_pProjectMarksIds[mark], fade);
+    }
+    void ZProjectMarks::RemoveMark(uint32_t mark)
+    {
+        ZASSERT(m_pProjectMarksIds[mark] != 0);
+        IDraw::Instance()->RemoveMark(m_pProjectMarksIds[mark]);
+        m_pProjectMarksIds[mark] = 0;
+    }
+
+    // PC 0x4F5890. Persistent marks still run, but do not enter the fade/remove range.
+    void ZProjectMarks::UpdateActiveMarks()
+    {
+        const uint32_t write = m_lWriteCount;
+        const uint32_t read = m_lReadCount;
+        int32_t count = static_cast<int32_t>(write - read);
+        if (count < 0)
+            count += m_lMaxNrMarks;
+        const uint32_t persistentBegin = count > static_cast<int32_t>(m_lMaxPersistentMarks)
+            ? (write - m_lMaxPersistentMarks) & (m_lMaxNrMarks - 1) : read;
+
+        const auto frameAt = [](int32_t time)
+        {
+            return static_cast<int32_t>((61440LL * time) >> 10) >> 10;
+        };
+        const int32_t now = g_pSysInterface->FrameTime.secs;
+        m_lFrameCount = frameAt(now);
+        const int32_t removeBefore = frameAt(now - static_cast<int32_t>(m_fRemove * 1024.0f));
+        while (m_lReadCount != m_lWriteCount && m_lReadCount != persistentBegin)
+        {
+            const uint32_t mark = m_pActivePrims[m_lReadCount];
+            if (m_pStartFrame[mark] == 0)
+                m_pStartFrame[mark] = m_lFrameCount;
+            if (m_pStartFrame[mark] > removeBefore)
+                break;
+            ZASSERT(m_lNrRemove < m_lMaxNrMarks);
+            m_pRemovePrims[m_lNrRemove++] = mark;
+            RemoveMark(mark);
+            m_lReadCount = (m_lReadCount + 1) & (m_lMaxNrMarks - 1);
+        }
+
+        const int32_t fadeBefore = frameAt(now - static_cast<int32_t>(m_fFade * 1024.0f));
+        const int32_t fadeFrames = removeBefore - fadeBefore;
+        uint32_t cursor = m_lReadCount;
+        while (cursor != m_lWriteCount && cursor != persistentBegin)
+        {
+            const uint32_t mark = m_pActivePrims[cursor];
+            cursor = (cursor + 1) & (m_lMaxNrMarks - 1);
+            RunMark(mark);
+            if (m_pStartFrame[mark] == 0)
+                m_pStartFrame[mark] = m_lFrameCount;
+            if (m_pStartFrame[mark] <= fadeBefore)
+                FadeMark(mark, static_cast<float>(m_pStartFrame[mark] - fadeBefore) *
+                    (1.0f / static_cast<float>(fadeFrames)));
+        }
+        while (cursor != m_lWriteCount)
+        {
+            RunMark(m_pActivePrims[cursor]);
+            cursor = (cursor + 1) & (m_lMaxNrMarks - 1);
+        }
+    }
+
     // PC 0x4F4E80. True when enough time has passed since the last seeable decal and
     // stamps the current frame time.
     bool ZProjectMarks::IsTimeForSeeableDecal()
     {
         const TIMETYPE secs = g_pSysInterface->FrameTime;
-        if (static_cast<int>(secs - m_ttLastSeeableDecal) < static_cast<int>(m_fTimeBetweenVisibleMarks * 1024.0f))
+        if ((secs - m_ttLastSeeableDecal).secs < static_cast<int>(m_fTimeBetweenVisibleMarks * 1024.0f))
             return false;
         m_ttLastSeeableDecal = secs;
         return true;

@@ -150,7 +150,7 @@ namespace Glacier
         // Do nothing
     }
 
-    void ZEventBase::RegisterInstance()
+    void ZEventBase::RegisterInstance(uint32_t)
     {
         // Do nothing
     }
@@ -196,8 +196,7 @@ namespace Glacier
 
     void ZEventBase::EditorCommand(ZMSGID command, ZDATA args)
     {
-        // Do nothing, but original game contains weird print "INEDITOR"
-        printf("engine/geomsbase/baseevent.h:247 | INEDITOR\n");
+        ZASSERT(false);
     }
 
     void ZEventBase::Remove()

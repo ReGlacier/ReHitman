@@ -73,7 +73,7 @@ namespace Glacier
         virtual const char* EventName();
         virtual void ExpandBounds(ZMat3x3& mMat, ZVector3& vCen, ZVector3& vSize, ZBaseGeom* pBaseGeom);
         virtual void PreSaveGame();
-        virtual void RegisterInstance();
+        virtual void RegisterInstance(uint32_t instanceCount = 0);
         virtual void CheckPointSave(ZCheckPointBuffer&);
         virtual void CheckPointLoad(ZCheckPointBuffer&);
         virtual void Reset();

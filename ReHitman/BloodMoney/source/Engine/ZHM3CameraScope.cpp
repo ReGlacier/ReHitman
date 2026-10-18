@@ -103,9 +103,7 @@ namespace Hitman
 			ZHM3OverlayCameraClass* pOverlay = pMainCamera->m_pOverlayCamera;
 			ZASSERT(pOverlay);
 
-			pOverlay->SendCommand(pOverlay->m_pSniperShutter, pOverlay->m_msgActivate, nullptr);
-			pOverlay->m_bZoomShutterActive = true;
-			pOverlay->m_iChangeFOVStatus = 0;
+			pOverlay->StartZoomShutter();
 		}
 
 		// PC body of ZSDOwner::PlaySound on the right hand weapon template (ids 14/15).

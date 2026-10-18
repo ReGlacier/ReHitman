@@ -1,4 +1,6 @@
 #include <BloodMoney/Game/ZHitman3.h>
+#include <BloodMoney/Game/Actions/ZHitmanActionChargeHit.h>
+#include <BloodMoney/Game/Actions/ZHitmanWeaponReloadActions.h>
 #include <BloodMoney/Game/Actions/ZHitmanActionChangeClothesFromBundle.h>
 #include <BloodMoney/Game/Actions/ZHitmanActionChangeClothesFromBody.h>
 #include <BloodMoney/Game/Actions/ZHitmanActionBalconyJump.h>
@@ -40,6 +42,10 @@ namespace Hitman
         case 0x10000003u: return ZUniMemory::New<ZHitmanActionPushActor>(this);
         case 0x10000005u: return ZUniMemory::New<ZHitmanActionPickLock>(this);
         case 0x10000009u: return ZUniMemory::New<ZHitmanActionDropDeadBody>(this);
+        case 0x10000010u: case 0x10000011u: case 0x10000015u: case 0x10000016u:
+        case 0x10000017u: case 0x10000018u: case 0x10000029u: case 0x1000002Bu:
+        case 0x1000002Fu: case 0x10000040u: case 0x10000045u:
+            return ZUniMemory::New<ZHitmanActionChargeHit>(actionId);
         case 0x1000000Au: return ZUniMemory::New<ZHitmanActionHumanShield>(this);
         case 0x1000000Du: return ZUniMemory::New<ZHitmanActionHideWeapon>(this);
         case 0x1000000Fu: return ZUniMemory::New<ZHitmanActionUseKeyCard>(actionId, this);
@@ -58,6 +64,16 @@ namespace Hitman
         case 0x1000003Du: return ZUniMemory::New<ZHitmanBoxToElevator>(actionId);
         default: break;
         }
+        if (actionId == 12)
+        {
+            bool mirror = false;
+            if (GetLHandWeapon()) mirror = IsDualWeapon(GetLHandWeapon());
+            return ZUniMemory::New<ZHitmanActionReloadItem>(12,this,GetLHand(),m_LHandWeaponInfo.m_pAnimReloadWeapon,mirror);
+        }
+        if (actionId == 13)
+            return ZUniMemory::New<ZHitmanActionReloadItem>(13,this,GetRHand(),GetCurrentReloadAnimation(),false);
+        if (actionId == 14 || actionId == 15)
+            return ZUniMemory::New<ZHitmanActionChamberItem>(actionId,this,actionId==14?GetRHand():GetLHand());
         if (actionId == 5)
         {
             if (GetLHandWeapon() && IsDualWeapon(GetLHandWeapon()))

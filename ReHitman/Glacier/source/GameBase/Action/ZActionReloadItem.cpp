@@ -84,7 +84,7 @@ namespace Glacier
         else
             m_pCurrentReloadAnim = GetReloadAnim(static_cast<ZItemTemplateWeapon*>(pWeapon->GetItemTemplate()));
 
-        m_pActor->ClassCommand(g_pEngineData->RegisterZMsg("Reload", 0, __FILE__, __LINE__), nullptr);
+        m_pActor->SendCommand(g_pEngineData->RegisterZMsg("Reload", 0, __FILE__, __LINE__), nullptr, nullptr);
         m_bFinishInNextCycle = false;
         m_bFinishCycle = false;
         SetSingleLoadStartEnd();
@@ -93,7 +93,7 @@ namespace Glacier
 
     void ZActionReloadItem::Terminate()
     {
-        m_pActor->ClassCommand(g_pEngineData->RegisterZMsg("ReloadDone", 0, __FILE__, __LINE__), nullptr);
+        m_pActor->SendCommand(g_pEngineData->RegisterZMsg("ReloadDone", 0, __FILE__, __LINE__), nullptr, nullptr);
         if (auto* pWeapon = static_cast<ZItemWeapon*>(m_pHand->GetItem()))
             pWeapon->SetState(ITEMSTATE::eIS_NORMAL, nullptr);
     }
@@ -230,9 +230,12 @@ namespace Glacier
     {
         ZLnkAction::LoadSave(stream, bSaving);
         stream.Exchange("pGeom", m_pActor);
-        int32_t handId = m_pHand == &m_pActor->m_LHand ? 1 : 2;
+        int32_t handId = m_pHand == m_pActor->GetRHand() ? 1 : (m_pHand == m_pActor->GetLHand() ? 2 : 0);
+        if (bSaving) ZASSERT(handId != 0);
         stream.Exchange("handID", handId);
-        m_pHand = handId == 1 ? &m_pActor->m_LHand : &m_pActor->m_RHand;
+        if (handId == 1) m_pHand = m_pActor->GetRHand();
+        else if (handId == 2) m_pHand = m_pActor->GetLHand();
+        else ZASSERT(false);
         stream.Exchange("m_pAnimReloadRevolver", m_pAnimReloadRevolver);
         stream.Exchange("m_pAnimReloadPistol", m_pAnimReloadPistol);
         stream.Exchange("m_pAnimReloadSubMachineGun", m_pAnimReloadSubMachineGun);

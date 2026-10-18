@@ -13,6 +13,7 @@
 #include <BloodMoney/Game/Items/EHM3ItemType.h>
 #include <BloodMoney/Game/ZHM3MovementGuideList.h>
 #include <BloodMoney/Game/ZHM3ClothBundle.h>
+#include <BloodMoney/Game/ZHitman3AutoAim.h>
 
 namespace Glacier { class ZPostFilterAnimEvent; }
 
@@ -32,6 +33,9 @@ namespace Hitman
     class ZTie;
     struct ZTimeMultEffectControl : public Glacier::RTP::cBase
     {
+        ZTimeMultEffectControl(); // PC 0x5F9850
+        const Glacier::RTP::ZPropertyInfo& GetProperties() const override;
+        STATIC_CLASS_VAR(ZTimeMultEffectControl, Glacier::RTP::ZPropertyInfo, Info);
         float m_fOriginalTimeMult;
         float m_fWantedTimeMult;
         float m_fCurrentTimeMult;
@@ -120,6 +124,7 @@ namespace Hitman
         // family by testing it against each concrete HM3 class (templates first, then the
         // runtime items). Returns eHM3NoType for a null or unrecognised geom.
         EHM3ItemType GetItemType(Glacier::ZGEOM* pItem);
+        int32_t GetWeaponAmmoCount(Glacier::ZItemWeapon* weapon); // PC 0x618130
                 Glacier::ZREF IsItemInInventory(const char* itemName, bool templateName) const;
                 Glacier::ZItem* GetItemInInventory(EHM3ItemType type);
                 Glacier::ZItem* AddItemToInventory(Glacier::ZREF item); // PC 0x618550
@@ -230,6 +235,8 @@ namespace Hitman
         virtual void LoadObject(Glacier::IInputSerializerStream& stream);
         virtual void SaveObject(Glacier::IOutputSerializerStream& stream);
 
+        void Init(); // PC 0x62D540
+        static bool UseGameController();
         void SetMovementControlType(EMovementType eMovementType); // PC 0x62C360
 
         // members
@@ -256,6 +263,9 @@ namespace Hitman
     class ZHM3SegmentedLineColi
     {
     public:
+        ZHM3SegmentedLineColi(); // PC 0x65AFB0
+        void Update(); // PC 0x65AFE0
+
         Glacier::TIMETYPE m_fColiUpdateTime;
         float m_fDynamicTestDistance;
         bool m_bWorkColiStatic;
@@ -268,10 +278,14 @@ namespace Hitman
         float m_fColiLength;
         Glacier::ZVector3 m_vColiPos;
         Glacier::ZVector3 m_vColiNormal;
-        Glacier::ZBaseGeom* m_pColiGeom;
-        Glacier::ZBaseGeom* m_pWorkColiGeom;
+        Glacier::ZGEOM* m_pColiGeom;
+        Glacier::ZGEOM* m_pWorkColiGeom;
     };
     RE_VERIFY_SIZE(ZHM3SegmentedLineColi, 0x4C);
+    RE_VERIFY_OFFSET(ZHM3SegmentedLineColi, m_vStart, 0x10);
+    RE_VERIFY_OFFSET(ZHM3SegmentedLineColi, m_vEnd, 0x1C);
+    RE_VERIFY_OFFSET(ZHM3SegmentedLineColi, m_pColiGeom, 0x44);
+    RE_VERIFY_OFFSET(ZHM3SegmentedLineColi, m_pWorkColiGeom, 0x48);
 
     // PC 0x9B3B54, used as the accuracy denominator by PC 0x679B20.
     extern int32_t g_iProjectilesFired;
@@ -279,6 +293,36 @@ namespace Hitman
     class ZHM3WeaponsControl
     {
     public:
+        ZHM3WeaponsControl(); // PC 0x62E4C0
+        ~ZHM3WeaponsControl(); // PC 0x62E5A0; deliberately nonvirtual
+        void Init(); // PC 0x62E5C0
+        void ControlRecoil(); // PC 0x62F720
+        void AddRecoil(Glacier::ZVector2& result, const Glacier::ZVector2& scale); // PC 0x62F790
+        void ControlWeaponUse(); // PC 0x630E90
+        bool ControlUnarmedCombat(EHM3ItemType type); // PC 0x62EAF0
+        bool ControlSpecialWeapons(ZHM3ItemWeapon* weapon, ZHM3ItemTemplateWeapon* itemTemplate); // PC 0x62F890
+        void ControlWeapon(); // PC 0x6312E0
+        bool CanUseWeaponMovement() const; // PC 0x62EC40
+        bool CanUseWeaponStatus() const; // PC 0x62EC90
+        bool CanReloadWeapon() const; // PC 0x62EF70
+        bool HasClearMuzzle(); // PC 0x62ED30
+        void GetAimPosition(Glacier::ZVector3& position, ZHM3ItemWeapon* weapon); // PC 0x630FE0
+        void GetAutoAimPosition(Glacier::ZBaseGeom* target, Glacier::ZVector3& position); // PC 0x630870
+        void AimWeapon(ZHM3ItemWeapon* weapon, Glacier::ZVector3& position); // PC 0x62F660
+        void FireWeapon(ZHM3ItemWeapon* weapon); // PC 0x631120
+        void HoldAim(); // PC 0x631280
+        static Glacier::ZIKCALLBACK GetAimCallback();
+        static void __fastcall AimReady(Glacier::ZGEOM* geom, void*);
+        void ToggleScope(ZHM3ItemTemplateWeapon* itemTemplate); // PC 0x62E7A0
+        void EnterScope(ZHM3ItemTemplateWeapon* itemTemplate); // PC 0x62E6E0
+        void ToggleControllerScope(ZHM3ItemTemplateWeapon* itemTemplate); // PC 0x62E810
+        static bool CanInfectItem(class ZHM3Item* item, EHM3ItemType type); // PC 0x62EE70
+        void UpdateAimColi(); // PC 0x62F4B0
+        void UpdateAimingAtTarget(); // PC 0x630800
+        void GetPushCheckPoints(Glacier::ZGEOM* actor, Glacier::ZVector3& from,
+            Glacier::ZVector3& to, int32_t& direction); // PC 0x62E8A0
+        bool FallCheck(ZHM3Actor* actor, int32_t& direction); // PC 0x62E9C0
+
         // vtbl
         virtual void LoadObject(Glacier::IInputSerializerStream& stream);
         virtual void SaveObject(Glacier::IOutputSerializerStream& stream);
@@ -318,7 +362,7 @@ namespace Hitman
 
         struct WeaponInfo
         {
-            Glacier::ZLNKOBJ* m_pGround;
+            Glacier::ZGEOM* m_pGround;
             Glacier::Animation::Header* m_pAnimReloadWeapon;
             Glacier::Animation::Header* m_pAnimChamberWeapon;
             Glacier::Animation::Header* m_pAnimReloadOneHand;
@@ -326,6 +370,7 @@ namespace Hitman
 
         // PC 0x62F250; nonvirtual, shared by hand attachment and custom-weapon reload.
         void UpdateWeaponInfo(WeaponInfo* info, ZHM3ItemWeapon* weapon);
+        Glacier::Animation::Header* GetCurrentReloadAnimation(); // PC 0x62ECC0
 
         // members
         ZHitman3* m_pHitman;
@@ -345,6 +390,24 @@ namespace Hitman
     };
     RE_VERIFY_SIZE(ZHM3WeaponsControl, 0x50);
     RE_VERIFY_OFFSET(ZHM3WeaponsControl, m_pHitman, 0x4);
+    RE_VERIFY_OFFSET(ZHM3WeaponsControl, m_ttLastAttackTime, 0x08);
+    RE_VERIFY_OFFSET(ZHM3WeaponsControl, m_msgGetInventoryListPtr, 0x0C);
+    RE_VERIFY_OFFSET(ZHM3WeaponsControl, m_Flags, 0x0E);
+    RE_VERIFY_OFFSET(ZHM3WeaponsControl, m_RHandWeaponInfo, 0x10);
+    RE_VERIFY_OFFSET(ZHM3WeaponsControl, m_LHandWeaponInfo, 0x20);
+    RE_VERIFY_OFFSET(ZHM3WeaponsControl, m_iNumberOfAmmoClips, 0x30);
+    RE_VERIFY_OFFSET(ZHM3WeaponsControl, m_iProjectilesInMagazine, 0x34);
+    RE_VERIFY_OFFSET(ZHM3WeaponsControl, m_iPrevProjectilesInMagazine, 0x38);
+    RE_VERIFY_OFFSET(ZHM3WeaponsControl, m_iNrAmmoProjectiles, 0x3C);
+    RE_VERIFY_OFFSET(ZHM3WeaponsControl, m_pAimLastTarget, 0x40);
+    RE_VERIFY_OFFSET(ZHM3WeaponsControl, m_fTargetDistance, 0x44);
+    RE_VERIFY_OFFSET(ZHM3WeaponsControl, m_pSegAimColi, 0x48);
+    RE_VERIFY_OFFSET(ZHM3WeaponsControl, m_DualFlags, 0x4C);
+    RE_VERIFY_SIZE(ZHM3WeaponsControl::WeaponInfo, 0x10);
+    RE_VERIFY_OFFSET(ZHM3WeaponsControl::WeaponInfo, m_pGround, 0x00);
+    RE_VERIFY_OFFSET(ZHM3WeaponsControl::WeaponInfo, m_pAnimReloadWeapon, 0x04);
+    RE_VERIFY_OFFSET(ZHM3WeaponsControl::WeaponInfo, m_pAnimChamberWeapon, 0x08);
+    RE_VERIFY_OFFSET(ZHM3WeaponsControl::WeaponInfo, m_pAnimReloadOneHand, 0x0C);
 
     class ZHM3ActionControl
     {
@@ -464,6 +527,19 @@ namespace Hitman
         void GetObjectIdAndMask(uint32_t& id, uint32_t& mask) const override;
         Glacier::ZGEOMCLASSINFO* GetOldClassInfo() const override;
         ~ZHitman3() override;
+        void ClassInit() override;
+        void LoadObject(Glacier::IInputSerializerStream& stream) override;
+        void SaveObject(Glacier::IOutputSerializerStream& stream) override;
+        void ControlHands(); // PC 0x5EE940, nonvirtual
+        int32_t GetAmmoFor(Glacier::ZItemWeapon* weapon) override; // PC 0x5FD990
+        void SetAmmoFor(Glacier::ZItemWeapon* weapon, int amount) override; // PC 0x5FDAA0
+        void Reload(Glacier::ZItem* item) override; // PC 0x5FBBB0
+        void EnableControls() override; // PC 0x5EF680
+        Glacier::ZREF AttachRHandItem(Glacier::ZREF item) override; // PC 0x6006F0
+        Glacier::ZREF AttachLHandItem(Glacier::ZREF item) override; // PC 0x600760
+        void CallBackAimInPosition() override; // PC 0x5F79E0
+        void SetGroupPos(const float* matrix, const float* position) override; // PC 0x5F84A0
+        void RemoveAimTarget(float time, Glacier::ZIKCALLBACK callback) override; // PC 0x5EEE40
                 void ClassInit2() override;
                 void ClassFrameUpdate() override;
                         void CreateMovements() override;
@@ -504,6 +580,19 @@ namespace Hitman
         virtual void AttachItemToHitman(Glacier::ZItem* pItem);
 
         // methods
+        STATIC_CLASS_VAR_ARRAY(ZHitman3, Glacier::ZAnimVariationHandle, m_HitAnimHandles, 11);
+        bool CanEnterFirstPerson() const; // PC 0x5ED340
+        bool IsAutoAimEnabled() const; // PC 0x5ED6E0
+        void UpdateActorAimOffset(); // PC 0x5EBF80
+        void StartActionMelee(EHM3ItemType type); // PC 0x5EDC10..0x5EE1D0
+        void PrepareTwoHandedMelee(); // PC 0x602430
+        bool CanInjectActor(ZHM3Actor* actor, ZHM3ItemWeapon* weapon); // PC 0x5ECC60
+        bool CanInjectItem(class ZHM3Item* item, float& height); // PC 0x5F6C40
+        void StartActionUseSpecialWeapon(ZHM3ItemWeapon* weapon, ZHM3Actor* target); // PC 0x602470
+        void StartActionInjectItem(ZHM3ItemWeapon* weapon, class ZHM3Item* target, float height); // PC 0x5EE6D0
+        void StartActionPlaceBomb(ZHM3ItemWeapon* weapon); // PC 0x5F3060
+        void StartActionActivateRemoteBomb();
+        bool IsThereAnyPlantedBomb() const;
         bool IsIngameMenusAllowed(); // PC 0x5F6D90
         bool IsWeaponSelectionBlocked() const; // PC 0x5ED790
         bool IsInventoryItemUseBlocked(); // PC 0x5ECF50
@@ -650,9 +739,9 @@ namespace Hitman
         void OnActorBlowingHitmansCover(Glacier::ZREF rInspector); // PC 0x5EC430
 
         // Test only
-        ZTimeMultEffectControl* m_pTimeMultEffectControl;
+        ZTimeMultEffectControl* m_pTimeMultEffectControl = ZUniMemory::New<ZTimeMultEffectControl>();
         ZHM3Camera* m_pCameraControl;
-        ZHitman3AutoAim* m_pAutoAim;
+        ZHitman3AutoAim* m_pAutoAim = ZUniMemory::New<ZHitman3AutoAim>();
         bool m_bAutoAimEnabled;
         char _pad1[3];
         struct ZHM3MovementGuideToMatPos* m_pMovementGuideToMatPos;
