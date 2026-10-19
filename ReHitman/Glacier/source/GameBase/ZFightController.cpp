@@ -11,7 +11,6 @@
 #include <BloodMoney/Game/ZHM3HmAs.h>
 #include <BloodMoney/Game/ZClothTracker.h>
 #include <BloodMoney/Game/UI/ZOSD.h>
-#include <cstring>
 
 
 namespace Glacier
@@ -27,7 +26,8 @@ namespace Glacier
         auto styleval = static_cast<char>(style);
 
         stream.Exchange("rActor", rActor);
-        stream.Exchange("iChannel", iChannel);
+        // PC exchanges only the low byte; the remaining storage is unchanged.
+        stream.Exchange("iChannel", reinterpret_cast<char&>(iChannel));
         stream.Exchange("status", statusval);
         stream.Exchange("style", styleval);
         stream.Exchange("rTarget", rTarget);
@@ -42,7 +42,7 @@ namespace Glacier
         , m_PosManager()
     {
         pRadio = nullptr;
-        lUnknown30 = 0; // ???
+        m_fNextDisguiseTensionUpdateTime = 0.0f;
         iNrOfEngagedActors = 0;
         m_fLastRequestAssistanceTime = 0.0f;
     }
@@ -63,11 +63,11 @@ namespace Glacier
     bool ZFightController::PostLoad(ISerializerStream& stream)
     {
         bool bRes = ZEventBase::PostLoad(stream);
-        auto iCurrentAttackStyle = static_cast<char>(m_eCurrentAttackStyle);
 
         if (!stream.TestStreamFilter(1u << ISerializerStream::CONTENT_SavedGame))
             return bRes;
 
+        char iCurrentAttackStyle = 0;
         stream.Exchange("m_eCurrentAttackStyle", iCurrentAttackStyle);
         m_eCurrentAttackStyle = static_cast<eAttackStyle>(iCurrentAttackStyle);
 
@@ -105,19 +105,14 @@ namespace Glacier
             BalanceCombatStrength(aAttackers[0].rActor,
                 static_cast<int8_t>(aAttackers[0].iChannel), aAttackers[0].rTarget);
 
-            // PC 00656480 treats +0x30 as float seconds, despite its legacy
-            // uint32_t declaration. Copy the bits without changing the layout
-            // or violating aliasing rules.
-            float nextUpdateTime;
-            std::memcpy(&nextUpdateTime, &lUnknown30, sizeof(nextUpdateTime));
             const int32_t nextUpdateTicks = static_cast<int32_t>(
-                static_cast<int64_t>(static_cast<double>(nextUpdateTime) * 1024.0));
+                static_cast<int64_t>(static_cast<double>(m_fNextDisguiseTensionUpdateTime) * 1024.0));
             const int32_t now = g_pSysInterface->FrameTime.secs;
             if (now > nextUpdateTicks)
             {
                 const int32_t futureTicks = static_cast<int32_t>(static_cast<uint32_t>(now) + 2048u);
-                nextUpdateTime = static_cast<float>(static_cast<double>(futureTicks) * (1.0 / 1024.0));
-                std::memcpy(&lUnknown30, &nextUpdateTime, sizeof(nextUpdateTime));
+                m_fNextDisguiseTensionUpdateTime = static_cast<float>(
+                    static_cast<double>(futureTicks) * (1.0 / 1024.0));
 
                 auto* game = static_cast<Hitman::ZHM3GameData*>(g_pGameData);
                 auto* hitman = game->m_Hitman3;
@@ -497,9 +492,61 @@ namespace Glacier
 #   pragma region " --- RTTI --- "
     namespace cProperties
     {
-        // TODO: Finish me
+        using RadioProperty = RTP::ZDataProperty<ZActorCommunication*>;
+
+        static ZActorCommunication*& RadioStorage(RadioProperty* property, ZSerializableBase& object)
+        {
+            return *reinterpret_cast<ZActorCommunication**>(reinterpret_cast<uint8_t*>(&object)
+                + reinterpret_cast<uintptr_t>(property->m_Offset));
+        }
+
+        static void LoadRadio(RadioProperty* property, ISerializerStream& stream, ZSerializableBase& object)
+        {
+            ZREF ref = 0;
+            if (stream.TestStreamFilter(1u << ISerializerStream::CONTENT_SavedGame))
+                stream.Exchange(property->m_Node.m_Name, ref);
+            else
+            {
+                // Native 0x6A25E0 passes the exchanged string pointer's bits to the
+                // event resolver. This branch is not selected by the filter-2 node.
+                const char* name = nullptr;
+                stream.Exchange(property->m_Node.m_Name, name);
+                ref = static_cast<ZREF>(reinterpret_cast<uintptr_t>(name));
+            }
+            RadioStorage(property, object) = static_cast<ZActorCommunication*>(ZEventBase::RefToPtr(ref));
+        }
+
+        static void SaveRadio(RadioProperty* property, ISerializerStream& stream, ZSerializableBase& object)
+        {
+            // PC 0x6A3760 exchanges the stored pointer word directly, without GetRef.
+            uint32_t value = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(RadioStorage(property, object)));
+            stream.Exchange(property->m_Node.m_Name, value);
+        }
+
+        static RTP::tVirtualTable<RadioProperty> RadioTable{LoadRadio, SaveRadio};
+
+        static RTP::ZDataProperty<float> LastRequestAssistanceTime{
+            .m_Node = {nullptr, nullptr, 2},
+            .m_VirtualTable = &RTP::VirtualTables::Data_float,
+            .m_Offset = CLASS_PROPERTY(ZFightController, m_fLastRequestAssistanceTime)};
+
+        static RTP::ZDataProperty<int32_t> EngagedActorCount{
+            .m_Node = {LastRequestAssistanceTime, nullptr, 2},
+            .m_VirtualTable = &RTP::VirtualTables::Data_int,
+            .m_Offset = CLASS_PROPERTY(ZFightController, iNrOfEngagedActors)};
+
+        static RadioProperty Radio{
+            .m_Node = {EngagedActorCount, nullptr, 2},
+            .m_VirtualTable = &RadioTable,
+            .m_Offset = CLASS_PROPERTY(ZFightController, pRadio)};
+
+        static RTP::ZDataProperty<float> NextDisguiseTensionUpdateTime{
+            .m_Node = {Radio, nullptr, 2},
+            .m_VirtualTable = &RTP::VirtualTables::Data_float,
+            .m_Offset = CLASS_PROPERTY(ZFightController, m_fNextDisguiseTensionUpdateTime)};
     }
 
-    DEFINE_ROUT_CLASS(ZFightController, ZBoxPrimitive, FightController, 8, 0, 0x00814A50, nullptr, ZBoxPrimitive); // TODO: Finish RTTI props
+    DEFINE_ROUT_CLASS_NAMED(ZFightController, ZBoxPrimitive, FightController, 8, 0,
+        0x00814A50, cProperties::NextDisguiseTensionUpdateTime, ZEventBase, nullptr);
     #   pragma endregion
 }

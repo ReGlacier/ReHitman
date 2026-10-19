@@ -92,7 +92,7 @@ namespace Glacier
         void RequestAssistance(ZREF rActor, ZREF rTarget, int channel, float force);
 
         // members
-        uint32_t lUnknown30;
+        float m_fNextDisguiseTensionUpdateTime;
         ZActorCommunication* pRadio;
         sAttacker aAttackers[MAX_MEMBERS_NR];
         int32_t iNrOfEngagedActors;
@@ -101,4 +101,8 @@ namespace Glacier
         float m_fLastRequestAssistanceTime;
     };
     RE_VERIFY_SIZE(ZFightController, 0x534u); // Verified PC alloc
+    RE_VERIFY_OFFSET(ZFightController, m_fNextDisguiseTensionUpdateTime, 0x30);
+    RE_VERIFY_OFFSET(ZFightController, pRadio, 0x34);
+    RE_VERIFY_OFFSET(ZFightController, iNrOfEngagedActors, 0x4E8);
+    RE_VERIFY_OFFSET(ZFightController, m_fLastRequestAssistanceTime, 0x530);
 }
