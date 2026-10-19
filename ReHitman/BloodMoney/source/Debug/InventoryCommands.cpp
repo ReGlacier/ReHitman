@@ -275,8 +275,7 @@ namespace Hitman
             {
                 if (!m_Events || !m_Events->m_EventRefs || !m_Events->m_EventRefs->GetCapacity())
                     return nullptr;
-                auto** slot = m_Events->m_EventRefs->REF2Ptr(m_InventoryRef);
-                return slot && *slot == m_Inventory ? m_Inventory : nullptr;
+                return m_Events->ConvEventRefToPtr(m_InventoryRef) == m_Inventory ? m_Inventory : nullptr;
             }
 
             bool TargetOwner(ZREF owner) const

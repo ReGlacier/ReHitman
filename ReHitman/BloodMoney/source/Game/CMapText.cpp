@@ -39,46 +39,63 @@ namespace Hitman
         };
         static Glacier::ZEnumInfo AlignmentInfo{&AlignmentEntries[5], "EIconAlignment", sizeof(EIconAlignment)};
 
-        static Glacier::RTP::tVirtualTable<Glacier::RTP::ZVirtualProperty<Glacier::ZBitfield<EAnimMode>>> AnimationTable{
-            Glacier::RTP::LoadVirtualProperty<Glacier::ZBitfield<EAnimMode>>,
-            Glacier::RTP::SaveVirtualProperty<Glacier::ZBitfield<EAnimMode>>};
+        using AnimationProperty = Glacier::RTP::ZVirtualProperty<Glacier::ZBitfield<EAnimMode>>;
+
+        static void LoadAnimation(AnimationProperty* property, Glacier::ISerializerStream& stream,
+                                  Glacier::ZSerializableBase& object)
+        {
+            // PC 0x6A3500 uses PT_Bitfield and the CMapText enum descriptor, not PT_UInt32.
+            Glacier::ZBitfield<EAnimMode> animation;
+            stream.ExchangeBitfield(stream.GetToken(property->m_Node.m_Name), animation, AnimationInfo);
+            static_cast<CMapText&>(object).SetAnimation(animation);
+        }
+
+        static void SaveAnimation(AnimationProperty* property, Glacier::ISerializerStream& stream,
+                                  Glacier::ZSerializableBase& object)
+        {
+            Glacier::ZBitfield<EAnimMode> animation;
+            static_cast<CMapText&>(object).GetAnimation(animation);
+            stream.ExchangeBitfield(stream.GetToken(property->m_Node.m_Name), animation, AnimationInfo);
+        }
+
+        static Glacier::RTP::tVirtualTable<AnimationProperty> AnimationTable{LoadAnimation, SaveAnimation};
         static Glacier::RTP::tVirtualTable<Glacier::RTP::ZVirtualEnumProperty<EIconAlignment>> AlignmentTable{
             Glacier::RTP::LoadVirtualEnumProperty<EIconAlignment>,
             Glacier::RTP::SaveVirtualEnumProperty<EIconAlignment>};
 
         static Glacier::RTP::ZVirtualEnumProperty<EIconAlignment> IconAlignment{
-            .m_Node = {.m_Next = nullptr, .m_Name = "IconAlignment", .m_Filter = 1},
+            .m_Node = {.m_Next = nullptr, .m_Name = nullptr, .m_Filter = 1},
             .m_VirtualTable = &AlignmentTable,
             .m_Get = static_cast<void (CMapText::*)(EIconAlignment&)>(&CMapText::GetAlignment),
             .m_Set = static_cast<void (CMapText::*)(const EIconAlignment&)>(&CMapText::SetAlignment),
             .m_Info = &AlignmentInfo};
         static Glacier::RTP::ZVirtualProperty<float> Size{
-            .m_Node = {.m_Next = IconAlignment, .m_Name = "Size", .m_Filter = 1},
+            .m_Node = {.m_Next = IconAlignment, .m_Name = nullptr, .m_Filter = 1},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Virtual_float,
             .m_Get = static_cast<void (CMapText::*)(float&)>(&CMapText::GetSize),
             .m_Set = static_cast<void (CMapText::*)(const float&)>(&CMapText::SetSize)};
         static Glacier::RTP::ZVirtualProperty<bool> Rotate{
-            .m_Node = {.m_Next = Size, .m_Name = "Rotate", .m_Filter = 1},
+            .m_Node = {.m_Next = Size, .m_Name = nullptr, .m_Filter = 1},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Virtual_bool,
             .m_Get = static_cast<void (CMapText::*)(bool&)>(&CMapText::GetRotate),
             .m_Set = static_cast<void (CMapText::*)(const bool&)>(&CMapText::SetRotate)};
         static Glacier::RTP::ZVirtualProperty<bool> Visible{
-            .m_Node = {.m_Next = Rotate, .m_Name = "Visible", .m_Filter = 1},
+            .m_Node = {.m_Next = Rotate, .m_Name = nullptr, .m_Filter = 1},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Virtual_bool,
             .m_Get = static_cast<void (CMapText::*)(bool&)>(&CMapText::GetVisible),
             .m_Set = static_cast<void (CMapText::*)(const bool&)>(&CMapText::SetVisible)};
         static Glacier::RTP::ZVirtualProperty<Glacier::ZRTString> LocaleId{
-            .m_Node = {.m_Next = Visible, .m_Name = "LocaleId", .m_Filter = 1},
+            .m_Node = {.m_Next = Visible, .m_Name = nullptr, .m_Filter = 1},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Virtual_ZRTString,
             .m_Get = static_cast<void (CMapText::*)(Glacier::ZRTString&)>(&CMapText::GetLocaleId),
             .m_Set = static_cast<void (CMapText::*)(const Glacier::ZRTString&)>(&CMapText::SetLocaleId)};
         static Glacier::RTP::ZVirtualProperty<Glacier::ZBitfield<EAnimMode>> AnimMode{
-            .m_Node = {.m_Next = LocaleId, .m_Name = "AnimMode", .m_Filter = 1},
+            .m_Node = {.m_Next = LocaleId, .m_Name = nullptr, .m_Filter = 1},
             .m_VirtualTable = &AnimationTable,
             .m_Get = static_cast<void (CMapText::*)(Glacier::ZBitfield<EAnimMode>&)>(&CMapText::GetAnimation),
             .m_Set = static_cast<void (CMapText::*)(const Glacier::ZBitfield<EAnimMode>&)>(&CMapText::SetAnimation)};
         static Glacier::RTP::ZVirtualProperty<uint32_t> Color{
-            .m_Node = {.m_Next = AnimMode, .m_Name = "Color", .m_Filter = 1},
+            .m_Node = {.m_Next = AnimMode, .m_Name = nullptr, .m_Filter = 1},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Virtual_uint,
             .m_Get = static_cast<void (CMapText::*)(uint32_t&)>(&CMapText::GetColor),
             .m_Set = static_cast<void (CMapText::*)(const uint32_t&)>(&CMapText::SetColor)};
@@ -174,6 +191,6 @@ namespace Hitman
         m_TextInstance.iAlignment = static_cast<int8_t>(alignment);
     }
 
-    DEFINE_ROUT_CLASS(CMapText, ZGEOM, MapText, 0, 0, 0x00810A20,
-        cMapTextProperties::Color, Glacier::ZEventBase);
+    DEFINE_ROUT_CLASS_NAMED(CMapText, ZGEOM, MapText, 0, 0, 0x00810A20,
+        cMapTextProperties::Color, Glacier::ZEventBase, nullptr);
 }

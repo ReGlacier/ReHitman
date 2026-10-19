@@ -56,10 +56,11 @@ namespace Glacier
             char* m_pStoredStack{nullptr};
             void* m_pUserData;
         };
-        uint32_t m_bChanged : 1;
-        uint32_t m_bRunning : 1;
-        uint32_t m_lStoredStackLength : 26;
+        // PC packed word at +0x14; stored stack length is a count of DWORDs.
         uint32_t m_lPriority : 4;
+        uint32_t m_lStoredStackLength : 26;
+        uint32_t m_bRunning : 1;
+        uint32_t m_bChanged : 1;
         TIMETYPE m_tNextRun{};
     };
     RE_VERIFY_SIZE(ZScheduledEvent, 0x1C);

@@ -4,86 +4,69 @@
 #include <Glacier/Com/CCOMType.h>
 #include <Glacier/Com/CCOMTypeCast.h>
 #include <Glacier/Com/CCOMFormat.h>
+#include <Glacier/ZUniMemory.h>
 #include <cstring>
 
 using namespace Glacier;
 
 namespace Glacier { extern CCOMTypeCast CCOMTypeTable[18]; }
 
-static void InitCCOMTypeTable()
-{
-    auto& t = CCOMTypeTable;
-
-    t[0].eComType    = CCOM_TYPE_BOOL;
-    t[0].eCComFormat = CCOM_FORMAT_BOOL;
-    t[0].eLen        = sizeof(bool);
-
-    t[1].eComType    = CCOM_TYPE_CHAR;
-    t[1].eCComFormat = CCOM_FORMAT_CHAR;
-    t[1].eLen        = sizeof(char);
-
-    t[2].eComType    = CCOM_TYPE_INT32;
-    t[2].eCComFormat = CCOM_FORMAT_int32;
-    t[2].eLen        = sizeof(int);
-
-    t[3].eComType    = CCOM_TYPE_FLOAT;
-    t[3].eCComFormat = CCOM_FORMAT_FLOAT;
-    t[3].eLen        = sizeof(float);
-
-    t[4].eComType    = CCOM_TYPE_STRING;
-    t[4].eCComFormat = CCOM_FORMAT_CHAR;
-    t[4].eLen        = 0;
-
-    t[10].lLetters    = 'b' << 24;
-    t[10].lTypeLen    = 1;
-    t[10].eComType    = CCOM_TYPE_BOOL;
-    t[10].eCComFormat = CCOM_FORMAT_BOOL;
-    t[10].eLen        = sizeof(bool);
-
-    t[11].lLetters    = 'i' << 24;
-    t[11].lTypeLen    = 1;
-    t[11].eComType    = CCOM_TYPE_INT32;
-    t[11].eCComFormat = CCOM_FORMAT_int32;
-    t[11].eLen        = sizeof(int);
-
-    t[12].lLetters    = 'f' << 24;
-    t[12].lTypeLen    = 1;
-    t[12].eComType    = CCOM_TYPE_FLOAT;
-    t[12].eCComFormat = CCOM_FORMAT_FLOAT;
-    t[12].eLen        = sizeof(float);
-
-    t[13].lLetters    = 's' << 24;
-    t[13].lTypeLen    = 1;
-    t[13].eComType    = CCOM_TYPE_STRING;
-    t[13].eCComFormat = CCOM_FORMAT_CHAR;
-    t[13].eLen        = 0;
-}
 
 class CComReadTest : public ::testing::Test
 {
 protected:
     CComReadTest()
     {
-        InitCCOMTypeTable();
+        memcpy(m_TypeTableBefore, CCOMTypeTable, sizeof(m_TypeTableBefore));
     }
 
     void SetUp() override
     {
-        m_pCom = new CCom();
+        m_pCom = ZUniMemory::New<CCom>();
+        ExpectTypeTableUnchanged();
     }
 
     void TearDown() override
     {
-        delete m_pCom;
+        ZUniMemory::Delete(m_pCom);
         m_pCom = nullptr;
+        ExpectTypeTableUnchanged();
     }
 
+    void ExpectTypeTableUnchanged() const
+    {
+        for (int i = 0; i < 18; ++i)
+        {
+            SCOPED_TRACE(i);
+            const auto& before = m_TypeTableBefore[i];
+            const auto& after = CCOMTypeTable[i];
+            EXPECT_EQ(after.lLetters, before.lLetters);
+            EXPECT_EQ(after.lTypeLen, before.lTypeLen);
+            EXPECT_EQ(after.eComType, before.eComType);
+            EXPECT_EQ(after.eLen, before.eLen);
+            EXPECT_EQ(after.eCComFormat, before.eCComFormat);
+        }
+    }
+
+    CCOMTypeCast m_TypeTableBefore[18];
     CCom* m_pCom = nullptr;
 };
 
 // ---------------------------------------------------------------------------
 // Constructor
 // ---------------------------------------------------------------------------
+
+TEST_F(CComReadTest, FixtureRetainsNativeRefAndStringMappings)
+{
+    EXPECT_EQ(m_pCom->GetTypeCast(CCOM_TYPE_REF), &CCOMTypeTable[4]);
+    EXPECT_EQ(CCOMTypeTable[4].eComType, CCOM_TYPE_REF);
+    EXPECT_EQ(CCOMTypeTable[4].eLen, 4);
+    EXPECT_EQ(CCOMTypeTable[4].eCComFormat, CCOM_FORMAT_int32);
+    EXPECT_EQ(m_pCom->GetTypeCast(CCOM_TYPE_STRING), &CCOMTypeTable[10]);
+    EXPECT_EQ(m_pCom->GetTypeCast("strName"), &CCOMTypeTable[10]);
+    EXPECT_EQ(CCOMTypeTable[10].eComType, CCOM_TYPE_STRING);
+    EXPECT_EQ(m_pCom->GetTypeCast("sName"), nullptr);
+}
 
 TEST_F(CComReadTest, Constructor_BindsToNameAndCom)
 {
@@ -169,9 +152,9 @@ TEST_F(CComReadTest, OperatorFloat_MissingKeyReturnsZero)
 
 TEST_F(CComReadTest, OperatorCharPtr_ReadsString)
 {
-    m_pCom->SetVal("sName", "Agent 47");
+    m_pCom->SetVal("strName", "Agent 47");
 
-    CComRead reader = m_pCom->Get("sName");
+    CComRead reader = m_pCom->Get("strName");
     char* val = reader;
     ASSERT_NE(val, nullptr);
     EXPECT_STREQ(val, "Agent 47");

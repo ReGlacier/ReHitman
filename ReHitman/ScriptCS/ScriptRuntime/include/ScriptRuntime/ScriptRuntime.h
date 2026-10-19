@@ -41,10 +41,10 @@ typedef float (*EntryPoint_t)(void* pScriptState); /* float yield protocol */
 struct FUNCTIONCONTROLLER
 {
     EntryPoint_t      m_pEntryPoint;      /* +0x00 */
-    uint16_t          m_lInputSize;       /* +0x04 */
-    uint16_t          m_lDataSize;        /* +0x06 */
-    const char*       m_pName;            /* +0x08 */
-    uint16_t*         m_lStringOffsets;   /* +0x0C */
+    uint16_t          m_lFrameSize;               /* +0x04 */
+    uint16_t          m_lDataSize;                /* +0x06 */
+    uint16_t*         m_pSaveOffsets;             /* +0x08 */
+    const void*       m_pUnresolvedTrailingData;  /* +0x0C, identity unresolved */
 };
 
 /* STATECONTROLLER — one per state */
@@ -58,8 +58,8 @@ struct STATECONTROLLER
     const uint16_t m_lLevel;                          /* +0x14 */
     const uint16_t m_lScriptLevel;                    /* +0x16 */
     const STATECONTROLLER* m_pParent;                 /* +0x18 */
-    const char* m_pName;                              /* +0x1C */
-    uint16_t* m_lStringOffsets;                       /* +0x20 */
+    uint16_t* m_pSaveOffsets;                        /* +0x1C */
+    const void* m_pUnresolvedTrailingData;            /* +0x20, identity unresolved */
 };
 
 /* SAVEGAMESTATICS — 8 bytes */

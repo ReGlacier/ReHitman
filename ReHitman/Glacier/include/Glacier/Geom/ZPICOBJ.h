@@ -10,6 +10,8 @@ namespace Glacier
     class ZPICOBJ : public ZSTDOBJ
     {
     public:
+        ZPICOBJ(const char* name, ZBaseGeom* baseGeom);
+
         // vtbl
         virtual int ReadPixel(float const*,int *);
         virtual int ReadGlobalPixel(float const*,int *);
@@ -29,4 +31,11 @@ namespace Glacier
         REFTAB* m_prtMemPic;
     }; // Verified size 0x30
     RE_VERIFY_SIZE(ZPICOBJ, 0x30);
+    RE_VERIFY_OFFSET(ZPICOBJ, m_vScale, 0x10);
+    RE_VERIFY_OFFSET(ZPICOBJ, m_fOverrideSize, 0x1C);
+    RE_VERIFY_OFFSET(ZPICOBJ, m_bKeepInRam, 0x24);
+    RE_VERIFY_OFFSET(ZPICOBJ, m_bCreateTexture, 0x25);
+    RE_VERIFY_OFFSET(ZPICOBJ, m_bNibbleEnabled, 0x26);
+    RE_VERIFY_OFFSET(ZPICOBJ, m_lNrColors, 0x28);
+    RE_VERIFY_OFFSET(ZPICOBJ, m_prtMemPic, 0x2C);
 }

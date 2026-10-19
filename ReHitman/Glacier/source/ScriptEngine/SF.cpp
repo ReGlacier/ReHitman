@@ -2,7 +2,6 @@
 #include <Glacier/ScriptEngine/Globals.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <cstring>
-#include <cstdarg>
 
 
 namespace Glacier
@@ -14,19 +13,12 @@ namespace Glacier
 
     void SF_DebugPrint(const char* format, ...)
     {
-        char buffer[1024] { 0 };
-
-        va_list args;
-        va_start(args, format);
-        vsprintf(buffer, format, args);
-        va_end(args);
-
-        printf("ZScriptC : %s", buffer);
+        // PC InitializeScriptFunctions binds this slot to the empty sub_4715C0.
     }
 
     void SF_GetZDefine(const char* pName, void* pData, uint32_t lSize)
     {
-        // Yep, from PS2 (on PC do nothing)
+        // PC SF_GetZDefine (0x43BB00) clears the requested output.
         memset(pData, 0x0, lSize);
     }
 

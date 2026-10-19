@@ -3,6 +3,7 @@
 #include <Glacier/ReGlacier.h>
 #include <Glacier/ScriptEngine/Fwd.h>
 #include <Glacier/CBaseEvent.h>
+#include <Glacier/Runtime/Macro.h>
 #include <Glacier/Geom/ZGEOM.h>
 #include <Glacier/ZSTL/ZRTStringObject.h>
 #include <Glacier/ZSTL/TIMETYPE.h>
@@ -15,7 +16,7 @@ namespace Glacier
     {
     public:
         // static
-        STATIC_CLASS_VAR(ZScriptC, RTP::ZPropertyInfo, Info);
+        DECLARE_ROUT_CLASS(ZScriptC, ZGEOM, ScriptC, 0x1230, 0);
 
         // static
         static constexpr const char* Name = "ScriptC";

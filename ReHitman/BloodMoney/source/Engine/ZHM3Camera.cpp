@@ -1,5 +1,6 @@
 #include <BloodMoney/Engine/ZHM3Camera.h>
 #include <BloodMoney/Engine/ZHM3CameraBase.h>
+#include <BloodMoney/Engine/ZHM3CameraClassBase.h>
 #include <BloodMoney/Engine/ZHM3CameraBinocular.h>
 #include <BloodMoney/Engine/ZHM3CameraBullet.h>
 #include <BloodMoney/Engine/ZHM3CameraConsole.h>
@@ -313,6 +314,23 @@ namespace Hitman
             m_pCameraObservation->m_mMat = mMat;
             m_pCameraObservation->m_vPos = vPos;
         }
+    }
+
+    int ZHM3Camera::SetupDialogCamera(Glacier::ZREF listenerRef, Glacier::ZREF speakerRef)
+    {
+        m_pCameraDialog->m_rSpeaker = speakerRef;
+        m_pCameraDialog->m_rListener = listenerRef;
+        m_pCameraDialog->CalculateCameraPlacement();
+        m_pCameraDialog->m_fBlend1 = 0.0f;
+        m_pCameraDialog->m_fBlend2 = 0.0f;
+        m_pCameraDialog->m_fBlend3 = 0.0f;
+        m_pCameraDialog->m_fBlend4 = 0.0f;
+        return 0;
+    }
+
+    void ZHM3Camera::SwapDialogCameraActors()
+    {
+        m_pCameraDialog->SwapActors(true);
     }
 
     void ZHM3Camera::PushFOV(float fFov)
@@ -933,12 +951,46 @@ namespace Hitman
         m_pBaseGeom->SetRootTM(matrix, position);
     }
 
+    void ZHM3Camera::RejectCameraReferenceRead(Glacier::ZGEOMREF&)
+    {
+        // PC 0x4636F0: these scene references are write-only properties.
+        ZASSERT(false);
+    }
+
+    void ZHM3Camera::SetOverlayCameraProperty(const Glacier::ZGEOMREF& reference)
+    {
+        // PC 0x5DEFE0 requires a valid overlay camera.
+        Glacier::ZGEOM* geom = Glacier::ZGEOM::RefToPtr(reference.GetRef());
+        ZASSERT(geom && geom->IsDerivedFrom<ZHM3OverlayCameraClass>());
+        m_pOverlayCamera = geom && geom->IsDerivedFrom<ZHM3OverlayCameraClass>()
+            ? static_cast<ZHM3OverlayCameraClass*>(geom) : nullptr;
+    }
+
+    void ZHM3Camera::SetScopeCameraClassGeomProperty(const Glacier::ZGEOMREF& reference)
+    {
+        // PC 0x6A1310 accepts only ZHM3CameraClassBase-derived geometry (or null).
+        Glacier::ZGEOM* geom = Glacier::ZGEOM::RefToPtr(reference.GetRef());
+        m_pSecondaryCamera = geom && geom->IsDerivedFrom<ZHM3CameraClassBase>()
+            ? static_cast<ZHM3CameraClassBase*>(geom) : nullptr;
+    }
+
     namespace cProperties
     {
-        // PC BLOB 0x80FCC4..0x80FD3C. Offsets are relative to the RTP serializable
-        // subobject, exactly as stored by the shipped PC executable.
+        static Glacier::RTP::ZVirtualProperty<Glacier::ZGEOMREF> ScopeCameraClassGeom{
+            .m_Node = {.m_Next = nullptr, .m_Name = nullptr, .m_Filter = 1},
+            .m_VirtualTable = &Glacier::RTP::VirtualTables::Virtual_ZGEOMREF,
+            .m_Get = &ZHM3Camera::RejectCameraReferenceRead,
+            .m_Set = &ZHM3Camera::SetScopeCameraClassGeomProperty};
+
+        static Glacier::RTP::ZVirtualProperty<Glacier::ZGEOMREF> OverlayCamera{
+            .m_Node = {.m_Next = ScopeCameraClassGeom, .m_Name = nullptr, .m_Filter = 1},
+            .m_VirtualTable = &Glacier::RTP::VirtualTables::Virtual_ZGEOMREF,
+            .m_Get = &ZHM3Camera::RejectCameraReferenceRead,
+            .m_Set = &ZHM3Camera::SetOverlayCameraProperty};
+
+        // PC BLOB 0x80FCC4..0x80FD3C. Runtime-only nodes precede the two scene references.
         static Glacier::RTP::ZDataProperty<float> ExitTimer{
-            .m_Node = {.m_Next = nullptr, .m_Name = nullptr, .m_Filter = 2},
+            .m_Node = {.m_Next = OverlayCamera, .m_Name = nullptr, .m_Filter = 2},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_float,
             .m_Offset = CLASS_PROPERTY(ZHM3Camera, m_fExitTimer)};
 
@@ -1052,7 +1104,8 @@ namespace Hitman
 
 namespace Hitman
 {
-    DEFINE_ROUT_CLASS(
+    // PC Info bypasses ZBaseCamera's separate property chain.
+    DEFINE_ROUT_CLASS_NAMED(
         ZHM3Camera,
         ZCAMERA,
         HM3Camera,
@@ -1060,6 +1113,7 @@ namespace Hitman
         1001,
         0x0080FD50,
         &cProperties::Active.m_Node,
-        Glacier::ZBaseCamera
+        Glacier::ZEventBase,
+        nullptr
     );
 }

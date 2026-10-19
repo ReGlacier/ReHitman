@@ -31,6 +31,7 @@ namespace Hitman
     class ZHM3ItemAmmo;
     class ZHM3HmAs;
     class ZTie;
+    struct CEaseInOut;
     struct ZTimeMultEffectControl : public Glacier::RTP::cBase
     {
         ZTimeMultEffectControl(); // PC 0x5F9850
@@ -118,8 +119,10 @@ namespace Hitman
     RE_VERIFY_SIZE(ZStackArrayPlantedBombs, 0x10);
 
 	struct ZHM3Inventory
-	{
-        // methods
+		{
+	        ZHM3Inventory(); // PC 0x617DB0
+
+	        // methods
         // PC 0x6186E0. Resolves the HM3 item type of a geom that belongs to the HM3 item
         // family by testing it against each concrete HM3 class (templates first, then the
         // runtime items). Returns eHM3NoType for a null or unrecognised geom.
@@ -141,9 +144,11 @@ namespace Hitman
 	RE_VERIFY_SIZE(ZHM3Inventory, 0xC);
 
 	class ZHM3InputControl
-	{
-    public:
-        // types
+		{
+	    public:
+	        ZHM3InputControl(); // PC 0x617940
+
+	        // types
         struct MoveFlags
         {
             uint16_t m_bLeanLeft : 1;
@@ -198,6 +203,8 @@ namespace Hitman
     class ZHitman3ControlBase
     {
     public:
+        explicit ZHitman3ControlBase(ZHM3MovementControl* control);
+
         // PC 0x795EF0: fourteen slots, Update first; no virtual destructor.
         virtual void Update() = 0;
         virtual void Activate();
@@ -217,10 +224,122 @@ namespace Hitman
         ZHM3MovementControl* m_pControl;
     };
     RE_VERIFY_SIZE(ZHitman3ControlBase, 0x10);
-    struct ZHitman3ControlMouseStrafe : ZHitman3ControlBase {};
-    struct ZHitman3ControlMouse : ZHitman3ControlBase {};
-    struct ZHitman3ControlConsoleStrafe : ZHitman3ControlBase {};
-    struct ZHitman3ControlConsole : ZHitman3ControlBase {};
+    RE_VERIFY_OFFSET(ZHitman3ControlBase, m_vMove, 0x4);
+    RE_VERIFY_OFFSET(ZHitman3ControlBase, m_pControl, 0xC);
+    class ZHitman3ControlMouseBase : public ZHitman3ControlBase
+    {
+    public:
+        explicit ZHitman3ControlMouseBase(ZHM3MovementControl* control);
+        void Update() override; // PC 0x4715C0, native no-op
+        void Activate() override; // PC 0x62CA50
+        void UpdateMovementSpeedMult() override; // PC 0x62D6F0
+        void SetMovementSpeedPrc(float speed); // PC 0x62C2E0, nonvirtual
+
+        int32_t m_iMovementSpeedStep; // 0x10
+        float m_fWantedMovementSpeedPrc; // 0x14
+    };
+    RE_VERIFY_SIZE(ZHitman3ControlMouseBase, 0x18);
+    RE_VERIFY_OFFSET(ZHitman3ControlMouseBase, m_iMovementSpeedStep, 0x10);
+    RE_VERIFY_OFFSET(ZHitman3ControlMouseBase, m_fWantedMovementSpeedPrc, 0x14);
+
+    // Non-polymorphic secondary base; its owner pointer is the whole subobject.
+    struct ZHitman3ControlTurnCalcFacingBase
+    {
+        explicit ZHitman3ControlTurnCalcFacingBase(ZHM3MovementControl* control);
+        void CalcFacing(Glacier::ZVector3& direction, float alignment); // PC 0x62C790
+        void AdjustFacingToMovement(const Glacier::ZVector2& input, Glacier::ZVector3& direction); // PC 0x62C950
+        void SetNoTurnStrafeStatus(const Glacier::ZVector3& direction); // PC 0x62D220
+
+        ZHitman3* m_pHitman;
+    };
+    RE_VERIFY_SIZE(ZHitman3ControlTurnCalcFacingBase, 0x4);
+
+    class ZHitman3ControlMouseStrafe : public ZHitman3ControlMouseBase
+    {
+    public:
+        explicit ZHitman3ControlMouseStrafe(ZHM3MovementControl* control);
+        void Update() override; // PC 0x62D830
+        void SetHitmanMovementStatus() override; // PC 0x62CAA0
+        void SetTurnSpeed(float speed) override; // PC 0x62CC80
+        void GetCameraVector(Glacier::ZVector3& vector) override; // PC 0x62D060
+        float GetRecoilScaleX() override; // PC 0x62CA80
+        float GetRecoilScaleY() override; // PC 0x62CA90
+        void UpdateTurn(); // PC 0x62CAB0
+        void UpdateMove(); // PC 0x62CC20
+    };
+    RE_VERIFY_SIZE(ZHitman3ControlMouseStrafe, 0x18);
+
+    class ZHitman3ControlMouse : public ZHitman3ControlMouseBase, public ZHitman3ControlTurnCalcFacingBase
+    {
+    public:
+        explicit ZHitman3ControlMouse(ZHM3MovementControl* control); // PC 0x62CCF0
+        void Update() override; // PC 0x62D840
+        void SetHitmanMovementStatus() override; // PC 0x62D950
+        void SetTurn(Glacier::ZVector2& turn) override; // PC 0x62CF60
+        void UpdateTurn(); // PC 0x62CD50
+        void SetStrafeMovementStatus(); // PC 0x62CE10
+        void UpdateIdleFacing(); // PC 0x62CEB0
+
+        float m_fMoveLength; // 0x1C
+        float m_fMoveAngle; // 0x20
+    };
+    RE_VERIFY_SIZE(ZHitman3ControlMouse, 0x24);
+    RE_VERIFY_OFFSET(ZHitman3ControlMouse, m_pHitman, 0x18);
+    RE_VERIFY_OFFSET(ZHitman3ControlMouse, m_fMoveLength, 0x1C);
+    RE_VERIFY_OFFSET(ZHitman3ControlMouse, m_fMoveAngle, 0x20);
+
+    class ZHitman3ControlConsoleStrafe : public ZHitman3ControlBase
+    {
+    public:
+        explicit ZHitman3ControlConsoleStrafe(ZHM3MovementControl* control);
+        void Update() override; // PC 0x62E1A0, shared tail 0x62CF70
+        void SetTurn(Glacier::ZVector2& turn) override; // PC 0x62D0A0
+        void GetCameraVector(Glacier::ZVector3& vector) override; // PC 0x62D060
+        void UpdateTurn(); // PC 0x62DAB0
+
+        Glacier::ZVector2 m_vStickMove; // 0x10
+        float m_fMoveLength; // 0x18
+        float m_fMoveAngle; // 0x1C
+        Glacier::ZVector2 m_vStickTurn; // 0x20
+        float m_fTurnLength; // 0x28
+        float m_fTurnAngle; // 0x2C
+    };
+    RE_VERIFY_SIZE(ZHitman3ControlConsoleStrafe, 0x30);
+    RE_VERIFY_OFFSET(ZHitman3ControlConsoleStrafe, m_vStickMove, 0x10);
+    RE_VERIFY_OFFSET(ZHitman3ControlConsoleStrafe, m_fMoveLength, 0x18);
+    RE_VERIFY_OFFSET(ZHitman3ControlConsoleStrafe, m_fMoveAngle, 0x1C);
+    RE_VERIFY_OFFSET(ZHitman3ControlConsoleStrafe, m_vStickTurn, 0x20);
+    RE_VERIFY_OFFSET(ZHitman3ControlConsoleStrafe, m_fTurnLength, 0x28);
+    RE_VERIFY_OFFSET(ZHitman3ControlConsoleStrafe, m_fTurnAngle, 0x2C);
+
+    class ZHitman3ControlConsole : public ZHitman3ControlBase, public ZHitman3ControlTurnCalcFacingBase
+    {
+    public:
+        explicit ZHitman3ControlConsole(ZHM3MovementControl* control); // PC 0x62D100
+        void Update() override; // PC 0x62DBB0
+        void SetHitmanMovementStatus() override; // PC 0x62E370
+        void SetTurn(Glacier::ZVector2& turn) override; // PC 0x62D3E0
+        void UpdateTurn(); // PC 0x62D160
+        void UpdateIdleFacing(); // PC 0x62D330
+        void SetStrafeMovementStatus(); // PC 0x62DCE0
+
+        Glacier::ZVector2 m_vStickMove; // 0x14
+        float m_fMoveLength; // 0x1C
+        float m_fMoveAngle; // 0x20
+        Glacier::TIMETYPE m_ttLastTurn; // 0x24
+    };
+    RE_VERIFY_SIZE(ZHitman3ControlConsole, 0x28);
+    RE_VERIFY_OFFSET(ZHitman3ControlConsole, m_pHitman, 0x10);
+    RE_VERIFY_OFFSET(ZHitman3ControlConsole, m_vStickMove, 0x14);
+    RE_VERIFY_OFFSET(ZHitman3ControlConsole, m_fMoveLength, 0x1C);
+    RE_VERIFY_OFFSET(ZHitman3ControlConsole, m_fMoveAngle, 0x20);
+    RE_VERIFY_OFFSET(ZHitman3ControlConsole, m_ttLastTurn, 0x24);
+
+    // Shared native input state, also consumed by the scope camera.
+    STATIC_GLOBAL_CLASS_INSTANCE(float, g_fHitmanControlTurnX); // PC 0x9B112C
+    STATIC_GLOBAL_CLASS_INSTANCE(float, g_fHitmanControlTurnY); // PC 0x9B1130
+    STATIC_GLOBAL_CLASS_INSTANCE(float, g_fHitmanControlZoomTurnFactor); // PC 0x802B20
+    STATIC_GLOBAL_CLASS_INSTANCE(int32_t, g_iHitmanMouseUpdateCamera); // PC 0x802B1C
 
 	enum EMovementType : int
 	{
@@ -235,6 +354,10 @@ namespace Hitman
         virtual void LoadObject(Glacier::IInputSerializerStream& stream);
         virtual void SaveObject(Glacier::IOutputSerializerStream& stream);
 
+        ZHM3MovementControl(); // PC 0x62DE20
+        ~ZHM3MovementControl(); // PC 0x62D4F0, nonvirtual
+        void CreateControls(); // PC 0x62D570
+        double GetMovementSpeedPrc() const; // PC 0x62C3E0
         void Init(); // PC 0x62D540
         static bool UseGameController();
         void SetMovementControlType(EMovementType eMovementType); // PC 0x62C360
@@ -256,7 +379,7 @@ namespace Hitman
         bool m_bForceFaceCamera;
         RE_ADD_PADDING(1);
         float m_fTurnToWalkAngle;
-        struct CEaseInOut* m_pTurnEaseInOut;
+        CEaseInOut* m_pTurnEaseInOut;
     };
     RE_VERIFY_SIZE(ZHM3MovementControl, 0x48);
 
@@ -518,6 +641,10 @@ namespace Hitman
         };
         RE_VERIFY_SIZE(SForceFlags, 0x2);
 
+        ZHitman3(const char* name, Glacier::ZBaseGeom* baseGeom); // PC 0x603460
+        void Initialize(); // PC 0x5F9CF0, nonvirtual
+        void ControlBody() override; // PC slot 380, 0x5F87E0
+
         // PC registration 0x7457D0; identity is distinct from ZPlayer.
         DECLARE_GEOM_CLASS(ZHitman3, 0x2003E8u);
         const Glacier::RTP::ZPropertyInfo& GetProperties() const override;
@@ -599,6 +726,8 @@ namespace Hitman
         bool IsDropThrowItemAllowed(Glacier::ZItem* item) const; // PC 0x5F4E20
         void UpdateActionControl(); // PC 0x5EBF40
         void UseItem(Glacier::ZItem* item); // PC 0x5EC480
+        void CancelSuitcasePackUnpack(); // PC 0x5EC070, nonvirtual
+        void ClearLinkedActions(); // PC 0x5F3960 -> 0x653DB0, nonvirtual
         bool CanUseMovementGuides() const;       // PC 0x5ECE50
         bool HasBlockedMovementAction() const;  // PC 0x5ED7E0
         bool CheckActionQueueForId(uint32_t actionId) const;
@@ -738,14 +867,13 @@ namespace Hitman
         bool StartActionPlayAnim(Glacier::Animation::Header* animation, int flags = 0); // PC 0x5EE650
         void OnActorBlowingHitmansCover(Glacier::ZREF rInspector); // PC 0x5EC430
 
-        // Test only
-        ZTimeMultEffectControl* m_pTimeMultEffectControl = ZUniMemory::New<ZTimeMultEffectControl>();
+        ZTimeMultEffectControl* m_pTimeMultEffectControl;
         ZHM3Camera* m_pCameraControl;
-        ZHitman3AutoAim* m_pAutoAim = ZUniMemory::New<ZHitman3AutoAim>();
+        ZHitman3AutoAim* m_pAutoAim;
         bool m_bAutoAimEnabled;
         char _pad1[3];
         struct ZHM3MovementGuideToMatPos* m_pMovementGuideToMatPos;
-        struct ZHM3MovementGuideList* m_pMovementGuideList = ZUniMemory::New<ZHM3MovementGuideList>();
+        struct ZHM3MovementGuideList* m_pMovementGuideList;
         unsigned int m_CurrentStatusExtended;
         unsigned int m_LastStatusExtended;
         unsigned int m_LastStatus;

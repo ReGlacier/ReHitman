@@ -25,9 +25,9 @@
 /* Shared strings blob / savegame statics (PC 0x100433F0)             */
 /* ================================================================== */
 
-/* The root state's m_lStringOffsets and the creator's m_pSaveGameStatics
- * point at the SAME bytes in PC (0x100433F0): one SGST_END terminator
- * { type 5, size 0 } doubles as the (empty) string-offset table. */
+/* Shared blob retained by the existing root-state trailing slot and creator
+ * statics initializer. The trailing slot's identity is unresolved; save/fixup
+ * descriptors are m_pSaveOffsets at +0x1C, not that trailing slot at +0x20. */
 uint16_t Alllevels_Levelcontrol_OffsetStrings[] =
 {
     0x0005, 0x0000, 0x0000, 0x0000
@@ -87,8 +87,9 @@ const FUNCTIONCONTROLLER Alllevels_Levelcontrol_MissioncompletedFUNCTIONCONTROLL
     0x14, 0x00, NULL, NULL
 };
 
-/* Missionfailed FC (PC 0x10043470). PC m_lStringOffsets = 0x100459E4
- * (string-offset table for the imported reason text) — not representable. */
+/* Missionfailed FC (PC 0x10043470). The old +0x0C trailing-word annotation
+ * was 0x100459E4; its identity is unresolved. The verified descriptor slot
+ * is +0x08. Existing aggregate positions are retained. */
 const FUNCTIONCONTROLLER Alllevels_Levelcontrol_MissionfailedFUNCTIONCONTROLLER =
 {
     (EntryPoint_t)Alllevels_Levelcontrol_Missionfailed,

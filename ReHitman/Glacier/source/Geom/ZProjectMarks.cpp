@@ -3,6 +3,8 @@
 #include <Glacier/Render/Draw/IDraw.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/ZUniAssert.h>
+#include <bit>
+#include <limits>
 
 namespace Glacier
 {
@@ -117,7 +119,19 @@ namespace Glacier
     bool ZProjectMarks::IsTimeForSeeableDecal()
     {
         const TIMETYPE secs = g_pSysInterface->FrameTime;
-        if ((secs - m_ttLastSeeableDecal).secs < static_cast<int>(m_fTimeBetweenVisibleMarks * 1024.0f))
+        // PC 0x4F4E80 compares the low dword of __ftol2's signed 64-bit result.
+        const double ticks = static_cast<double>(m_fTimeBetweenVisibleMarks) * TIMETYPE::kTicksPerSecond;
+        constexpr int64_t integerIndefinite = (std::numeric_limits<int64_t>::min)();
+        constexpr double minInt64 = static_cast<double>(integerIndefinite);
+        constexpr double maxInt64Exclusive = -minInt64;
+        // x87 FISTP yields integer-indefinite on NaN/overflow; +2^63 is outside int64_t.
+        int64_t truncated = integerIndefinite;
+        if (ticks >= minInt64 && ticks < maxInt64Exclusive)
+            truncated = static_cast<int64_t>(ticks);
+        const int32_t interval = std::bit_cast<int32_t>(static_cast<uint32_t>(truncated));
+        const int32_t elapsed = std::bit_cast<int32_t>(
+            static_cast<uint32_t>(secs.secs) - static_cast<uint32_t>(m_ttLastSeeableDecal.secs));
+        if (elapsed < interval)
             return false;
         m_ttLastSeeableDecal = secs;
         return true;

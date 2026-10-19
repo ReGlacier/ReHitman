@@ -1,14 +1,14 @@
 #pragma once
 
 #include <Glacier/Runtime/Macro.h>
-#include <Glacier/ZSTL/ZRTStringObject.h>
+#include <Glacier/ZREF.h>
 #include <BloodMoney/Engine/ZHM3CameraBase.h>
 
 namespace Hitman
 {
-	/// PC hm3camera.cpp. Scripted dialog camera: the cutscene system fills the path
-	/// points/matrices/blends through the RTP properties, the class only reports the
-	/// interpolated matrix/position and swaps the main FOV while active.
+	/// PC hm3camera.cpp. Actor-based dialog camera with collision-tested shot selection.
+	/// UpdateCameraPosition reports the prepared listener-to-speaker shot; switching
+	/// speakers exchanges the actor refs and recomputes both shot transforms.
 	/// Primary vtable `0x78ECDC` (11 slots), cBase vtable `0x78ECA4` (13 slots).
 	class ZHM3CameraDialog : public ZHM3CameraBase
 	{
@@ -28,33 +28,38 @@ namespace Hitman
 
 		//methods
 		ZHM3CameraDialog(ZHM3Camera* pMainCamera);
+		void CalculateCameraPlacement(); // PC 0x5E7CC0
+		void SwapActors(bool bRecalculate); // PC 0x5E8160
 
 		//data
 		bool m_bActive;                 //0x20 set by Activate/Deactivate
 		RE_ADD_PADDING(3);
 		RE_ADD_PADDING(8);              //0x24..0x2B unused on PC (no property, never written)
-		Glacier::ZRTString m_szId1;     //0x2C zeroed by the PC ctor, name/id ref
-		Glacier::ZRTString m_szId2;     //0x30 zeroed by the PC ctor, name/id ref
-		Glacier::Vector3 m_vPathPoint1; //0x34 spline control point
+		Glacier::ZREF m_rListener;      //0x2C actor ref, zeroed by the PC ctor
+		Glacier::ZREF m_rSpeaker;       //0x30 actor ref, zeroed by the PC ctor
+		Glacier::Vector3 m_vPathPoint1; //0x34 serialized vector; not used by PC placement
 		Glacier::Vector3 m_vPathPoint2; //0x40
 		Glacier::Vector3 m_vPathPoint3; //0x4C
 		Glacier::Vector3 m_vPathPoint4; //0x58
-		Glacier::Matrix3x3 m_mStartMat; //0x64 orientation reported by UpdateCameraPosition
-		Glacier::Matrix3x3 m_mEndMat;   //0x88
-		Glacier::Vector3 m_vPos;        //0xAC position reported by UpdateCameraPosition
-		Glacier::Vector3 m_vLookPos;    //0xB8
+		Glacier::Matrix3x3 m_mMat;        //0x64 current shot orientation
+		Glacier::Matrix3x3 m_mReverseMat; //0x88 reverse shot orientation
+		Glacier::Vector3 m_vPos;          //0xAC current shot position
+		Glacier::Vector3 m_vReversePos;   //0xB8 reverse shot position, not a look-at point
 		float m_fBlend1;                //0xC4
 		float m_fBlend2;                //0xC8
 		float m_fBlend3;                //0xCC
 		float m_fBlend4;                //0xD0
 	};
 	RE_VERIFY_SIZE(ZHM3CameraDialog, 0xD4);
-	RE_VERIFY_OFFSET(ZHM3CameraDialog, m_szId1, 0x2C);
+	RE_VERIFY_OFFSET(ZHM3CameraDialog, m_rListener, 0x2C);
+		RE_VERIFY_OFFSET(ZHM3CameraDialog, m_rSpeaker, 0x30);
 	RE_VERIFY_OFFSET(ZHM3CameraDialog, m_vPathPoint1, 0x34);
-	RE_VERIFY_OFFSET(ZHM3CameraDialog, m_mStartMat, 0x64);
-	RE_VERIFY_OFFSET(ZHM3CameraDialog, m_mEndMat, 0x88);
+	RE_VERIFY_OFFSET(ZHM3CameraDialog, m_mMat, 0x64);
+	RE_VERIFY_OFFSET(ZHM3CameraDialog, m_mReverseMat, 0x88);
 	RE_VERIFY_OFFSET(ZHM3CameraDialog, m_vPos, 0xAC);
-	RE_VERIFY_OFFSET(ZHM3CameraDialog, m_vLookPos, 0xB8);
+	RE_VERIFY_OFFSET(ZHM3CameraDialog, m_vReversePos, 0xB8);
 	RE_VERIFY_OFFSET(ZHM3CameraDialog, m_fBlend1, 0xC4);
-	RE_VERIFY_OFFSET(ZHM3CameraDialog, m_fBlend4, 0xD0);
+	RE_VERIFY_OFFSET(ZHM3CameraDialog, m_fBlend2, 0xC8);
+		RE_VERIFY_OFFSET(ZHM3CameraDialog, m_fBlend3, 0xCC);
+		RE_VERIFY_OFFSET(ZHM3CameraDialog, m_fBlend4, 0xD0);
 }

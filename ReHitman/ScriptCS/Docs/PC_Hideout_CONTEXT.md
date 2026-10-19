@@ -77,18 +77,18 @@ Located at `0x10045A10`:
 | +0x14 | m_lLevel (uint16) |
 | +0x16 | m_lScriptLevel (uint16) |
 | +0x18 | m_pParent (const STATECONTROLLER*) |
-| +0x1C | m_pName (const char*) |
-| +0x20 | m_lStringOffsets (uint16*) |
+| +0x1C | m_pSaveOffsets (uint16*) |
+| +0x20 | m_pUnresolvedTrailingData (const void*, identity unresolved) |
 
 ### FUNCTIONCONTROLLER (0x10, one per callable)
 
 | +offset | Field |
 | --- | --- |
 | +0x00 | m_pEntryPoint (EntryPoint_t) |
-| +0x04 | m_lInputSize (uint16) |
+| +0x04 | m_lFrameSize (uint16) |
 | +0x06 | m_lDataSize (uint16) |
-| +0x08 | m_pName (const char*) |
-| +0x0C | m_lStringOffsets (uint16*) |
+| +0x08 | m_pSaveOffsets (uint16*) |
+| +0x0C | m_pUnresolvedTrailingData (const void*, identity unresolved) |
 
 > **iOS SCRIPTCREATOR is 64-bit (ARM)** — pointer fields are 8 bytes, so the
 > layout differs from PC. Field-for-field comparison does **not** work;
@@ -380,7 +380,7 @@ are what the `Hideout_*` C ports follow.
 - `AS_InstallCall(state, frame, nextCase, calleeFC)` writes `nextCase` into
   the current resume index (unless the exit-flag variant), attaches
   `calleeFC` to the continuation LVE, links it, runs `SF.RunNoBreak`, and
-  zeroes `FC->m_lDataSize` bytes past the callee's `m_lInputSize`.
+  zeroes `FC->m_lDataSize` bytes past the callee's `m_lFrameSize`.
 - The caller then returns `-3.0` (`SC_RET_CONTINUE_AFTER_TIMEOUT`); the
   scheduler resumes the child frame; when the child finishes,
   `AS_ExitCall` unwinds and the parent re-enters at `nextCase`.
@@ -399,9 +399,9 @@ are what the `Hideout_*` C ports follow.
 
 ### Creator-/state-level records in compiled data
 
-- `FUNCTIONCONTROLLER` = `{entry, inputSize(u16), dataSize(u16), name, stringOffsets}`
-  (0x10 on PC). Input size = LVE header + locals of the callee frame.
-- STATECONTROLLER and SCRIPTCREATOR commonly share one `m_lStringOffsets`
+- `FUNCTIONCONTROLLER` = `{entry, frameSize(u16), dataSize(u16), saveOffsets, unresolvedTrailingData}`
+  (frozen project extent 0x10). Frame size = LVE header + locals of the callee frame.
+- STATECONTROLLER and SCRIPTCREATOR commonly share one `m_pSaveOffsets`
   u16 blob — it doubles as the creator `m_pImports` array; its trailing
   `0x0005,0,0` is also the `SAVEGAMESTATICS` SGST_END terminator the
   `m_pSaveGameStatics` points to (see the Levelcontrol/Canary ports).
@@ -502,7 +502,7 @@ Names follow the user rule (leading `_`, then script, then method, iOS-derived).
 
 **PlayAnimWait protocol** — installs nothing: it is *itself* the FC that a
 parent's `AS_InstallCall` targets (e.g. Canary Ambient writes the animation
-handle into frame local `+0x14` first, `m_lInputSize 0x18`). Resume cases:
+handle into frame local `+0x14` first, `m_lFrameSize 0x18`). Resume cases:
 0 = start (set state-flag guard bit `0x0001`, exit-index 0x7FFF, clear the
 cancel bit, PlayAnimSegment(anim, segment 1, from 0.0, end -1.0, blend 1.0),
 clear the guard bit again, exit-call if the segment handle is 0); 1 = the same
@@ -576,3 +576,7 @@ Practical rules for this part of the work:
 - `AS_InstallCall`/`AS_InstallSwitchState` on a `TODO_PTR` entry stays
   un-executable by design; that is the marker of “chain not finished yet”
   (`grep -r TODO_PTR` ≡ work list).
+
+RH-13 metadata naming: descriptor slots are +0x08 (function) / +0x1C (state).
+The existing +0x0C / +0x20 tails remain in place with unresolved identity;
+project extents stay 0x10 / 0x24. Existing aggregate values are not moved.

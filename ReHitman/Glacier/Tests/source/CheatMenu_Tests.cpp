@@ -291,10 +291,7 @@ namespace
             SysInterface().m_fTimeMultiplier = 1.0f;
             EngineData().m_pGeomBuffer = ZUniMemory::New<ZGeomBuffer>(
                 sizeof(ZBaseGeom) * 32, 32768, 8192, 32768);
-            // Keep a missing scene event REF from resolving to the first test event.
-            ReservedNullRef = ZEventBuffer::Instance().AllocRef(nullptr);
-            OwnsNullRef = true;
-            ASSERT_EQ(ReservedNullRef, 0u);
+            BaselineEventRefs = ZEventBuffer::Instance().m_EventRefs->Count();
             ASSERT_EQ(ZEventBase::RefToPtr(0), nullptr);
             Windows = Make<WindowsProbe>("cheat test windows");
             Owner = Make<ZWINDOW>("cheat test owner");
@@ -304,6 +301,8 @@ namespace
             Menu->Windows = Windows;
             Menu->InitBaseConRout(&ZCheatMenu::ZCheatMenu_Producer.m_Data);
             ASSERT_NE(Menu->GetRef(), 0u);
+            EXPECT_EQ(ZEventBase::RefToPtr(Menu->GetRef()), Menu);
+            EXPECT_EQ(ZEventBase::RefToPtr(0), nullptr);
             Owner->AttachEvent(*Menu);
             Menu->Init();
             BaseMenu = ZUniMemory::New<BaseMenuProbe>();
@@ -354,12 +353,7 @@ namespace
                 ZUniMemory::Delete(Input);
                 SysInput::instance = PreviousInput;
             }
-            if (OwnsNullRef)
-            {
-                EXPECT_EQ(ZEventBuffer::Instance().ConvEventRefToPtr(ReservedNullRef), nullptr);
-                EXPECT_EQ(ZEventBuffer::Instance().m_EventRefs->Count(), 1u);
-                ZEventBuffer::Instance().FreeRef(ReservedNullRef);
-            }
+            EXPECT_EQ(ZEventBuffer::Instance().m_EventRefs->Count(), BaselineEventRefs);
             if (Configuration)
             {
                 SysInterface().m_pConfiguration = PreviousConfiguration;
@@ -441,8 +435,7 @@ namespace
             uint32_t MessageID;
         };
         std::vector<ResolverState> ResolverIds;
-        ZREF ReservedNullRef = 0;
-        bool OwnsNullRef = false;
+        uint32_t BaselineEventRefs = 0;
         CheatInputSystem* Input = nullptr;
         SysInput::ZInterface* PreviousInput = nullptr;
         ZActionManager* ActionManager = nullptr;

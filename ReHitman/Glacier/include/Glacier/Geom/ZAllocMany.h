@@ -40,6 +40,9 @@ namespace Glacier
         // PC 0x4FFB80. Pops the next free object off the pool. When bWrap is set the read cursor
         // wraps around once it runs past the last pooled object; otherwise an empty pool yields null.
         ZGEOM* AllocOne(ZGROUP* pGroup, bool bWrap);
+        // PC 0x4FF810: initialize a pooled clone, then restore every local transform from its original.
+        ZGEOM* DuplicateInitWithOriginalTransforms(ZGROUP* DestGroup, const ZMat3x3* pMat, const ZVector3* pPos,
+                                                  const char* DupName, bool Recursive);
         bool Free(bool bClean);
         bool FreeObject(ZAllocMany* pObject, bool bClean);
 

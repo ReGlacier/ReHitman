@@ -2,6 +2,9 @@
 #include <Glacier/Geom/ZGEOM.h>
 #include <Glacier/Geom/ZROOM.h>
 #include <Glacier/RTP/PropertyTypes.h>
+#include <Glacier/RTP/VirtualTables.h>
+#include <BloodMoney/Game/ZHM3HmAs.h>
+#include <BloodMoney/Engine/ZHM3Camera.h>
 #include <gtest/gtest.h>
 
 #include <cstring>
@@ -46,6 +49,63 @@ TEST(RTPDataProperty, EncodedOffsetIsRelativeToSerializableSubobject)
     const auto encodedOffset = reinterpret_cast<uintptr_t>(pWind->m_Offset);
     EXPECT_EQ(encodedOffset, 0x134u);
     EXPECT_EQ(encodedOffset + sizeof(float[3]), sizeof(Glacier::ZROOM) - sizeof(void*));
+}
+
+TEST(RTPDataProperty, HmAsLadderPermissionUsesPcBoolExchanger)
+{
+    const auto* node = Hitman::ZHM3HmAs::Info.First;
+    // PC 0x807464 -> ... -> 0x8073D4, the eighth own property.
+    for (int i = 0; i < 7; ++i)
+    {
+        ASSERT_NE(node, nullptr);
+        node = node->m_Next;
+    }
+    ASSERT_NE(node, nullptr);
+    const auto* property = reinterpret_cast<const Glacier::RTP::ZDataProperty<bool>*>(node);
+    EXPECT_EQ(property->m_VirtualTable, &Glacier::RTP::VirtualTables::Data_bool);
+    EXPECT_EQ(property->m_Offset, CLASS_PROPERTY(Hitman::ZHM3HmAs, m_bMayUseLadders));
+    EXPECT_EQ(node->m_Filter, 1u);
+    ASSERT_NE(node->m_Next, nullptr);
+    EXPECT_EQ(node->m_Next->m_Next, nullptr);
+}
+
+TEST(RTPVirtualProperty, Hm3CameraMatchesPcPropertyChain)
+{
+    using Camera = Hitman::ZHM3Camera;
+    using Property = Glacier::RTP::ZVirtualProperty<Glacier::ZGEOMREF>;
+
+    EXPECT_EQ(Camera::Info.Super, &Glacier::ZEventBase::Info);
+    EXPECT_EQ(Camera::Info.Name, nullptr);
+
+    const auto* node = Camera::Info.First;
+    for (int i = 0; i < 7; ++i)
+    {
+        ASSERT_NE(node, nullptr);
+        EXPECT_EQ(node->m_Name, nullptr);
+        EXPECT_EQ(node->m_Filter, 2u);
+        node = node->m_Next;
+    }
+
+    // PC 0x80FCC4 must continue to 0x815F80 -> 0x816E88, not terminate.
+    const Property::GetPMF expectedGet = &Camera::RejectCameraReferenceRead;
+    const Property::SetPMF expectedSetters[] = {
+        &Camera::SetOverlayCameraProperty,
+        &Camera::SetScopeCameraClassGeomProperty,
+    };
+    for (const auto& expectedSet : expectedSetters)
+    {
+        ASSERT_NE(node, nullptr);
+        EXPECT_EQ(node->m_Name, nullptr);
+        EXPECT_EQ(node->m_Filter, 1u);
+        const auto* property = reinterpret_cast<const Property*>(node);
+        EXPECT_EQ(property->m_VirtualTable, &Glacier::RTP::VirtualTables::Virtual_ZGEOMREF);
+        EXPECT_EQ(property->m_Get.__pfn, expectedGet.__pfn);
+        EXPECT_EQ(property->m_Get.__delta, expectedGet.__delta);
+        EXPECT_EQ(property->m_Set.__pfn, expectedSet.__pfn);
+        EXPECT_EQ(property->m_Set.__delta, expectedSet.__delta);
+        node = node->m_Next;
+    }
+    EXPECT_EQ(node, nullptr);
 }
 
 TEST(RTPVirtualProperty, PmfDeltaNegatesSerializableSubobjectOffset)

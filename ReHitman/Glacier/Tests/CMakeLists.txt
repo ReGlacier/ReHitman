@@ -8,11 +8,23 @@ file(GLOB_RECURSE GLACIER_TEST_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/source/*.cpp 
 
 add_executable(GlacierTests ${GLACIER_TEST_SOURCES})
 target_include_directories(GlacierTests PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_sources(GlacierTests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../ScriptInterface/source/SI_Guardquartercontroller.cpp
+)
+target_include_directories(GlacierTests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../ScriptInterface/include
+)
 
 # Absolute location of the bundled test data so tests do not depend on the
 # process working directory (CI / IDE runs).
 target_compile_definitions(GlacierTests PUBLIC
     GLACIER_TESTS_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
+)
+
+# Test the rebuilt module in isolation; never overwrite user-supplied game DLLs.
+add_dependencies(GlacierTests Hideout)
+target_compile_definitions(GlacierTests PRIVATE
+    GLACIER_TESTS_HIDEOUT_DLL_PATH="$<TARGET_FILE:Hideout>"
 )
 
 

@@ -55,21 +55,21 @@ struct _STATECONTROLLER                // one per state
     const uint16_t m_lLevel;
     const uint16_t m_lScriptLevel;
     const _STATECONTROLLER* m_pParent;
-    const char* m_pName;
-    uint16_t* m_lStringOffsets;           // save/load fixup table
+    uint16_t* m_pSaveOffsets;             // verified descriptor slot
+    const void* m_pUnresolvedTrailingData; // existing tail, identity unresolved
 };
 
 struct _FUNCTIONCONTROLLER             // 0x10, one per callable
 {
     EntryPoint_t m_pEntryPoint;           // float fn(ScriptState*)  — see float protocol
-    uint16_t m_lInputSize;
-    uint16_t m_lDataSize;                 // local frame size (>= sizeof(LocalVarEntry))
-    const char* m_pName;
-    uint16_t* m_lStringOffsets;           // save/load fixup table
+    uint16_t m_lFrameSize;
+    uint16_t m_lDataSize;                // retained word at +0x06
+    uint16_t* m_pSaveOffsets;             // verified descriptor slot
+    const void* m_pUnresolvedTrailingData; // existing tail, identity unresolved
 };
 ```
 
-`m_lStringOffsets` is a zero-type-terminated list of `(type, startOffset,
+`m_pSaveOffsets` is a zero-type-terminated list of `(type, startOffset,
 endOffset)` triples; the types are `SaveRefType` values telling the save system
 which dword fields in a data block are pointer-like.
 
@@ -117,7 +117,7 @@ struct _LocalVarEntry                  // 0x14 call-frame header
     uint16_t m_lNextVariablesSize;
     uint16_t m_lAlignment;
 };
-// allocation size = max(FUNCTIONCONTROLLER::m_lDataSize, sizeof(LocalVarEntry))
+// allocation size = max(FUNCTIONCONTROLLER::m_lFrameSize, sizeof(LocalVarEntry))
 
 struct _AsyncCall_Struct               // 0xC
 {
@@ -359,7 +359,7 @@ Prepare (`PreSaveGame` → `PrepareSave`, `ScriptSaveLoad.cpp`): lazily creates
 and `g_pSavedPointersMap` (`pointer → index`), then walks each thread:
 `ScriptState` → alien chain → `LocalVarEntry` chain → async calls → message
 cue → state/script variable blocks. `PrepareData` interprets
-`m_lStringOffsets` ranges (`SRT_VARIABLES` strings, `SRT_SCRIPTSTATE` thread
+`m_pSaveOffsets` ranges (`SRT_VARIABLES` strings, `SRT_SCRIPTSTATE` thread
 refs — invalid threads nulled, `SRT_EVENTREF` base+offset pairs,
 `SRT_ASYNCCALL_STRUCT` enter arrays at offset +20).
 
@@ -431,3 +431,7 @@ exists to mirror.
 - Dependents: `ZScriptCComponent` (singleton install), BloodMoney game code
   calling `ScriptSendCommand`/engine APIs, and the `ScriptInterface` static
   library publishing `ScriptInterfaces` (see next doc).
+
+RH-13 metadata naming: descriptor slots are +0x08 (function) / +0x1C (state).
+The existing +0x0C / +0x20 tails remain in place with unresolved identity;
+project extents stay 0x10 / 0x24. Existing aggregate values are not moved.

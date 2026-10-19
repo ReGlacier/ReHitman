@@ -74,25 +74,6 @@ namespace Hitman
     {
         Glacier::Action::ZHandle endDeathSequence("EndDeathSequence"); // PC 0x7458A0
 
-        // PC 0x653DB0: drop the current action, then delete unexecuted queue entries.
-        void ClearDeathActions(Glacier::ZLnkActionQueue* dispatcher)
-        {
-            if (dispatcher->m_pCurrentAction) dispatcher->DropAction();
-            if (auto* queue = dispatcher->m_pActionQueue)
-            {
-                Glacier::RefRun run;
-                queue->RunInitNxtRef(&run);
-                while (auto* entry = queue->RunNxtRefPtr(&run))
-                {
-                    auto* action = reinterpret_cast<Glacier::ZLnkAction*>(*entry);
-                    if (action)
-                    {
-                        queue->RunDelRef(&run);
-                        ZUniMemory::Delete(action);
-                    }
-                }
-            }
-        }
 
         // PC 0x60D3E0 / vtable 0x7932CC. Kept local to the damage dependency slice.
         class ZHitmanActionDieIngame : public ZHitmanAction
@@ -223,6 +204,29 @@ namespace Hitman
         RE_VERIFY_OFFSET(ZHitmanActionDieIngame, m_fStartTime, 0x40);
     }
 
+    // PC 0x5F3960 -> 0x653DB0: drop the current action, then delete unexecuted queue entries.
+    void ZHitman3::ClearLinkedActions()
+    {
+        auto* dispatcher = static_cast<Glacier::ZLnkActionQueue*>(m_pActionDispatcher);
+        if (!dispatcher)
+            return;
+        if (dispatcher->m_pCurrentAction) dispatcher->DropAction();
+        if (auto* queue = dispatcher->m_pActionQueue)
+        {
+            Glacier::RefRun run;
+            queue->RunInitNxtRef(&run);
+            while (auto* entry = queue->RunNxtRefPtr(&run))
+            {
+                auto* action = reinterpret_cast<Glacier::ZLnkAction*>(*entry);
+                if (action)
+                {
+                    queue->RunDelRef(&run);
+                    ZUniMemory::Delete(action);
+                }
+            }
+        }
+    }
+
     bool ZHM3WeaponsControl::IsFiringWeapon() const
     { return m_pHitman->GetRHandWeapon() && m_Flags.m_bFireWeapon; }
     void ZHM3WeaponsControl::ResetFireWeapon()
@@ -351,8 +355,7 @@ namespace Hitman
         {
             StopAllAnims(false);
             const bool fakeScopeMode = m_bFakeScopeMode;
-            if (m_pActionDispatcher)
-                ClearDeathActions(static_cast<Glacier::ZLnkActionQueue*>(m_pActionDispatcher));
+            ClearLinkedActions();
             if (fakeScopeMode && !m_bFakeScopeMode)
                 m_pCameraControl->SetCameraMode(eCameraMode_Console);
             ActivateDeathSequencePostFilter();

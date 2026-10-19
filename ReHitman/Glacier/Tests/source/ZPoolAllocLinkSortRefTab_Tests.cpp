@@ -1,6 +1,7 @@
 #include <Glacier/ZSTL/ZPoolAllocLinkSortRefTab.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <vector>
 
@@ -8,6 +9,29 @@ using namespace Glacier;
 
 namespace
 {
+    class ScopedPoolRegistry
+    {
+    public:
+        ScopedPoolRegistry() : m_Count(ZPoolAllocator::s_iNumPoolAllocators)
+        {
+            std::copy_n(ZPoolAllocator::s_PoolAllocators, ZPoolAllocator::MAX_ALLOCATORS_NR, m_Allocators.begin());
+        }
+
+        ~ScopedPoolRegistry()
+        {
+            // Pool destruction clears its slot but does not reclaim the registry count.
+            std::copy(m_Allocators.begin(), m_Allocators.end(), ZPoolAllocator::s_PoolAllocators);
+            ZPoolAllocator::s_iNumPoolAllocators = m_Count;
+        }
+
+        ScopedPoolRegistry(const ScopedPoolRegistry&) = delete;
+        ScopedPoolRegistry& operator=(const ScopedPoolRegistry&) = delete;
+
+    private:
+        decltype(ZPoolAllocator::s_iNumPoolAllocators) m_Count;
+        std::array<ZPoolAllocator*, ZPoolAllocator::MAX_ALLOCATORS_NR> m_Allocators{};
+    };
+
     std::vector<uint32_t> CollectRefs(ZPoolAllocLinkSortRefTab& tab)
     {
         std::vector<uint32_t> refs;
@@ -23,6 +47,7 @@ namespace
 
 TEST(ZPoolAllocLinkSortRefTab, ConstructorStoresAllocatorAndUsesSortLayout)
 {
+    ScopedPoolRegistry registry;
     std::array<uint8_t, 4096> storage{};
     ZPoolAllocator allocator(reinterpret_cast<char*>(storage.data()), storage.size(), "LinkSort", false);
     ZPoolAllocLinkSortRefTab tab(&allocator, 2, 0);
@@ -35,6 +60,7 @@ TEST(ZPoolAllocLinkSortRefTab, ConstructorStoresAllocatorAndUsesSortLayout)
 
 TEST(ZPoolAllocLinkSortRefTab, NewBlocksComeFromPoolAllocator)
 {
+    ScopedPoolRegistry registry;
     std::array<uint8_t, 4096> storage{};
     ZPoolAllocator allocator(reinterpret_cast<char*>(storage.data()), storage.size(), "LinkSort", false);
     ZPoolAllocLinkSortRefTab tab(&allocator, 2, 0);
@@ -52,6 +78,7 @@ TEST(ZPoolAllocLinkSortRefTab, NewBlocksComeFromPoolAllocator)
 
 TEST(ZPoolAllocLinkSortRefTab, BlocksAndFreeStackUseSamePool)
 {
+    ScopedPoolRegistry registry;
     std::array<uint8_t, 8192> storage{};
     ZPoolAllocator allocator(reinterpret_cast<char*>(storage.data()), storage.size(), "LinkSort", false);
     ZPoolAllocLinkSortRefTab tab(&allocator, 1, 0);
@@ -78,6 +105,7 @@ TEST(ZPoolAllocLinkSortRefTab, BlocksAndFreeStackUseSamePool)
 
 TEST(ZPoolAllocLinkSortRefTab, ClearReturnsAllPoolAllocations)
 {
+    ScopedPoolRegistry registry;
     std::array<uint8_t, 8192> storage{};
     ZPoolAllocator allocator(reinterpret_cast<char*>(storage.data()), storage.size(), "LinkSort", false);
     ZPoolAllocLinkSortRefTab tab(&allocator, 2, 0);
@@ -100,6 +128,7 @@ TEST(ZPoolAllocLinkSortRefTab, ClearReturnsAllPoolAllocations)
 
 TEST(ZPoolAllocLinkSortRefTab, DestructorReturnsPoolAllocations)
 {
+    ScopedPoolRegistry registry;
     std::array<uint8_t, 8192> storage{};
     ZPoolAllocator allocator(reinterpret_cast<char*>(storage.data()), storage.size(), "LinkSort", false);
 

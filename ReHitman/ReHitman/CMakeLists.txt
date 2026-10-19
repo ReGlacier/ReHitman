@@ -43,7 +43,9 @@ target_include_directories(ReHitman PRIVATE
 target_link_libraries(ReHitman PRIVATE
     BuildInfo
     "$<LINK_LIBRARY:WHOLE_ARCHIVE,Glacier>"
+    ScriptInterface
 )
+
 
 # Ship the d3dx9_27.dll next to the exe (see GLACIER_D3DX9_27_DLL
 # in the top-level CMakeLists): the loader must find it in the application

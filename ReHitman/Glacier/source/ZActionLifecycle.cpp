@@ -8,6 +8,7 @@
 #include <Glacier/Geom/ZLIST.h>
 #include <Glacier/Geom/ZROOM.h>
 #include <Glacier/Items/ZItem.h>
+#include <Glacier/ResourceCollection.h>
 #include <Glacier/RTP/PropertyTypes.h>
 #include <Glacier/RTP/VirtualTables.h>
 #include <Glacier/Serializer/ISerializerStream.h>
@@ -84,13 +85,48 @@ namespace Glacier
             .m_Offset = reinterpret_cast<ZMsg*>(CLASS_PROPERTY(ZAction, m_msgMessage))};
         static RTP::ZEnumProperty Type{{Message, nullptr, 3}, &RTP::VirtualTables::Enum,
             CLASS_PROPERTY(ZAction, m_eType), &TypeInfo};
+        // PC 0x8171E8 / 0x816A60: level-only accessors precede the enum node.
+        static RTP::ZVirtualProperty<bool> Visible{
+            .m_Node = {.m_Next = Type, .m_Name = nullptr, .m_Filter = 1},
+            .m_VirtualTable = &RTP::VirtualTables::Virtual_bool,
+            .m_Get = &ZAction::GetVisible,
+            .m_Set = &ZAction::SetVisible};
+        static RTP::ZVirtualProperty<ZRTString> LocalizedName{
+            .m_Node = {.m_Next = Visible, .m_Name = nullptr, .m_Filter = 1},
+            .m_VirtualTable = &RTP::VirtualTables::Virtual_ZRTString,
+            .m_Get = &ZAction::GetActionName,
+            .m_Set = &ZAction::SetActionName};
     }
     DEFINE_ROUT_CLASS_NAMED(ZAction, ZGEOM, Action, 32, 0, 0x811EE8,
-        ActionProperties::Type, ZEventBase, nullptr);
+        ActionProperties::LocalizedName, ZEventBase, nullptr);
 
     namespace
     {
         ZMessageResolver GetActionList{"Action_GetActionList"}; // PC resolver 0x99CDA0.
+    }
+    void ZAction::GetActionName(ZRTString&)
+    {
+        // PC 0x4636F0: level-file export is unsupported.
+        ZASSERT(false);
+    }
+    void ZAction::SetActionName(const ZRTString& name)
+    {
+        // PC 0x52CEF0: preserve the resource key separately from its localized text.
+        const char* original = name.c_str();
+        const char* localized = original;
+        if (original && *original)
+            localized = g_pSysInterface->m_pEngineData->m_pLocaleResources->GetResourceText("", original);
+        SetNames(localized, original);
+    }
+    void ZAction::GetVisible(bool& visible)
+    {
+        visible = (m_lActionControl & 1u) == 0;
+    }
+    void ZAction::SetVisible(const bool& visible)
+    {
+        // PC 0x52AEE0 only sets the hide bit; true does not clear existing state.
+        if (!visible)
+            m_lActionControl |= 1u;
     }
     const RTP::ZPropertyInfo& ZAction::GetProperties() const { return Info; }
     bool ZAction::PostLoad(ISerializerStream& stream)

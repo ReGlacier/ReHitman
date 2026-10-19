@@ -1,6 +1,9 @@
 #include <BloodMoney/Game/ZHitman3.h>
 
+#include <BloodMoney/Engine/ZGui.h>
 #include <BloodMoney/Game/CInventory.h>
+#include <BloodMoney/Game/ZHM3GameData.h>
+#include <BloodMoney/Game/ZHM3MovementStates.h>
 #include <BloodMoney/Game/Items/ZHM3Item.h>
 #include <BloodMoney/Game/Items/ZHM3ItemAmmo.h>
 #include <BloodMoney/Game/Items/ZHM3ItemContainer.h>
@@ -27,6 +30,24 @@ namespace Hitman
     RE_VERIFY_OFFSET(SDualWeapons, m_pLeft, 0x8);
     RE_VERIFY_OFFSET(SDualWeapons, m_nRightAmmo, 0xC);
     RE_VERIFY_OFFSET(SDualWeapons, m_nLeftAmmo, 0x10);
+
+    // PC 0x5EC070.
+    void ZHitman3::CancelSuitcasePackUnpack()
+    {
+        if (!m_bSuitcasePackUnpackActive)
+            return;
+
+        m_bSuitcasePackUnpackActive = false;
+        StopAllAnims(false);
+        m_pMovementGuideToMatPos->RemoveControl();
+        m_pMovementGuideToMatPos->m_bPosReached = false;
+        if (!m_bSuitcasePackUnpackInitialPosReached)
+        {
+            static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_Gui->m_bCameraModeTransition = false;
+            EnableControls();
+        }
+        m_bSuitcasePackUnpackInitialPosReached = false;
+    }
 
     // PC 0x618290. Restart after synchronous removal because the inventory's blocks may change.
     void ZHM3Inventory::RemoveWeaponsFromInventory(Glacier::REFTAB* keep)

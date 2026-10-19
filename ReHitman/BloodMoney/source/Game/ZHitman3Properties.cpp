@@ -6,6 +6,8 @@
 #include <BloodMoney/Game/Items/ZHM3ItemContainer.h>
 #include <BloodMoney/Game/Items/ZHM3ItemTemplateWeapon.h>
 #include <Glacier/Animation/Header.h>
+#include <Glacier/Data/ZEngineDataBase.h>
+#include <Glacier/System/ZSysInterface.h>
 #include <Glacier/Geom/ZGROUP.h>
 #include <Glacier/Geom/ZROOM.h>
 #include <Glacier/Geom/ZParticleEmitter.h>
@@ -24,24 +26,39 @@ namespace Hitman::HitmanProperties
     template<typename T>
     void Geometry(Glacier::ISerializerStream& stream, const char* name, T*& value)
     {
-        if (stream.TestStreamFilter(2))
+        // PC 0x6A1E70 / 0x6A2200: level references are names; saved-game
+        // references are numeric. The generic pointer exchange always reads a REF.
+        const bool savedGame = stream.TestStreamFilter(1u << Glacier::ISerializerStream::CONTENT_SavedGame);
+        if (stream.IsSaving())
         {
-            uint32_t ref = stream.IsSaving() && value ? value->GetRef() : 0;
+            ZASSERT(savedGame);
+            uint32_t ref = value ? value->GetRef() : 0;
             stream.Exchange(name, ref);
-            auto* geom = Glacier::ZGEOM::RefToPtr(ref);
-            ZASSERT(!geom || geom->IsDerivedFrom<T>());
-            value = static_cast<T*>(geom);
+            return;
         }
-        else stream.Exchange(name, value);
+
+        uint32_t ref = 0;
+        if (savedGame)
+            stream.Exchange(name, ref);
+        else
+        {
+            const char* refName = nullptr;
+            stream.Exchange(name, refName);
+            ref = Glacier::g_pEngineData->GetREFByName(refName);
+        }
+        auto* geom = Glacier::ZGEOM::RefToPtr(ref);
+        ZASSERT(!geom || geom->IsDerivedFrom<T>());
+        value = static_cast<T*>(geom);
     }
     template<typename T>
     void Value(Glacier::ISerializerStream& stream, const char* name, T& value)
     {
         if constexpr (std::is_same_v<T, int8_t>)
                 {
-                    stream.ExchangeHeader(stream.GetToken(name), Glacier::ISerializerStream::PT_Int8);
+                    // PC 0x8065D4 -> 0x6A2F00: signed-byte data with a char tag.
+                    stream.ExchangeHeader(stream.GetToken(name), Glacier::ISerializerStream::PT_Char);
                     stream.ExchangeData(value);
-                    stream.ExchangeFooter(Glacier::ISerializerStream::PT_Int8);
+                    stream.ExchangeFooter(Glacier::ISerializerStream::PT_Char);
                 }
                 else if constexpr (std::is_same_v<T, Glacier::TIMETYPE>) stream.Exchange(name, value.secs);
         else if constexpr (std::is_same_v<T, Glacier::ZVector3>) stream.ExchangeArray(name, value.Get(), 3);

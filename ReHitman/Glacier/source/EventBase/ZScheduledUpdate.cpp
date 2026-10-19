@@ -104,7 +104,7 @@ namespace Glacier
 
         pSchedEvent->m_bChanged = 0;
 
-        int lSec = static_cast<int>(pSchedEvent->m_tNextRun);
+        const int lSec = pSchedEvent->m_tNextRun.secs;
         if (lSec)
         {
             if (lSec <= 0)
@@ -116,7 +116,7 @@ namespace Glacier
             }
             else
             {
-                TIMETYPE newTime = g_pSysInterface->m_fRealTime;
+                TIMETYPE newTime = g_pSysInterface->FrameTime;
                 m_pSleepingThreads.InsertSorted(pSchedEvent, newTime);
                 ZASSERT(m_pSleepingThreads.Exists(pSchedEvent) == 1);
             }

@@ -63,6 +63,21 @@ namespace
     {
     };
 
+    struct ScopedUIntFactoryProducer final : ZFactoryProducer<UIntFactoryBase, UIntFactoryDerived>
+    {
+        using ZFactoryProducer<UIntFactoryBase, UIntFactoryDerived>::ZFactoryProducer;
+
+        ~ScopedUIntFactoryProducer()
+        {
+            // Native producers live for the process; this test-owned producer must unlink before destruction.
+            auto** entry = &UIntFactoryBase::GetFactory().GetData(m_Data.m_ProducerId);
+            while (*entry && *entry != &m_Data)
+                entry = &(*entry)->m_pNext;
+            if (*entry)
+                *entry = m_Data.m_pNext;
+        }
+    };
+
     struct StringFactoryBase
     {
         DECLARE_FACTORY(TestClassInfo, const char*, PlacementCreator);
@@ -87,22 +102,29 @@ namespace
 
 TEST(ZFactory, ProducerRegistersDataAndCreatesByUIntId)
 {
-    TestClassInfo classInfo{ 42 };
+    auto& factory = UIntFactoryBase::GetFactory();
+    ASSERT_EQ(factory.Find(0x1234), nullptr);
 
-    ZFactoryProducer<UIntFactoryBase, UIntFactoryDerived> producer(0x1234, classInfo);
+    {
+        TestClassInfo classInfo{ 42 };
+        ScopedUIntFactoryProducer producer(0x1234, classInfo);
 
-    auto* found = UIntFactoryBase::GetFactory().Find(0x1234);
-    ASSERT_NE(found, nullptr);
-    EXPECT_EQ(found->m_ProducerId, 0x1234u);
-    EXPECT_EQ(found->Value, 42);
+        auto* found = factory.Find(0x1234);
+        ASSERT_NE(found, nullptr);
+        EXPECT_EQ(found, &producer.m_Data);
+        EXPECT_EQ(found->m_ProducerId, 0x1234u);
+        EXPECT_EQ(found->Value, 42);
 
-    UIntFactoryBase* created = UIntFactoryBase::GetFactory().Create(0x1234);
+        UIntFactoryBase* created = factory.Create(0x1234);
 
-    ASSERT_NE(created, nullptr);
-    EXPECT_EQ(created->CreatedFromValue, 42);
-    EXPECT_NE(dynamic_cast<UIntFactoryDerived*>(created), nullptr);
+        ASSERT_NE(created, nullptr);
+        EXPECT_EQ(created->CreatedFromValue, 42);
+        EXPECT_NE(dynamic_cast<UIntFactoryDerived*>(created), nullptr);
 
-    delete created;
+        delete created;
+    }
+
+    EXPECT_EQ(factory.Find(0x1234), nullptr);
 }
 
 TEST(ZFactory, ReturnsNullForUnknownProducer)

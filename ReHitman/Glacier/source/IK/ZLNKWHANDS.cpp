@@ -1637,6 +1637,12 @@ namespace Glacier
         return m_rSpeechSound;
     }
 
+    bool ZLNKWHANDS::IsSpeechPlaying() const
+    {
+        // PC 0x51D680 checks handle resolution, not the sound's playback flags.
+        return m_rSpeechSound && g_pEngineData->SRefToPtr(m_rSpeechSound) != nullptr;
+    }
+
     // PC 0x51EFC0
     void ZLNKWHANDS::StopSpeech(bool bDeleteRefChains)
     {

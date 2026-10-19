@@ -9,6 +9,7 @@
 #include <Glacier/GameBase/ZPlayer.h>
 #include <Glacier/Geom/ZBaseGeom.h>
 #include <Glacier/Geom/ZBloodStains.h>
+#include <Glacier/Geom/ZBulletMarks.h>
 #include <Glacier/Geom/ZGROUP.h>
 #include <Glacier/Geom/ZProjectMarks.h>
 #include <Glacier/Geom/ZROOM.h>
@@ -302,25 +303,43 @@ namespace Glacier
             if (fBulletSize < 2.0f)
                 fBulletSize = 2.0f;
 
+            // PC 0x53FCC0: only ZBulletMarks owns this route; linked receivers never fall back
+            // to projected marks. The direct call passes zero rotation, not a quarter-atlas angle.
             ZGEOM* pMarksGeom = ZGEOM::RefToPtr(m_rBulletMarks);
-            ZGEOM* pBulletTemplate = ZGEOM::RefToPtr(rBulletTemplate);
-            bool bQuarterVariant = true;
-            pBulletTemplate = SelectImpactGeom(pBulletTemplate, bQuarterVariant);
-            if (pMarksGeom && pMarksGeom->IsDerivedFrom<ZProjectMarks>() && pBulletTemplate
-                && pBulletTemplate->BaseGeom()->m_lPrim)
+            if (pMarksGeom && pMarksGeom->IsDerivedFrom<ZBulletMarks>())
             {
-                if (pHitGeom->IsDerivedFrom<ZLNKOBJ>() && pBulletTemplate->IsDerivedFrom<ZLNKOBJ>())
+                ZGEOM* pBulletTemplate = ZGEOM::RefToPtr(rBulletTemplate);
+                if (pBulletTemplate && pBulletTemplate->IsDerivedFrom<ZGROUP>())
                 {
-                    if (IDraw* pDraw = IDraw::Instance())
-                    {
-                        pDraw->AddBoneMark(pHitGeom->BaseGeom(), pColi->cp.Get(), pColi->ln.Get(),
-                            fBulletSize, pColi->m_BoneId, pBulletTemplate->BaseGeom()->m_lPrim);
-                    }
+                    ZGROUP* pGroup = static_cast<ZGROUP*>(pBulletTemplate);
+                    uint32_t lIndex = static_cast<uint32_t>(
+                        static_cast<double>(g_pSysInterface->Rand(const_cast<char*>(__FILE__), __LINE__))
+                        * static_cast<double>(pGroup->m_NrAttachGeom) * (1.0 / 32768.0));
+                    ZBaseGeom* pChild = pGroup->m_pGroupFirst;
+                    while (pChild && lIndex--)
+                        pChild = pChild->Next();
+                    if (pChild && pChild->IsDerivedFrom<ZSTDOBJ>())
+                        pBulletTemplate = pChild->GetGeom();
                 }
-                else
+
+                if (pBulletTemplate && pBulletTemplate->BaseGeom()->m_lPrim)
                 {
-                    AddProjectedMark(static_cast<ZProjectMarks*>(pMarksGeom), *pColi,
-                        pBulletTemplate->BaseGeom()->m_lPrim, fBulletSize);
+                    if (pHitGeom->IsDerivedFrom<ZLNKOBJ>())
+                    {
+                        if (pBulletTemplate->IsDerivedFrom<ZLNKOBJ>())
+                        {
+                            if (IDraw* pDraw = IDraw::Instance())
+                            {
+                                pDraw->AddBoneMark(pHitGeom->BaseGeom(), pColi->cp.Get(), pColi->ln.Get(),
+                                    fBulletSize, pColi->m_BoneId, pBulletTemplate->BaseGeom()->m_lPrim);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        static_cast<ZBulletMarks*>(pMarksGeom)->CreateBulletMark(pColi,
+                            pBulletTemplate->BaseGeom()->m_lPrim, fBulletSize, 0.0f);
+                    }
                 }
             }
         }

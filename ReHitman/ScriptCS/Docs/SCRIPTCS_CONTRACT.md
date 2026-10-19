@@ -151,7 +151,7 @@ link the game-side `ScriptInterface` implementations into the DLL.
 For every script, `.data` holds the compiler output described in
 SCRIPT_ENGINE.md ("Compiled metadata"); the runtime never modifies
 `SCRIPTCREATOR`/`STATECONTROLLER`/`FUNCTIONCONTROLLER` bodies, but every data
-block carries `m_lStringOffsets` fixup tables so save/load can convert
+block carries `m_pSaveOffsets` fixup tables so save/load can convert
 pointers. Key contracts:
 
 - `SCRIPTCREATOR`: name, script/state variable block sizes, initial state,
@@ -165,7 +165,7 @@ pointers. Key contracts:
   (`m_pForkStateController`), `-3` continue-after-timeout (`ForkStateFree`
   cleanup frames), `-2` terminate, `>= 0` sleep seconds.
 - Call frames: `LocalVarEntry` 0x14 header + locals, size
-  `max(m_lDataSize, 0x14)`; async calls keep `AsyncCall_Struct` nodes;
+  `max(m_lFrameSize, 0x14)`; async calls keep `AsyncCall_Struct` nodes;
   message queues keep `MessageCue` nodes with inline payloads.
 - `ProcessMessage(const ZMSGID, void*)` handlers: script-level on creator,
   state-level on `STATECONTROLLER`; ids ≥ `0x800`.
@@ -248,3 +248,7 @@ Detailed in SCRIPT_ENGINE.md; the DLL-visible essentials:
    `ScriptDllInterface`), register the module's
    `Scriptcs/_gamerelease/<Module>.dll` as its IDA instance, and document the
    binding here and in [MEMORY_BANK.md](MEMORY_BANK.md).
+
+RH-13 metadata naming: descriptor slots are +0x08 (function) / +0x1C (state).
+The existing +0x0C / +0x20 tails remain in place with unresolved identity;
+project extents stay 0x10 / 0x24. Existing aggregate values are not moved.

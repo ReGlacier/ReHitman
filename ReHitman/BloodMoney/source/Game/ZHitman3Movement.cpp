@@ -16,16 +16,17 @@ namespace Hitman
     RE_VERIFY_OFFSET(ZHitman3, m_pDualWeaponsPickupItem, 0x113C);
 
     Glacier::RTP::cNode* GetHitmanPropertyHead();
-    // Metadata/validator only: ControlBody remains pure, so no constructor producer.
-    DECLARE_GEOM_CLASS_PURE_IMPL(ZHitman3, ZPlayer, 0x9B0EE8, "ZHitman3", 0x790E8C,
+    // PC 0x604CB0 constructs the concrete player through the geometry factory.
+    DECLARE_GEOM_CLASS_IMPL(ZHitman3, ZPlayer, 0x9B0EE8, "ZHitman3", 0x790E8C,
         GetHitmanPropertyHead(), 0x811348, 0x9B0E80, 0x9B0E84);
 
+    // PC 0x600D60: the time controller is released before the guide cache and auto-aim.
     ZHitman3::~ZHitman3()
-        {
-            ZUniMemory::Delete(m_pMovementGuideList);
-            ZUniMemory::Delete(m_pAutoAim);
-            ZUniMemory::Delete(m_pTimeMultEffectControl);
-        }
+    {
+        ZUniMemory::Delete(m_pTimeMultEffectControl);
+        ZUniMemory::Delete(m_pMovementGuideList);
+        ZUniMemory::Delete(m_pAutoAim);
+    }
 
         void ZHitman3::ClassInit2()
         {

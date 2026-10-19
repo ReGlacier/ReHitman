@@ -27,10 +27,10 @@ namespace Glacier
         , m_pNxt(nullptr)
         , m_pThread(nullptr)
         , m_pStoredStack(nullptr)
-        , m_bChanged(0)
-        , m_bRunning(0)
-        , m_lStoredStackLength(0)
         , m_lPriority(0)
+        , m_lStoredStackLength(0)
+        , m_bRunning(0)
+        , m_bChanged(0)
         , m_tNextRun(0)
     {
     }
@@ -43,12 +43,13 @@ namespace Glacier
         g_pFunction = ZScheduledEvent::EnterFunction;
 
         g_pStoredStack = m_pStoredStack;
-        g_lStoredStackLength = m_lStoredStackLength & ~3u;
+        g_lStoredStackLength = m_lStoredStackLength << 2;
 
         EnterSchedulerMode();
 
         m_pStoredStack = static_cast<char*>(g_pStoredStack);
-        m_lStoredStackLength = g_lStoredStackLength & ~3u;
+        m_lStoredStackLength = g_lStoredStackLength >> 2;
+        m_bRunning = 0;
 
         s_rEvent = 0;
         g_pFunction = nullptr;

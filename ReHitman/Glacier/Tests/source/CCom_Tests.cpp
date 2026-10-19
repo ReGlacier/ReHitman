@@ -3,104 +3,114 @@
 #include <Glacier/Com/CCOMType.h>
 #include <Glacier/Com/CCOMTypeCast.h>
 #include <Glacier/Com/CCOMFormat.h>
+#include <Glacier/ZUniMemory.h>
 #include <cstring>
 
 using namespace Glacier;
 
 namespace Glacier { extern CCOMTypeCast CCOMTypeTable[18]; }
 
-/**
- * @brief Initializes CCOMTypeTable with both eComType-matching entries
- *        (for GetTypeCast(CCOMType)) and name-prefix entries (for
- *        GetTypeCast(const char*) used by SetVal/CComRead).
- */
-static void InitCCOMTypeTable()
-{
-    auto& t = CCOMTypeTable;
-
-    // --- eComType-based entries (used by SetVal(name, value, CCOMType)) ---
-    t[0].eComType    = CCOM_TYPE_BOOL;
-    t[0].eCComFormat = CCOM_FORMAT_BOOL;
-    t[0].eLen        = sizeof(bool);
-
-    t[1].eComType    = CCOM_TYPE_CHAR;
-    t[1].eCComFormat = CCOM_FORMAT_CHAR;
-    t[1].eLen        = sizeof(char);
-
-    t[2].eComType    = CCOM_TYPE_INT32;
-    t[2].eCComFormat = CCOM_FORMAT_int32;
-    t[2].eLen        = sizeof(int);
-
-    t[3].eComType    = CCOM_TYPE_FLOAT;
-    t[3].eCComFormat = CCOM_FORMAT_FLOAT;
-    t[3].eLen        = sizeof(float);
-
-    t[4].eComType    = CCOM_TYPE_STRING;
-    t[4].eCComFormat = CCOM_FORMAT_CHAR;
-    t[4].eLen        = 0;
-
-    t[5].eComType    = CCOM_TYPE_BLOCK;
-    t[5].eCComFormat = CCOM_FORMAT_CLASS;
-    t[5].eLen        = 0;
-
-    t[6].eComType    = CCOM_TYPE_PTR;
-    t[6].eCComFormat = CCOM_FORMAT_int32;
-    t[6].eLen        = sizeof(int);
-
-    // --- Name-prefix entries (used by GetTypeCast(const char*) for SetVal) ---
-    // Game convention: first char of key name indicates type
-    // b* = bool, i* = int32, f* = float, s* = string
-
-    t[10].lLetters    = 'b' << 24;
-    t[10].lTypeLen    = 1;
-    t[10].eComType    = CCOM_TYPE_BOOL;
-    t[10].eCComFormat = CCOM_FORMAT_BOOL;
-    t[10].eLen        = sizeof(bool);
-
-    t[11].lLetters    = 'i' << 24;
-    t[11].lTypeLen    = 1;
-    t[11].eComType    = CCOM_TYPE_INT32;
-    t[11].eCComFormat = CCOM_FORMAT_int32;
-    t[11].eLen        = sizeof(int);
-
-    t[12].lLetters    = 'f' << 24;
-    t[12].lTypeLen    = 1;
-    t[12].eComType    = CCOM_TYPE_FLOAT;
-    t[12].eCComFormat = CCOM_FORMAT_FLOAT;
-    t[12].eLen        = sizeof(float);
-
-    t[13].lLetters    = 's' << 24;
-    t[13].lTypeLen    = 1;
-    t[13].eComType    = CCOM_TYPE_STRING;
-    t[13].eCComFormat = CCOM_FORMAT_CHAR;
-    t[13].eLen        = 0;
-}
 
 class CComTest : public ::testing::Test
 {
 protected:
     CComTest()
     {
-        InitCCOMTypeTable();
+        memcpy(m_TypeTableBefore, CCOMTypeTable, sizeof(m_TypeTableBefore));
     }
 
     void SetUp() override
     {
-        m_pCom = new CCom();
+        m_pCom = ZUniMemory::New<CCom>();
+        ExpectTypeTableUnchanged();
     }
 
     void TearDown() override
     {
-        delete m_pCom;
+        ZUniMemory::Delete(m_pCom);
         m_pCom = nullptr;
+        ExpectTypeTableUnchanged();
     }
 
+    void ExpectTypeTableUnchanged() const
+    {
+        for (int i = 0; i < 18; ++i)
+        {
+            SCOPED_TRACE(i);
+            const auto& before = m_TypeTableBefore[i];
+            const auto& after = CCOMTypeTable[i];
+            EXPECT_EQ(after.lLetters, before.lLetters);
+            EXPECT_EQ(after.lTypeLen, before.lTypeLen);
+            EXPECT_EQ(after.eComType, before.eComType);
+            EXPECT_EQ(after.eLen, before.eLen);
+            EXPECT_EQ(after.eCComFormat, before.eCComFormat);
+        }
+    }
+
+    CCOMTypeCast m_TypeTableBefore[18];
     CCom* m_pCom = nullptr;
 };
 
 // ---------------------------------------------------------------------------
 // Constructor / Initial State
 // ---------------------------------------------------------------------------
+
+TEST_F(CComTest, NativeTypeTableRetainsAll18Mappings)
+{
+    // Expected PC table from CSharedCom.cpp; this is read-only test data.
+    const struct
+    {
+        const char* prefix;
+        CCOMType type;
+        int length;
+        int format;
+    } expected[] = {
+        { "b",    CCOM_TYPE_BOOL,       4, CCOM_FORMAT_BOOL },
+        { "c",    CCOM_TYPE_CHAR,       4, CCOM_FORMAT_CHAR },
+        { "l",    CCOM_TYPE_INT32,      4, CCOM_FORMAT_int32 },
+        { "f",    CCOM_TYPE_FLOAT,      4, CCOM_FORMAT_FLOAT },
+        { "r",    CCOM_TYPE_REF,        4, CCOM_FORMAT_int32 },
+        { "p",    CCOM_TYPE_PTR,        4, CCOM_FORMAT_CHAR | CCOM_FORMAT_int32 | CCOM_FORMAT_FLOAT | CCOM_FORMAT_CLASS },
+        { "v3",   CCOM_TYPE_V3,        12, CCOM_FORMAT_FLOAT },
+        { "fv3",  CCOM_TYPE_FV3,       12, CCOM_FORMAT_FLOAT },
+        { "m33",  CCOM_TYPE_M33,       36, CCOM_FORMAT_FLOAT },
+        { "fm33", CCOM_TYPE_FM33,      36, CCOM_FORMAT_FLOAT },
+        { "str",  CCOM_TYPE_STRING,     0, CCOM_FORMAT_CHAR },
+        { "blk",  CCOM_TYPE_BLOCK,      0, CCOM_FORMAT_CHAR },
+        { "file", CCOM_TYPE_FILE,       0, CCOM_FORMAT_CHAR },
+        { "data", CCOM_TYPE_DATA,       0, CCOM_FORMAT_int32 },
+        { "gref", CCOM_TYPE_GEOMREF,    4, CCOM_FORMAT_int32 },
+        { "grft", CCOM_TYPE_GEOMREFTAB, 0, CCOM_FORMAT_int32 },
+        { "zmsg", CCOM_TYPE_ZMSG,       2, CCOM_FORMAT_int32 },
+        { "sref", CCOM_TYPE_AUDIOREF,   4, CCOM_FORMAT_int32 },
+    };
+    static_assert(sizeof(expected) / sizeof(expected[0]) == 18);
+
+    for (int i = 0; i < 18; ++i)
+    {
+        SCOPED_TRACE(i);
+        const auto& entry = expected[i];
+        const auto& actual = CCOMTypeTable[i];
+        const int prefixLength = static_cast<int>(strlen(entry.prefix));
+        int letters = 0;
+        for (int j = 0; j < 4; ++j)
+        {
+            const char letter = j < prefixLength ? entry.prefix[j] : ' ';
+            letters |= static_cast<int>(letter) << (24 - j * 8);
+        }
+
+        EXPECT_EQ(actual.lLetters, letters);
+        EXPECT_EQ(actual.lTypeLen, prefixLength);
+        EXPECT_EQ(actual.eComType, entry.type);
+        EXPECT_EQ(actual.eLen, entry.length);
+        EXPECT_EQ(actual.eCComFormat, entry.format);
+        EXPECT_EQ(m_pCom->GetTypeCast(entry.type), &CCOMTypeTable[i]);
+        EXPECT_EQ(m_pCom->GetTypeCast(entry.prefix), &CCOMTypeTable[i]);
+    }
+
+    EXPECT_EQ(m_pCom->GetTypeCast("sName"), nullptr);
+    EXPECT_EQ(m_pCom->GetTypeCast("iScore"), nullptr);
+}
 
 TEST_F(CComTest, ConstructorInitializesMembers)
 {
@@ -175,7 +185,7 @@ TEST_F(CComTest, Exists_ReturnsTrueForExistingKey)
 {
     const char* name = "flag";
     int nameLen = static_cast<int>(strlen(name)) + 1;
-    bool val = true;
+    uint32_t val = 1;
 
     CCOMTypeCast* pType = m_pCom->GetTypeCast(CCOM_TYPE_BOOL);
     m_pCom->AddValOfType(name, nameLen, pType, sizeof(val), reinterpret_cast<const char*>(&val));
@@ -377,7 +387,7 @@ TEST_F(CComTest, SetVal_Bool)
     EXPECT_TRUE(m_pCom->Exists("bAlive", 0));
 
     bool val = false;
-    ASSERT_NE(m_pCom->GetVal("bAlive", &val), 0);
+    ASSERT_EQ(m_pCom->GetVal("bAlive", &val), 4);
     EXPECT_TRUE(val);
 }
 
@@ -393,10 +403,10 @@ TEST_F(CComTest, ScalarSettersDoNotRequireTypePrefixes)
     float speed = 0.0f;
     char grade = 0;
 
-    EXPECT_NE(m_pCom->GetVal("3dBackgroundCamExists", &cameraExists), 0);
+    EXPECT_EQ(m_pCom->GetVal("3dBackgroundCamExists", &cameraExists), 4);
     EXPECT_NE(m_pCom->GetVal("Health", &health), 0);
     EXPECT_NE(m_pCom->GetVal("Speed", &speed), 0);
-    EXPECT_NE(m_pCom->GetVal("Grade", &grade), 0);
+    EXPECT_EQ(m_pCom->GetVal("Grade", &grade), 4);
     EXPECT_TRUE(cameraExists);
     EXPECT_EQ(health, 47);
     EXPECT_FLOAT_EQ(speed, 2.5f);
@@ -405,10 +415,10 @@ TEST_F(CComTest, ScalarSettersDoNotRequireTypePrefixes)
 
 TEST_F(CComTest, SetVal_String)
 {
-    m_pCom->SetVal("sName", "Agent47");
-    EXPECT_TRUE(m_pCom->Exists("sName", 0));
+    m_pCom->SetVal("strName", "Agent47");
+    EXPECT_TRUE(m_pCom->Exists("strName", 0));
 
-    const char* val = m_pCom->GetVal("sName");
+    const char* val = m_pCom->GetVal("strName");
     ASSERT_NE(val, nullptr);
     EXPECT_STREQ(val, "Agent47");
 }
@@ -456,8 +466,8 @@ TEST_F(CComTest, OperatorBracket_ReadsBool)
 
 TEST_F(CComTest, Get_ReadsString)
 {
-    m_pCom->SetVal("sMsg", "hello world");
-    const char* msg = m_pCom->Get("sMsg");
+    m_pCom->SetVal("strMsg", "hello world");
+    const char* msg = m_pCom->Get("strMsg");
     EXPECT_NE(msg, nullptr);
     EXPECT_STREQ(msg, "hello world");
 }
@@ -522,8 +532,8 @@ TEST_F(CComTest, GetDataLen_ReturnsCorrectSize)
     m_pCom->SetVal("fData", 1.0f);
     EXPECT_EQ(m_pCom->GetDataLen("fData"), static_cast<int>(sizeof(float)));
 
-    m_pCom->SetVal("sData", "test");
-    EXPECT_EQ(m_pCom->GetDataLen("sData"), static_cast<int>(strlen("test") + 1));
+    m_pCom->SetVal("strData", "test");
+    EXPECT_EQ(m_pCom->GetDataLen("strData"), static_cast<int>(strlen("test") + 1));
 
     EXPECT_EQ(m_pCom->GetDataLen("missing"), 0);
 }

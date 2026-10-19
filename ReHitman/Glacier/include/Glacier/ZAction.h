@@ -114,6 +114,10 @@ namespace Glacier
         void Show();
         void Hide();
         void SetNames(const char* szActionName, const char* szOriginalName);
+        void GetActionName(ZRTString& name);
+        void SetActionName(const ZRTString& name);
+        void GetVisible(bool& visible);
+        void SetVisible(const bool& visible);
 
         // custom API
         /**

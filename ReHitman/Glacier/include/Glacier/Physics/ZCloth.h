@@ -56,6 +56,13 @@ namespace Glacier
 
         ZCloth(const char* psName, ZBaseGeom* pBaseGeom);
 
+        void GetAnchorBoxes(REFTAB32& boxes);
+        void SetAnchorBoxes(const REFTAB32& boxes);
+        void GetCollisionPlanes(REFTAB32& planes);
+        void SetCollisionPlanes(const REFTAB32& planes);
+        void GetClothConstraints(uint32_t& prim);
+        void SetClothConstraints(const uint32_t& prim);
+
         ZPrimHandle* m_ppPrimAccess;
         uint32_t m_iIterations;
         uint32_t m_iMaxNrVisible;

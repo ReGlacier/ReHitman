@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Glacier/Camera/ZBaseCamera.h>
+#include <Glacier/RTP/PropertyTypes.h>
 
 namespace Hitman
 {
@@ -69,6 +70,8 @@ namespace Hitman
 		void GetFollowGeomRootPoint(Glacier::Vector3& vOut, bool bArg);
 		void GetCameraFocalPoint(Glacier::Vector3& vFocalPoint);
 		void SetObservationMatPos(Glacier::Matrix3x3& mMat, Glacier::Vector3& vPos);
+		int SetupDialogCamera(Glacier::ZREF listenerRef, Glacier::ZREF speakerRef); // PC 0x5DEEE0
+		void SwapDialogCameraActors(); // PC 0x5DEF00
 		void PushFOV(float fFov);
 		void PopFOV();
 		void HandleRemoveActorsFromCameraView(Glacier::Vector3& vPos);
@@ -79,6 +82,9 @@ namespace Hitman
 		void SetAndActivatePositionalCameraFollowCameraBone(Glacier::ZLNKOBJ* pGeom, Glacier::Animation::ActiveAnimation* pAnim);
 		void ActivateOverlay(int eOverlay);
 		void DeactivateOverlay();
+		void RejectCameraReferenceRead(Glacier::ZGEOMREF& reference);
+		void SetOverlayCameraProperty(const Glacier::ZGEOMREF& reference);
+		void SetScopeCameraClassGeomProperty(const Glacier::ZGEOMREF& reference);
 		void ApplyCameraTransform();
 		void AlignToLookAtPoint(const Glacier::Vector3& vLookAtPoint); // PC 0x5EF6B0
 

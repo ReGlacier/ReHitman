@@ -6,6 +6,9 @@
 
 namespace Hitman
 {
+    // PC 0x741250 / 0x576E70: runtime group 0, dependent on its family manager.
+    GLACIER_SINGLETON_COMPONENT(ZRigidBodyPoolManager, "")
+
     // PC: dword_7FE60C == 3 (engine/fysix/rigidbodypool.cpp).
     uint32_t ZRigidBodyPoolManager::m_lMaxEntries = 3;
 

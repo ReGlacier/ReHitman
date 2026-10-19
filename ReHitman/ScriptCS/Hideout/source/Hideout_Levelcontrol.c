@@ -305,17 +305,17 @@ const FUNCTIONCONTROLLER Hideout_Hideout_Levelcontrol_ENTER_FUNCTIONCONTROLLER =
     0x14, 0x00, NULL, NULL        /* PC 0x1004444C */
 };
 
-/* Checkitems FC — PC 0x100444C8: input 0x20 (0x14 header + the three frame
- * vars), data 0x08, no name; PC m_lStringOffsets = 0x1003CFCF (debug-string
- * overlap into the Idle RUN code) — not representable, left NULL. */
+/* Checkitems FC — PC 0x100444C8: frame size 0x20 (0x14 header + the three
+ * frame vars), data word 0x08. The old +0x0C trailing-word annotation was
+ * 0x1003CFCF, inside Idle RUN code; its identity is unresolved, retained NULL. */
 const FUNCTIONCONTROLLER Hideout_Hideout_Levelcontrol_Checkitems_FUNCTIONCONTROLLER =
 {
     (EntryPoint_t)Hideout_Hideout_Levelcontrol_Checkitems,
     0x20, 0x08, NULL, NULL
 };
 
-/* Idle RUN FC — PC 0x100444D4. PC m_lStringOffsets self-references the FC
- * (0x100444D4); not represented here. */
+/* Idle RUN FC — PC 0x100444D4. The old +0x0C trailing-word annotation
+ * self-references this FC; its identity is unresolved, retained NULL. */
 const FUNCTIONCONTROLLER Hideout_Hideout_Levelcontrol_Idle_RUN_FUNCTIONCONTROLLER =
 {
     (EntryPoint_t)Hideout_Hideout_Levelcontrol_Idle_RUN,

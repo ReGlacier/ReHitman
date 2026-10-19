@@ -27,16 +27,8 @@ namespace
             EngineFixture::SetUp();
             Events = ZUniMemory::New<ZEventBuffer>(0x400);
             ASSERT_EQ(ZEventBuffer::m_Instance, Events);
-            ConstructorEventRefs = Events->m_EventRefs->Count();
-            // Ref zero denotes no event to ZEventBase's destructor. Reserve it before
-            // constructing stack actions when the standalone buffer has not done so.
-            if (ConstructorEventRefs == 0)
-            {
-                ReservedNullRef = Events->AllocRef(nullptr);
-                OwnsNullRef = true;
-                ASSERT_EQ(ReservedNullRef, 0u);
-            }
             BaselineEventRefs = Events->m_EventRefs->Count();
+            EXPECT_EQ(Events->ConvEventRefToPtr(0), nullptr);
         }
 
         void TearDown() override
@@ -44,12 +36,7 @@ namespace
             // Test-body stack actions must release their refs before the buffer and engine die.
             EXPECT_EQ(ZEventBuffer::m_Instance, Events);
             EXPECT_EQ(Events->m_EventRefs->Count(), BaselineEventRefs);
-            if (OwnsNullRef)
-            {
-                EXPECT_EQ(Events->ConvEventRefToPtr(ReservedNullRef), nullptr);
-                Events->FreeRef(ReservedNullRef);
-            }
-            EXPECT_EQ(Events->m_EventRefs->Count(), ConstructorEventRefs);
+
             ZUniMemory::Delete(Events);
             Events = nullptr;
             EXPECT_EQ(ZEventBuffer::m_Instance, nullptr);
@@ -65,15 +52,13 @@ namespace
             action.InitBaseConRout(&info);
             EXPECT_NE(action.GetRef(), 0u);
             EXPECT_EQ(Events->ConvEventRefToPtr(action.GetRef()), &action);
+            EXPECT_EQ(Events->ConvEventRefToPtr(0), nullptr);
         }
 
     private:
         ZEventBuffer* PreviousEvents = nullptr;
         ZEventBuffer* Events = nullptr;
-        uint32_t ConstructorEventRefs = 0;
         uint32_t BaselineEventRefs = 0;
-        ZREF ReservedNullRef = 0;
-        bool OwnsNullRef = false;
     };
 
     // Both standalone control slots are PC nullsub_4 (0x6F7550), not Hitman serialization thunks.

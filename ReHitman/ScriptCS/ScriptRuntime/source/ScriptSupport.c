@@ -87,7 +87,7 @@ void AS_InstallCall(ScriptState* pState, LocalVarEntry* pFrame,
             pState->m_pAsyncCall->m_pLVE = newFrame;
         else
             pState->m_pVariables = newFrame;
-        SF.Memset((char*)newFrame + pCalleeFC->m_lInputSize, 0, pCalleeFC->m_lDataSize);
+        SF.Memset((char*)newFrame + pCalleeFC->m_lFrameSize, 0, pCalleeFC->m_lDataSize);
     }
 }
 
@@ -175,7 +175,7 @@ INSTALL:
         if (!node)
             return;
         {
-            LocalVarEntry* lve = (LocalVarEntry*)SF.AllocNM(pFC->m_lInputSize, __FILE__, __LINE__);
+            LocalVarEntry* lve = (LocalVarEntry*)SF.AllocNM(pFC->m_lFrameSize, __FILE__, __LINE__);
             node->m_pLVE = lve;
             if (!lve)
             {
@@ -184,8 +184,8 @@ INSTALL:
             }
             if (pFrame->m_pNextVariables)
                 pFrame = pFrame->m_pNextVariables;
-            SF.Memcpy((char*)lve, (char*)pFrame, pFC->m_lInputSize - pFC->m_lDataSize);
-            SF.Memset((char*)lve + pFC->m_lInputSize - pFC->m_lDataSize, 0, pFC->m_lDataSize);
+            SF.Memcpy((char*)lve, (char*)pFrame, pFC->m_lFrameSize - pFC->m_lDataSize);
+            SF.Memset((char*)lve + pFC->m_lFrameSize - pFC->m_lDataSize, 0, pFC->m_lDataSize);
             lve->m_pFunctionController = pFC;
             lve->m_lFunctionIndex = 0;
             lve->m_pNextVariables = NULL;
@@ -411,8 +411,8 @@ float AS_SwitchStateDriver(ScriptState* pState)
             for (i = 0; i < sw->m_lNumEnters; ++i)
             {
                 sw->m_pEnters[i] = targetSC;
-                if (targetSC->m_pEnter && targetSC->m_pEnter->m_lInputSize > frameSize)
-                    frameSize = targetSC->m_pEnter->m_lInputSize;
+                if (targetSC->m_pEnter && targetSC->m_pEnter->m_lFrameSize > frameSize)
+                    frameSize = targetSC->m_pEnter->m_lFrameSize;
                 targetSC = targetSC->m_pParent;
             }
         }
@@ -479,7 +479,7 @@ float AS_SwitchStateDriver(ScriptState* pState)
             pState->m_pStateController = pState->m_pStateController->m_pParent;
         }
         {
-            uint16_t destroyInputSize = pState->m_pStateController->m_pDestroy->m_lInputSize;
+            uint16_t destroyInputSize = pState->m_pStateController->m_pDestroy->m_lFrameSize;
             if (sw->m_LVE.m_pNextVariables)
             {
                 if (destroyInputSize > sw->m_LVE.m_lNextVariablesSize)

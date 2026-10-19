@@ -162,34 +162,42 @@ namespace Glacier
         if (!g_pScripts)
         {
             const auto dwLastError = GetLastError();
-            char* pszBuffer = nullptr;
-
-            const DWORD dwFormatResult = FormatMessageA(
-                FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
-                NULL,
+            wchar_t wszMessage[1024] {};
+            DWORD lMessageLength = FormatMessageW(
+                FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                nullptr,
                 dwLastError,
                 MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT),
-                reinterpret_cast<LPSTR>(&pszBuffer),
-                0,
-                NULL
-            );
-
-            if (dwFormatResult > 0 && pszBuffer)
+                wszMessage,
+                static_cast<DWORD>(sizeof(wszMessage) / sizeof(wszMessage[0])),
+                nullptr);
+            while (lMessageLength && (wszMessage[lMessageLength - 1] == L'\r' || wszMessage[lMessageLength - 1] == L'\n'))
             {
-                printf("[ScriptEngine::AttachSceneScripts] Failed to load library '%s'. Error code: %lu (0x%X) - %s",
-                    pszSceneScriptDllName,
-                    dwLastError,
-                    dwLastError,
-                    pszBuffer);
-
-                LocalFree(pszBuffer);
+                wszMessage[--lMessageLength] = L'\0';
             }
-            else
+
+            // FormatMessageA uses the ANSI code page, which need not match the
+            // debug console (e.g. Russian ANSI 1251 versus console OEM 866).
+            // Redirected diagnostics use UTF-8 without changing process-wide settings.
+            DWORD lConsoleMode = 0;
+            const UINT lCodePage = GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), &lConsoleMode)
+                ? GetConsoleOutputCP() : CP_UTF8;
+            char szMessage[4096] {};
+            const bool bHasMessage = lMessageLength && WideCharToMultiByte(
+                lCodePage, 0, wszMessage, -1, szMessage, sizeof(szMessage), nullptr, nullptr) > 0;
+            printf("[ScriptEngine::AttachSceneScripts] Failed to load library '%s'. Error code: %lu (0x%lX)%s%s\n",
+                pszSceneScriptDllName, dwLastError, dwLastError,
+                bHasMessage ? " - " : "", bHasMessage ? szMessage : "");
+
+            if (dwLastError == ERROR_MOD_NOT_FOUND)
             {
-                printf("[ScriptEngine::AttachSceneScripts] Failed to load library '%s'. Error code: %lu (0x%X)\n",
-                    pszSceneScriptDllName,
-                    dwLastError,
-                    dwLastError);
+                char szFullPath[MAX_PATH] {};
+                const DWORD lPathLength = GetFullPathNameA(pszSceneScriptDllName, MAX_PATH, szFullPath, nullptr);
+                const char* pszReportedPath = lPathLength && lPathLength < MAX_PATH ? szFullPath : pszSceneScriptDllName;
+                const DWORD lAttributes = GetFileAttributesA(pszSceneScriptDllName);
+                const bool bFileExists = lAttributes != INVALID_FILE_ATTRIBUTES && !(lAttributes & FILE_ATTRIBUTE_DIRECTORY);
+                printf("[ScriptEngine::AttachSceneScripts] DLL '%s' %s.\n", pszReportedPath,
+                    bFileExists ? "exists; a dependent DLL may be missing" : "does not exist or is inaccessible");
             }
 
             g_bScriptLoadResult = false;
@@ -278,20 +286,23 @@ namespace Glacier
 
     void ScriptEngine::SetRunningThread(_ScriptState* pScript)
     {
-        // PS2: INTERNALSCRIPTFUNCTIONS ISF — writes into the RunningThread field
-        // (mov ecx, ISF / mov [ecx], eax). PC ISF is the same 4-byte struct.
-        ISF.RunningThread = pScript;
+        // The engine's ISF slot holds the DLL's Z_ISF address, not the running state.
+        auto* pInternalFunctions = reinterpret_cast<INTERNALSCRIPTFUNCTIONS*>(ISF.RunningThread);
+        pInternalFunctions->RunningThread = pScript;
     }
 
     void ScriptEngine::RunNoBreak(_ScriptState* pState)
     {
-        auto* pFuncController = pState->m_pVariables->m_pFunctionController;
-        if (!pFuncController)
+        while (pState->m_pVariables)
         {
-            return;
-        }
+            const auto* pFuncController = pState->m_pVariables->m_pFunctionController;
+            if (!pFuncController)
+            {
+                break;
+            }
 
-        pFuncController->m_pEntryPoint(pState);
+            pFuncController->m_pEntryPoint(pState);
+        }
     }
 
     void ScriptEngine::ResumeThread(_ScriptState* pScript)
@@ -389,10 +400,6 @@ namespace Glacier
 
     void ScriptEngine::DestroyScriptMessages()
     {
-        // TODO: Finish me after the static ZScriptC_ZMessages and Uniques data is restored.
-        if (!g_pZScriptC_Messages)
-            return;
-
         g_pZScriptC_Messages = nullptr;
         g_pZScriptC_Uniques = nullptr;
     }
@@ -461,23 +468,33 @@ namespace Glacier
     ZREF ScriptEngine::FindScriptStateByRef(ZREF rRef, const char* psScriptName)
     {
         ZGEOM* pGeom = ZGEOM::RefToPtr(rRef);
-        ZEventBase* pEvent = pGeom ? pGeom->FindEvent(ZScriptC::Name) : nullptr;
-        if (pEvent && pEvent->m_pScheduleEvent && pEvent->m_pScheduleEvent->m_pStoredStack)
+        if (!pGeom || !pGeom->ChkEvents() ||
+            reinterpret_cast<intptr_t>(pGeom->m_pExData) == -2)
         {
-            auto* pState = *reinterpret_cast<_ScriptState**>(pEvent->m_pScheduleEvent->m_pStoredStack);
-            if (pState)
+            return 0;
+        }
+
+        ZGeomEventListBuffers::ValueRun sRun {};
+        pGeom->m_pExData->_Events.InitValueRun(sRun);
+        while (!sRun.m_bFin)
+        {
+            const ZREF rEvent = pGeom->m_pExData->_Events.GetValueFromValueRun(sRun);
+            ZEventBase* pEvent = ZEventBuffer::Instance().ConvEventRefToPtr(rEvent);
+            if (pEvent && pEvent->EventName() && !strcmp(pEvent->EventName(), "ScriptC") &&
+                pEvent->m_pScheduleEvent && pEvent->m_pScheduleEvent->m_pStoredStack)
             {
-                const SCRIPTCREATOR* pCreator = pState->m_pCreator;
-                while (pCreator)
+                auto* pState = *reinterpret_cast<_ScriptState**>(pEvent->m_pScheduleEvent->m_pStoredStack);
+                for (const SCRIPTCREATOR* pCreator = pState ? pState->m_pCreator : nullptr;
+                     pCreator; pCreator = pCreator->m_pParentCreator)
                 {
                     if (strscriptccmp(pCreator->m_pName, psScriptName))
                     {
                         return pEvent->GetRef();
                     }
-
-                    pCreator = pCreator->m_pParentCreator;
                 }
             }
+
+            pGeom->m_pExData->_Events.NextValueRun(sRun);
         }
 
         return 0;
@@ -634,10 +651,7 @@ namespace Glacier
     {
         ZASSERT(g_pZScriptC_Messages == nullptr);
 
-        // TODO: Finish me after the static ZScriptC_ZMessages and Uniques data is restored.
-        // Publishing the currently zero-initialized placeholder makes every message lookup
-        // dereference a null m_pKeys pointer. Leave the registry detached so callers use
-        // ZEngineDataBase's dynamic message registry instead.
+        // Reject an incomplete registry rather than publishing an invalid trie root.
         if (!pMsg || !pUniques || !pMsg->m_pKeys || !pMsg->m_pIndexes)
             return;
 
@@ -686,18 +700,16 @@ namespace Glacier
 
         ZGeomEventListBuffers::ValueRun sRun {};
         pReceiver->m_pExData->_Events.InitValueRun(sRun);
-        ZREF rEvent = pReceiver->m_pExData->_Events.GetValueFromValueRun(sRun);
-
-        while (rEvent != 1)
+        while (!sRun.m_bFin)
         {
-            ZEventBase* pEvent = ZEventBase::RefToPtr(rEvent);
+            const ZREF rEvent = pReceiver->m_pExData->_Events.GetValueFromValueRun(sRun);
+            ZEventBase* pEvent = ZEventBuffer::Instance().ConvEventRefToPtr(rEvent);
             if (pEvent && pEvent->EventName() && !strcmp(pEvent->EventName(), "ScriptC"))
             {
                 pEvent->Command(Msg, pData);
             }
 
             pReceiver->m_pExData->_Events.NextValueRun(sRun);
-            rEvent = pReceiver->m_pExData->_Events.GetValueFromValueRun(sRun);
         }
 
         return 0;
@@ -745,6 +757,7 @@ namespace Glacier
                 pEvent->Command(msg, pData);
             }
 
+            pExData = pGeom->m_pExData;
             if (pExData->_Events.m_bListEntityOffset_Or_DirectOffset == 3)
             {
                 ZASSERT(pEntity != nullptr);

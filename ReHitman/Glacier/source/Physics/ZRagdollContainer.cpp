@@ -63,6 +63,18 @@ namespace Glacier
         return nullptr;
     }
 
+    uint32_t ZRagdollContainer::NumberOfAvailableRagdolls() const
+    {
+        const int32_t lMaxRagdolls = (g_lMaxRagdolls < 12) ? g_lMaxRagdolls : 12;
+        uint32_t lCount = 0;
+        for (int32_t i = 0; i < lMaxRagdolls; ++i)
+        {
+            if (!m_pUsed[i])
+                ++lCount;
+        }
+        return lCount;
+    }
+
     bool ZRagdollContainer::IsDragdollAvailable() const
     {
         return !m_pDragRagdoll->IsMoving();

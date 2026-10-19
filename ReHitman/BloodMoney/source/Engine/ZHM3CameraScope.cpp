@@ -33,17 +33,10 @@ namespace Hitman
 		// File-local PC constants.
 		// ---------------------------------------------------------------------------
 
-		// PC dword_802B20: turn speed multiplier per zoom level (static default 1.0,
-		// rewritten by ApplyZoomLevel and reset to 1.0 on deactivate).
-		float s_fZoomTurnFactor = 1.0f;
 
 		// PC unk_9B0E10 (BOOL-style, static -1): when zero the scope weapon sway is applied.
 		int s_nScopeSwayEnabled = -1;
 
-		// PC flt_9B112C / flt_9B1130: mouse delta accumulators maintained by the input
-		// system (static -1.0). Thresholds in PC 0x5E57B0: 0.7 (gamepad) / 20.0 (mouse).
-		float s_fMouseDeltaX = -1.0f;
-		float s_fMouseDeltaY = -1.0f;
 
 		// ---------------------------------------------------------------------------
 		// File-local helpers.
@@ -148,7 +141,7 @@ namespace Hitman
 		void AccumulateScopeSway(ZHM3CameraScope* pScope, const Glacier::Vector3& vTurn)
 		{
 			const float fLimit = Glacier::g_pSysInterface->m_bUseGameController ? 0.69999999f : 20.0f;
-			if (std::fabs(s_fMouseDeltaX) > fLimit || std::fabs(s_fMouseDeltaY) > fLimit)
+			if (std::fabs(g_fHitmanControlTurnX) > fLimit || std::fabs(g_fHitmanControlTurnY) > fLimit)
 			{
 				float fMove = std::fabs(vTurn.y * 0.40000001f);
 				const float fMoveY = std::fabs(vTurn.x * 0.53333336f);
@@ -342,11 +335,11 @@ namespace Hitman
 
 		switch (iZoomLevel)
 		{
-			case 0:  s_fZoomTurnFactor = 0.5f; break;
-			case 1:  s_fZoomTurnFactor = 0.40000001f; break;
-			case 2:  s_fZoomTurnFactor = 0.30000001f; break;
-			case 3:  s_fZoomTurnFactor = 0.2f; break;
-			default: s_fZoomTurnFactor = 1.0f; break;
+			case 0:  g_fHitmanControlZoomTurnFactor = 0.5f; break;
+			case 1:  g_fHitmanControlZoomTurnFactor = 0.40000001f; break;
+			case 2:  g_fHitmanControlZoomTurnFactor = 0.30000001f; break;
+			case 3:  g_fHitmanControlZoomTurnFactor = 0.2f; break;
+			default: g_fHitmanControlZoomTurnFactor = 1.0f; break;
 		}
 
 		if (!pTarget)
@@ -583,7 +576,7 @@ namespace Hitman
 		m_fActivateTime = 0.0f;
 		if (pGameData->m_Gui)
 			pGameData->m_Gui->m_bHolsterScopeRequested = false;
-		s_fZoomTurnFactor = 1.0f;
+		g_fHitmanControlZoomTurnFactor = 1.0f;
 	}
 
 	void ZHM3CameraScope::UpdateInput()

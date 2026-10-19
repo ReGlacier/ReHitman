@@ -70,6 +70,35 @@ The **level-specific Hideout.dll target** (`SHARED`). It is the real
 - `source/DllMain.c` — `DllMain` returning `TRUE` for all reasons
   (shape-compatible with the original).
 
+### Runtime scripts and loader errors
+
+The reconstructed script modules are incomplete and are **not deployed to the
+running game**. Building `ReHitman` or `GlacierTests` must not copy, replace or
+delete DLLs in the application's `scriptcs/_gamerelease` directory. Keep the
+original game scripts supplied by the user there. `OverrideScriptPath` remains
+supported; the loader does not redirect either path to the reconstructed module.
+
+`Hideout` stays in its own CMake output directory. Tests load `$<TARGET_FILE:Hideout>`
+directly and only verify DLL loading and ordinal exports; that does not establish
+that its creators or script implementations are complete. For example,
+`Alllevels_Bird::Initialize` is still null in the reconstructed module. Do not
+replace that missing implementation with a no-op or silently deploy this DLL.
+
+Original scripts can depend on `MSVCR71.dll`. Error 126 may mean that this runtime
+is missing even when `Hideout.dll` itself exists; using incomplete reconstructed
+scripts is not a remedy for a missing original runtime dependency.
+
+For error 126 (`ERROR_MOD_NOT_FOUND`), check both the resolved scene DLL and
+its imported dependencies. `AttachSceneScripts` reports whether the requested
+file exists and formats the localized Windows error for the current console
+code page, or UTF-8 when redirected. It does not try alternate script paths
+or suppress failed loads.
+
+The removed `ReHitmanScripts` target previously overwrote the runtime Hideout DLL.
+If it already ran, restore the original DLL from the user's game files. Removing
+the target prevents future overwrites but cannot reconstruct that original file.
+Tests do not depend on, or alter, the user's runtime script directory.
+
 ### Binary contract
 
 The engine attaches the DLL as follows: allocate the script heap → fill the

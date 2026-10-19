@@ -90,7 +90,7 @@ namespace Glacier
                     else
                     {
                         // The constructor consumes m_DirectRef and registers this event in the requested ref slot.
-                        auto* ptr = new ZEventBase();
+                        auto* ptr = znew_placement(AllocEventRam(sizeof(ZEventBase)));
 
                         if (ZMemReadOut::Exists())
                         {
@@ -120,6 +120,7 @@ namespace Glacier
             ZEventBase** ppEvent = reinterpret_cast<ZEventBase**>(it.Get());
             ZEventBase* event = *ppEvent;
 
+            // The savegame roster uses raw pool REFs, unlike serialized event pointers.
             refs[i] = m_EventRefs->Ptr2REF(ppEvent);
 
             if (event->SkipSave())
@@ -216,7 +217,7 @@ namespace Glacier
         ZASSERT(event);
         *event = pEvent;
 
-        auto ref = m_EventRefs->Ptr2REF((void*)event);
+        auto ref = m_EventRefs->Ptr2REF(event) + 1;
         ZASSERT(ref < 0x1000000);
 
         return ref;
@@ -230,7 +231,10 @@ namespace Glacier
     
     ZEventBase* ZEventBuffer::ConvEventRefToPtr(ZREF ref)
     {
-        auto** pEnt = m_EventRefs->REF2Ptr(ref);
+        if (!ref)
+            return nullptr;
+
+        auto** pEnt = m_EventRefs->REF2Ptr(ref - 1);
         if (!pEnt)
             return nullptr;
 
@@ -255,7 +259,8 @@ namespace Glacier
 
     void ZEventBuffer::FreeRef(ZREF ref)
     {
-        auto** event = m_EventRefs->REF2Ptr(ref);
+        ZASSERT(ref != 0);
+        auto** event = m_EventRefs->REF2Ptr(ref - 1);
         ZASSERT(event);
         m_EventRefs->Free(event);
     }

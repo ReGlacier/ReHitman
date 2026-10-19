@@ -496,10 +496,35 @@ namespace Glacier
         }
     }
 
-    void ZPackedInput::ExchangeData(ZBitfieldBase* data, const ZEnumInfo*)
+    // PC 0x457A60: a uint32 mask, or a count followed by enum names.
+    void ZPackedInput::ExchangeData(ZBitfieldBase* data, const ZEnumInfo* description)
     {
+        if (!CheckType(TYPE_StringEnums))
+        {
+            data->SetBitfield(m_DataStream->GetAndChangeEndiannessIfRequired<uint32_t>());
+            return;
+        }
+
+        ZASSERT(description);
+        const uint32_t count = m_DataStream->GetAndChangeEndiannessIfRequired<uint32_t>();
         uint32_t value = 0;
-        m_DataStream->Read(&value, 1);
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            if (CheckType(TYPE_StringTable))
+            {
+                const ZToken token(m_DataStream->GetAndChangeEndiannessIfRequired<uint32_t>());
+                value |= description->FindItem(m_StringTable.GetWord(token));
+            }
+            else
+            {
+                const uint32_t length = m_DataStream->GetAndChangeEndiannessIfRequired<uint32_t>();
+                char* name = static_cast<char*>(ZUniMemory::Allocate(length + 1));
+                m_DataStream->ReadRaw(name, length);
+                name[length] = '\0';
+                value |= description->FindItem(name);
+                ZUniMemory::Free(name);
+            }
+        }
         data->SetBitfield(value);
     }
 

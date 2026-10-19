@@ -115,10 +115,7 @@ namespace
             }
             SysInterface().m_pConfiguration = Configuration;
             EngineData().m_pGeomBuffer = ZUniMemory::New<ZGeomBuffer>(sizeof(ZBaseGeom) * 32, 0x10000, 4096, 0x10000);
-            // Scene COM uses zero as a missing event REF; standalone buffers do not reserve it.
-            ReservedNullRef = ZEventBuffer::Instance().AllocRef(nullptr);
-            OwnsNullRef = true;
-            ASSERT_EQ(ReservedNullRef, 0u);
+            BaselineEventRefs = ZEventBuffer::Instance().m_EventRefs->Count();
             ASSERT_EQ(ZEventBase::RefToPtr(0), nullptr);
             Game = ZUniMemory::New<DependencyGame>();
             g_pGameData = Game;
@@ -149,12 +146,7 @@ namespace
             SysInterface().m_pConfiguration = PreviousConfiguration;
             ZUniMemory::Delete(Configuration);
             Configuration = nullptr;
-            if (OwnsNullRef)
-            {
-                EXPECT_EQ(ZEventBase::RefToPtr(ReservedNullRef), nullptr);
-                EXPECT_EQ(ZEventBuffer::Instance().m_EventRefs->Count(), 1u);
-                ZEventBuffer::Instance().FreeRef(ReservedNullRef);
-            }
+            EXPECT_EQ(ZEventBuffer::Instance().m_EventRefs->Count(), BaselineEventRefs);
             EngineFixture::TearDown();
             // Engine destruction clears all message IDs; restore prior bindings afterwards.
             for (const auto& saved : ResolverIds)
@@ -178,6 +170,9 @@ namespace
             auto* event = ZBaseConRout::GetFactory().Create(name);
             if (!event) return nullptr;
             Events[EventCount++] = event;
+            EXPECT_NE(event->GetRef(), 0u);
+            EXPECT_EQ(ZEventBase::RefToPtr(event->GetRef()), event);
+            EXPECT_EQ(ZEventBase::RefToPtr(0), nullptr);
             return dynamic_cast<T*>(event);
         }
         ZActionController* PrepareActionController()
@@ -195,8 +190,7 @@ namespace
         ZEventBuffer* PreviousEvents = nullptr;
         ZGeomEventListBuffers* PreviousLists = nullptr;
         uint32_t PreviousDeleteType = 0;
-        ZREF ReservedNullRef = 0;
-        bool OwnsNullRef = false;
+        uint32_t BaselineEventRefs = 0;
         const char* PreviousName = nullptr;
         ZBaseGeom* PreviousBase = nullptr;
         ZGameData* PreviousGame = nullptr;
@@ -361,7 +355,7 @@ namespace
         EXPECT_EQ(event->m_pAction, action);
     }
 
-    TEST_F(GuiDependencyTest, ActionAliasesAndAllTwelvePcPropertyNodesAreRegistered)
+    TEST_F(GuiDependencyTest, ActionAliasesAndAllFourteenPcPropertyNodesAreRegistered)
     {
         for (const char* alias : {"Action", "ZGEOM_Action"})
         {
@@ -379,6 +373,22 @@ namespace
         const uintptr_t offsets[] = {0x2C, 0x30, 0x34, 0x38, 0x3C, 0x40, 0x44, 0x4A, 0x4C, 0x64, 0x68, 0xF4};
         const uint32_t filters[] = {3, 3, 3, 3, 3, 1, 2, 3, 3, 2, 2, 3};
         auto* node = ZAction::Info.First;
+        ASSERT_NE(node, nullptr);
+        EXPECT_EQ(node->m_Name, nullptr);
+        EXPECT_EQ(node->m_Filter, 1u);
+        const auto* name = reinterpret_cast<const RTP::ZVirtualProperty<ZRTString>*>(node);
+        EXPECT_EQ(name->m_VirtualTable, &RTP::VirtualTables::Virtual_ZRTString);
+        EXPECT_NE(name->m_Get.__pfn, nullptr);
+        EXPECT_NE(name->m_Set.__pfn, nullptr);
+        node = node->m_Next;
+        ASSERT_NE(node, nullptr);
+        EXPECT_EQ(node->m_Name, nullptr);
+        EXPECT_EQ(node->m_Filter, 1u);
+        const auto* visible = reinterpret_cast<const RTP::ZVirtualProperty<bool>*>(node);
+        EXPECT_EQ(visible->m_VirtualTable, &RTP::VirtualTables::Virtual_bool);
+        EXPECT_NE(visible->m_Get.__pfn, nullptr);
+        EXPECT_NE(visible->m_Set.__pfn, nullptr);
+        node = node->m_Next;
         for (int index = 0; index < 12; ++index)
         {
             ASSERT_NE(node, nullptr);

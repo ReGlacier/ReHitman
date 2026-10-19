@@ -40,7 +40,9 @@ namespace Glacier
 
     void Dialog__Pushdialogcamera(ZREF rActor, ZREF rPartner)
     {
-        // TODO: Finish me
+        auto* camera = static_cast<Hitman::ZHM3GameData*>(g_pGameData)->m_Hitman3->m_pCameraControl;
+        camera->SetupDialogCamera(rActor, rPartner);
+        camera->PushCameraMode(Hitman::eCameraMode_Dialog);
     }
 
     void Dialog__Popdialogcamera()
@@ -71,7 +73,9 @@ namespace Glacier
 
     void Dialog__Stopdialog()
     {
-        // TODO: Finish me
+        auto* control = static_cast<Hitman::ZHM3GameData*>(g_pGameData)->m_DialogControl;
+        if (control->IsPlaying())
+            control->StopDialog();
     }
 
     bool Dialog__Actorplaynextdialog(ZREF rActor, const char* speechGroupPrefix, int dialogIndex, const char* speechGroupSuffix)

@@ -1,12 +1,39 @@
 #include <Glacier/ZSTL/ZPoolAllocRefTab.h>
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <array>
 
 using namespace Glacier;
 
+namespace
+{
+    class ScopedPoolRegistry
+    {
+    public:
+        ScopedPoolRegistry() : m_Count(ZPoolAllocator::s_iNumPoolAllocators)
+        {
+            std::copy_n(ZPoolAllocator::s_PoolAllocators, ZPoolAllocator::MAX_ALLOCATORS_NR, m_Allocators.begin());
+        }
+
+        ~ScopedPoolRegistry()
+        {
+            // Pool destruction clears its slot but does not reclaim the registry count.
+            std::copy(m_Allocators.begin(), m_Allocators.end(), ZPoolAllocator::s_PoolAllocators);
+            ZPoolAllocator::s_iNumPoolAllocators = m_Count;
+        }
+
+        ScopedPoolRegistry(const ScopedPoolRegistry&) = delete;
+        ScopedPoolRegistry& operator=(const ScopedPoolRegistry&) = delete;
+
+    private:
+        decltype(ZPoolAllocator::s_iNumPoolAllocators) m_Count;
+        std::array<ZPoolAllocator*, ZPoolAllocator::MAX_ALLOCATORS_NR> m_Allocators{};
+    };
+}
 
 TEST(ZPoolAllocator, ConstructCreatesSingleFreeBlock)
 {
+    ScopedPoolRegistry registry;
     std::array<uint8_t, 1024> buffer{};
 
     ZPoolAllocator pool(reinterpret_cast<char*>(buffer.data()), buffer.size(), "Test", false);
@@ -20,6 +47,7 @@ TEST(ZPoolAllocator, ConstructCreatesSingleFreeBlock)
 
 TEST(ZPoolAllocator, AllocConsumesBeginningOfFreeBlock)
 {
+    ScopedPoolRegistry registry;
     std::array<uint8_t, 1024> buffer{};
     ZPoolAllocator pool(reinterpret_cast<char*>(buffer.data()), buffer.size(), "Test", false);
 
@@ -33,6 +61,7 @@ TEST(ZPoolAllocator, AllocConsumesBeginningOfFreeBlock)
 
 TEST(ZPoolAllocator, AllocFreeRestoresWholePool)
 {
+    ScopedPoolRegistry registry;
     std::array<uint8_t, 1024> buffer{};
     ZPoolAllocator pool(reinterpret_cast<char*>(buffer.data()), buffer.size(), "Test", false);
 
@@ -48,6 +77,7 @@ TEST(ZPoolAllocator, AllocFreeRestoresWholePool)
 
 TEST(ZPoolAllocator, MultipleAllocationsAdvancePointer)
 {
+    ScopedPoolRegistry registry;
     std::array<uint8_t, 1024> buffer{};
     ZPoolAllocator pool(reinterpret_cast<char*>(buffer.data()), buffer.size(), "Test", false);
 
@@ -68,6 +98,7 @@ TEST(ZPoolAllocator, MultipleAllocationsAdvancePointer)
 
 TEST(ZPoolAllocator, AllocationIsAlignedToFourBytes)
 {
+    ScopedPoolRegistry registry;
     std::array<uint8_t, 1024> buffer{};
     ZPoolAllocator pool(reinterpret_cast<char*>(buffer.data()), buffer.size(), "Test", false);
 
@@ -90,14 +121,51 @@ TEST(ZPoolAllocator, AllocationIsAlignedToFourBytes)
 
 TEST(ZPoolAllocator, AllocTooLargeReturnsNull)
 {
+    ScopedPoolRegistry registry;
     std::array<uint8_t, 128> buffer{};
     ZPoolAllocator pool(reinterpret_cast<char*>(buffer.data()), buffer.size(), "Test", false);
 
     EXPECT_EQ(pool.Alloc(1024), nullptr);
 }
 
+TEST(ZPoolAllocator, ScopedRegistryRestoresCountAndPreservesExistingPool)
+{
+    ScopedPoolRegistry registry;
+    std::array<uint8_t, 1024> existingBuffer{};
+    ZPoolAllocator existing(reinterpret_cast<char*>(existingBuffer.data()), existingBuffer.size(), "Existing", false);
+    const auto count = ZPoolAllocator::s_iNumPoolAllocators;
+    std::array<ZPoolAllocator*, ZPoolAllocator::MAX_ALLOCATORS_NR> allocators{};
+    std::copy_n(ZPoolAllocator::s_PoolAllocators, allocators.size(), allocators.begin());
+
+    for (size_t i = 0; i <= ZPoolAllocator::MAX_ALLOCATORS_NR; ++i)
+    {
+        SCOPED_TRACE(i);
+        {
+            ScopedPoolRegistry temporaryRegistry;
+            {
+                std::array<uint8_t, 1024> buffer{};
+                ZPoolAllocator temporary(reinterpret_cast<char*>(buffer.data()), buffer.size(), "Temporary", false);
+                EXPECT_EQ(ZPoolAllocator::s_iNumPoolAllocators, count + 1);
+                EXPECT_EQ(ZPoolAllocator::s_PoolAllocators[count], &temporary);
+                EXPECT_EQ(ZPoolAllocator::s_PoolAllocators[count - 1], &existing);
+            }
+            EXPECT_EQ(ZPoolAllocator::s_iNumPoolAllocators, count + 1);
+            EXPECT_EQ(ZPoolAllocator::s_PoolAllocators[count], nullptr);
+        }
+        EXPECT_EQ(ZPoolAllocator::s_iNumPoolAllocators, count);
+        for (size_t slot = 0; slot < allocators.size(); ++slot)
+            EXPECT_EQ(ZPoolAllocator::s_PoolAllocators[slot], allocators[slot]) << "slot " << slot;
+    }
+
+    void* allocation = existing.Alloc(16);
+    ASSERT_NE(allocation, nullptr);
+    existing.Free(allocation);
+    EXPECT_EQ(existing.m_iAllocated, 0u);
+}
+
 TEST(ZPoolAllocator, ResetRestoresInitialState)
 {
+    ScopedPoolRegistry registry;
     std::array<uint8_t, 1024> buffer{};
     ZPoolAllocator pool(reinterpret_cast<char*>(buffer.data()), buffer.size(), "Test", false);
 

@@ -180,15 +180,15 @@ namespace
             ZMessageResolver::ResolveAll();
             EngineData().m_pGeomBuffer = ZUniMemory::New<ZGeomBuffer>(
                 sizeof(ZBaseGeom) * 64, 65536, 8192, 65536);
-            // Standalone event buffers do not reserve the null REF used by scene lookups.
-            ReservedNullRef = ZEventBuffer::Instance().AllocRef(nullptr);
-            OwnsNullRef = true;
-            ASSERT_EQ(ReservedNullRef, 0u);
+            BaselineEventRefs = ZEventBuffer::Instance().m_EventRefs->Count();
             ASSERT_EQ(ZEventBase::RefToPtr(0), nullptr);
             Game = ZUniMemory::New<TestGame>();
             g_pGameData = Game;
             Inventory = ZUniMemory::New<CInventory>();
             Inventory->InitBaseConRout(&CInventory::CInventory_Producer.m_Data);
+            ASSERT_NE(Inventory->GetRef(), 0u);
+            EXPECT_EQ(ZEventBase::RefToPtr(Inventory->GetRef()), Inventory);
+            EXPECT_EQ(ZEventBase::RefToPtr(0), nullptr);
             Router = Make<InventoryRouter>("cheat inventory router");
             Router->Inventory = Inventory;
             Router->ListMessage = EngineData().RegisterZMsg("MSG_GETINVENTORYLIST2", 0, __FILE__, __LINE__);
@@ -224,12 +224,7 @@ namespace
             }
             ZUniMemory::Delete(Game);
             g_pGameData = PreviousGame;
-            if (OwnsNullRef)
-            {
-                EXPECT_EQ(ZEventBuffer::Instance().ConvEventRefToPtr(ReservedNullRef), nullptr);
-                EXPECT_EQ(ZEventBuffer::Instance().m_EventRefs->Count(), 1u);
-                ZEventBuffer::Instance().FreeRef(ReservedNullRef);
-            }
+            EXPECT_EQ(ZEventBuffer::Instance().m_EventRefs->Count(), BaselineEventRefs);
             EngineFixture::TearDown();
             for (const auto& saved : ResolverIds)
                 saved.Resolver->m_MessageID = saved.MessageID;
@@ -288,8 +283,7 @@ namespace
             uint32_t MessageID;
         };
         std::vector<ResolverState> ResolverIds;
-        ZREF ReservedNullRef = 0;
-        bool OwnsNullRef = false;
+        uint32_t BaselineEventRefs = 0;
         ZGeomBuffer* PreviousBuffer = nullptr;
         ZEventBuffer* PreviousEvents = nullptr;
         uint32_t PreviousDeleteType = 0;

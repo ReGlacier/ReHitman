@@ -36,9 +36,11 @@
 #include <Glacier/Audio/ZSoundObject.h>
 
 #include <Glacier/GameBase/ZCheckVisible.h>
+#include <Glacier/GameBase/ZPlayer.h>
 #include <Glacier/Geom/ZGEOM.h>
 #include <Glacier/Geom/ZAllocMany.h>
 #include <Glacier/Geom/ZBloodStains.h>
+#include <Glacier/Geom/ZBloodSplatters.h>
 #include <Glacier/Geom/ZGROUP.h>
 #include <Glacier/Geom/ZParticleEmitter.h>
 #include <Glacier/Geom/ZROOM.h>
@@ -2819,20 +2821,20 @@ namespace Hitman
     bool ZHM3Actor::CreateBloodSplatter(Glacier::ZGEOM* splatters, const Glacier::ZVector3& position,
         const Glacier::ZVector3& direction, int bone, Glacier::ZIKLNKOBJ* hitObject, uint32_t prim, bool alternate)
     {
-        auto* bloodStains = Glacier::geom_cast<Glacier::ZBloodStains>(splatters);
-        if (!bloodStains || !hitObject || !prim)
-            return false;
+        // PC 0x639D50: a collision miss returns before accessing either object.
         Glacier::COLI coli;
-        coli.lp = position;
-        coli.ln = direction;
-        if (!Glacier::g_pEngineData->m_pRoot->ChkLineColi(&coli, Glacier::GT_StdObjs, 6, -1, true, false))
+        if (!Glacier::ZBloodSplatters::MakeBloodSplatterColiCheck(position, direction, coli))
             return false;
-        float size = hitObject->GetBoneVolume(hitObject->GetBoneNrFromId(static_cast<uint8_t>(bone))) * (1.0f / 78.0f);
-        if (bone == 7)
+        const uint8_t boneId = static_cast<uint8_t>(bone);
+        float size = hitObject->GetBoneVolume(hitObject->GetBoneNrFromId(boneId)) * (1.0f / 78.0f);
+        if (boneId == 7)
             size *= 10.0f;
         size = std::clamp(size, 10.0f, 100.0f);
-        const float impact = 1.0f - (1.0f - coli.t) * (1.0f - coli.t);
-        bloodStains->CreateBloodStain(&coli, prim, 1.0f + (size - 1.0f) * impact, alternate);
+        const double remaining = 1.0 - coli.t;
+        const float impact = static_cast<float>(1.0 - remaining * remaining);
+        const float markSize = static_cast<float>((static_cast<double>(size) - 1.0) * impact + 1.0);
+        static_cast<Glacier::ZBloodSplatters*>(splatters)->CreateBloodSplatter(
+            &coli, prim, markSize, true, alternate, hitObject->IsDerivedFrom<Glacier::ZPlayer>());
         return true;
     }
 

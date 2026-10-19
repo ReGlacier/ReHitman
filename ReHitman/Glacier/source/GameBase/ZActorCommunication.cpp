@@ -424,18 +424,20 @@ namespace Glacier
 #   pragma region " --- RTTI --- "
     namespace cProperties
     {
-        static RTP::ZDataProperty<int> NamespaceItem_1337
+        static RTP::ZDataProperty<int> RadioUserCount
         {
             .m_Node = {
                 .m_Next = nullptr,
-                .m_Name = "m_iNrOfRadioUsers",
+                .m_Name = nullptr,
                 .m_Filter = 2
             },
-            .m_VirtualTable = VirtualTable_DP__14,
+            .m_VirtualTable = &RTP::VirtualTables::Data_int,
             .m_Offset = CLASS_PROPERTY(ZActorCommunication, m_iNrOfRadioUsers)
         };
     }
 
-    DEFINE_ROUT_CLASS(ZActorCommunication, ZBoxPrimitive, ActorCommunication, 0, 0, 0x00814A70, cProperties::NamespaceItem_1337, ZBoxPrimitive);
+    // PC Info bypasses the attached geometry's property chain.
+    DEFINE_ROUT_CLASS_NAMED(ZActorCommunication, ZBoxPrimitive, ActorCommunication, 0, 0,
+        0x00814A70, cProperties::RadioUserCount, ZEventBase, nullptr);
 #   pragma endregion
 }

@@ -111,10 +111,10 @@ namespace Hitman
             .m_Node = {.m_Next = nullptr, .m_Name = nullptr, .m_Filter = 1},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_ZRTString,
             .m_Offset = CLASS_PROPERTY(ZHM3HmAs, ExtraOptionName)};
-        static Glacier::RTP::ZDataProperty<unsigned char> Ladders{
+        static Glacier::RTP::ZDataProperty<bool> Ladders{
             .m_Node = {.m_Next = ExtraOption, .m_Name = nullptr, .m_Filter = 1},
-            .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_uchar,
-            .m_Offset = reinterpret_cast<unsigned char*>(CLASS_PROPERTY(ZHM3HmAs, m_bMayUseLadders))};
+            .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_bool,
+            .m_Offset = CLASS_PROPERTY(ZHM3HmAs, m_bMayUseLadders)};
         static Glacier::RTP::ZDataProperty<int> Disguise{
             .m_Node = {.m_Next = Ladders, .m_Name = nullptr, .m_Filter = 1},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_int,

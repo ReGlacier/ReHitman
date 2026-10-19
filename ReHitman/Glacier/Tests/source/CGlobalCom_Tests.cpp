@@ -3,6 +3,7 @@
 #include <Glacier/Com/CCOMType.h>
 #include <Glacier/Com/CCOMTypeCast.h>
 #include <Glacier/Com/CCOMFormat.h>
+#include <Glacier/ZUniMemory.h>
 #include <cstring>
 #include <cstdio>
 #include <stdexcept>
@@ -11,58 +12,6 @@ using namespace Glacier;
 
 namespace Glacier { extern CCOMTypeCast CCOMTypeTable[18]; }
 
-static void InitCCOMTypeTable()
-{
-    auto& t = CCOMTypeTable;
-
-    t[0].eComType    = CCOM_TYPE_BOOL;
-    t[0].eCComFormat = CCOM_FORMAT_BOOL;
-    t[0].eLen        = sizeof(bool);
-
-    t[1].eComType    = CCOM_TYPE_CHAR;
-    t[1].eCComFormat = CCOM_FORMAT_CHAR;
-    t[1].eLen        = sizeof(char);
-
-    t[2].eComType    = CCOM_TYPE_INT32;
-    t[2].eCComFormat = CCOM_FORMAT_int32;
-    t[2].eLen        = sizeof(int);
-
-    t[3].eComType    = CCOM_TYPE_FLOAT;
-    t[3].eCComFormat = CCOM_FORMAT_FLOAT;
-    t[3].eLen        = sizeof(float);
-
-    t[4].eComType    = CCOM_TYPE_STRING;
-    t[4].eCComFormat = CCOM_FORMAT_CHAR;
-    t[4].eLen        = 0;
-
-    t[5].eComType    = CCOM_TYPE_BLOCK;
-    t[5].eCComFormat = CCOM_FORMAT_CLASS;
-    t[5].eLen        = 0;
-
-    t[10].lLetters    = 'b' << 24;
-    t[10].lTypeLen    = 1;
-    t[10].eComType    = CCOM_TYPE_BOOL;
-    t[10].eCComFormat = CCOM_FORMAT_BOOL;
-    t[10].eLen        = sizeof(bool);
-
-    t[11].lLetters    = 'i' << 24;
-    t[11].lTypeLen    = 1;
-    t[11].eComType    = CCOM_TYPE_INT32;
-    t[11].eCComFormat = CCOM_FORMAT_int32;
-    t[11].eLen        = sizeof(int);
-
-    t[12].lLetters    = 'f' << 24;
-    t[12].lTypeLen    = 1;
-    t[12].eComType    = CCOM_TYPE_FLOAT;
-    t[12].eCComFormat = CCOM_FORMAT_FLOAT;
-    t[12].eLen        = sizeof(float);
-
-    t[13].lLetters    = 's' << 24;
-    t[13].lTypeLen    = 1;
-    t[13].eComType    = CCOM_TYPE_STRING;
-    t[13].eCComFormat = CCOM_FORMAT_CHAR;
-    t[13].eLen        = 0;
-}
 
 class CGlobalComTest : public ::testing::Test
 {
@@ -71,21 +20,39 @@ protected:
 
     CGlobalComTest()
     {
-        InitCCOMTypeTable();
+        memcpy(m_TypeTableBefore, CCOMTypeTable, sizeof(m_TypeTableBefore));
     }
 
     void SetUp() override
     {
         memset(m_Buffer, 0, sizeof(m_Buffer));
-        m_pCom = new CGlobalCom(m_Buffer, kBufferSize);
+        m_pCom = ZUniMemory::New<CGlobalCom>(m_Buffer, kBufferSize);
+        ExpectTypeTableUnchanged();
     }
 
     void TearDown() override
     {
-        delete m_pCom;
+        ZUniMemory::Delete(m_pCom);
         m_pCom = nullptr;
+        ExpectTypeTableUnchanged();
     }
 
+    void ExpectTypeTableUnchanged() const
+    {
+        for (int i = 0; i < 18; ++i)
+        {
+            SCOPED_TRACE(i);
+            const auto& before = m_TypeTableBefore[i];
+            const auto& after = CCOMTypeTable[i];
+            EXPECT_EQ(after.lLetters, before.lLetters);
+            EXPECT_EQ(after.lTypeLen, before.lTypeLen);
+            EXPECT_EQ(after.eComType, before.eComType);
+            EXPECT_EQ(after.eLen, before.eLen);
+            EXPECT_EQ(after.eCComFormat, before.eCComFormat);
+        }
+    }
+
+    CCOMTypeCast m_TypeTableBefore[18];
     uint8_t m_Buffer[kBufferSize];
     CGlobalCom* m_pCom = nullptr;
 };
@@ -93,6 +60,18 @@ protected:
 // ---------------------------------------------------------------------------
 // Constructor
 // ---------------------------------------------------------------------------
+
+TEST_F(CGlobalComTest, FixtureRetainsNativeRefAndStringMappings)
+{
+    EXPECT_EQ(m_pCom->GetTypeCast(CCOM_TYPE_REF), &CCOMTypeTable[4]);
+    EXPECT_EQ(CCOMTypeTable[4].eComType, CCOM_TYPE_REF);
+    EXPECT_EQ(CCOMTypeTable[4].eLen, 4);
+    EXPECT_EQ(CCOMTypeTable[4].eCComFormat, CCOM_FORMAT_int32);
+    EXPECT_EQ(m_pCom->GetTypeCast(CCOM_TYPE_STRING), &CCOMTypeTable[10]);
+    EXPECT_EQ(m_pCom->GetTypeCast("strName"), &CCOMTypeTable[10]);
+    EXPECT_EQ(CCOMTypeTable[10].eComType, CCOM_TYPE_STRING);
+    EXPECT_EQ(m_pCom->GetTypeCast("sName"), nullptr);
+}
 
 TEST_F(CGlobalComTest, Constructor_WithBuffer_InitializesMembers)
 {
@@ -149,7 +128,7 @@ TEST_F(CGlobalComTest, Exists_ReturnsTrueForExistingKey)
 {
     const char* name = "flag";
     int nameLen = static_cast<int>(strlen(name)) + 1;
-    bool val = true;
+    uint32_t val = 1;
 
     CCOMTypeCast* pType = m_pCom->GetTypeCast(CCOM_TYPE_BOOL);
     m_pCom->AddValOfType(name, nameLen, pType, sizeof(val), reinterpret_cast<const char*>(&val));
@@ -235,8 +214,8 @@ TEST_F(CGlobalComTest, Append_OverwritesInPlaceWhenSameSize)
 
 TEST_F(CGlobalComTest, Find_ReturnsHeaderForExistingKey)
 {
-    m_pCom->SetVal("sName", "Agent");
-    auto* pFound = m_pCom->Find("sName", 0);
+    m_pCom->SetVal("strName", "Agent");
+    auto* pFound = m_pCom->Find("strName", 0);
     ASSERT_NE(pFound, nullptr);
     EXPECT_TRUE(pFound->used);
 }
@@ -378,14 +357,14 @@ TEST_F(CGlobalComTest, SetVal_Bool)
 {
     m_pCom->SetVal("bActive", true);
     bool val = false;
-    ASSERT_NE(m_pCom->GetVal("bActive", &val), 0);
+    ASSERT_EQ(m_pCom->GetVal("bActive", &val), 4);
     EXPECT_TRUE(val);
 }
 
 TEST_F(CGlobalComTest, SetVal_String)
 {
-    m_pCom->SetVal("sMission", "Requiem");
-    const char* val = m_pCom->GetVal("sMission");
+    m_pCom->SetVal("strMission", "Requiem");
+    const char* val = m_pCom->GetVal("strMission");
     ASSERT_NE(val, nullptr);
     EXPECT_STREQ(val, "Requiem");
 }
@@ -426,8 +405,8 @@ TEST_F(CGlobalComTest, GetDataLen_ReturnsSize)
     m_pCom->SetVal("iVal", 42);
     EXPECT_EQ(m_pCom->GetDataLen("iVal"), static_cast<int>(sizeof(int)));
 
-    m_pCom->SetVal("sStr", "hello");
-    EXPECT_EQ(m_pCom->GetDataLen("sStr"), static_cast<int>(strlen("hello") + 1));
+    m_pCom->SetVal("strStr", "hello");
+    EXPECT_EQ(m_pCom->GetDataLen("strStr"), static_cast<int>(strlen("hello") + 1));
 }
 
 // ---------------------------------------------------------------------------
@@ -509,11 +488,11 @@ TEST_F(CGlobalComTest, GetVal_RawBuffer)
 
 TEST_F(CGlobalComTest, GetVal_CharPtrPtr_CopiesStoredString)
 {
-    m_pCom->SetVal("sName", "Agent 47");
+    m_pCom->SetVal("strName", "Agent 47");
 
     char buffer[32]{};
     char* pOut = buffer;
-    const int bytesRead = m_pCom->GetVal("sName", &pOut);
+    const int bytesRead = m_pCom->GetVal("strName", &pOut);
 
     ASSERT_NE(bytesRead, 0);
     EXPECT_EQ(bytesRead, static_cast<int>(strlen("Agent 47") + 1));
@@ -549,8 +528,8 @@ TEST_F(CGlobalComTest, GetVal_BoolPtrPtr_CopiesStoredBool)
     // int-sized slot so the copy cannot overrun the bool.
     uint32_t storage = 0;
     bool* pOut = reinterpret_cast<bool*>(&storage);
-    ASSERT_NE(m_pCom->GetVal("bActive", &pOut), 0);
-    EXPECT_NE(storage, 0u);
+    ASSERT_EQ(m_pCom->GetVal("bActive", &pOut), 4);
+    EXPECT_EQ(storage, 1u);
 }
 
 TEST_F(CGlobalComTest, GetVal_PtrPtr_MissingKeyReturnsZero)
@@ -562,9 +541,9 @@ TEST_F(CGlobalComTest, GetVal_PtrPtr_MissingKeyReturnsZero)
 
 TEST_F(CGlobalComTest, GetVal_PtrPtr_AssertsOnFormatMismatch)
 {
-    m_pCom->SetVal("sText", "hello");
+    m_pCom->SetVal("strText", "hello");
 
     int buffer = 0;
     int* pOut = &buffer;
-    EXPECT_THROW(m_pCom->GetVal("sText", &pOut), std::runtime_error);
+    EXPECT_THROW(m_pCom->GetVal("strText", &pOut), std::runtime_error);
 }

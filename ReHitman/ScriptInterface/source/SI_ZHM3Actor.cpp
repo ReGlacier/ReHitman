@@ -2,6 +2,7 @@
 #include <BloodMoney/Background/CMetalDetectorAudioDef.h>
 #include <BloodMoney/Background/ZFriskBox.h>
 #include <BloodMoney/Game/ZHM3GameData.h>
+#include <BloodMoney/Game/ZHM3Actor.h>
 #include <BloodMoney/Game/CInventory.h>
 #include <BloodMoney/Game/CIngameMap.h>
 #include <BloodMoney/Game/UI/ZOSD.h>
@@ -18,6 +19,7 @@
 #include <BloodMoney/Game/Items/ZHM3ItemBomb.h>
 #include <Glacier/Render/ZRenderBaseDll.h>
 #include <Glacier/Physics/ZRagdollContainer.h>
+#include <Glacier/IK/ZLNKWHANDS.h>
 #include <Glacier/Physics/COLI.h>
 #include <Glacier/Physics/ZCollisionBase.h>
 #include <Glacier/Geom/ZTreeGroup.h>
@@ -1555,8 +1557,8 @@ namespace Glacier
         uint32_t actorCount = 0;
         for (uint32_t i = 0; i < count; ++i)
         {
-            if (geoms[i]->IsDerivedFrom<ZLNKWHANDS>())
-                actors[actorCount++] = geoms[i]->GetGeom();
+            if (auto* pOther = geom_cast<ZLNKWHANDS>(geoms[i]->GetGeom()))
+                actors[actorCount++] = pOther;
         }
         for (uint32_t i = 0; i < actorCount; ++i)
         {
@@ -1848,9 +1850,8 @@ namespace Glacier
             return;
         for (auto* pBase = pElevator->m_baseGeom; pBase; pElevator->RecurGetNext(&pBase))
         {
-            if (pBase->IsDerivedFrom<Hitman::ZHM3Actor>())
+            if (auto* pOther = geom_cast<Hitman::ZHM3Actor>(pBase->GetGeom()))
             {
-                auto* pOther = pBase->GetGeom();
                 if (pOther != pActor)
                     pOther->SendCommand(event.zmsg, event.pData, nullptr);
             }

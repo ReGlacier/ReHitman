@@ -192,6 +192,25 @@ namespace Glacier
         return pObject;
     }
 
+    ZGEOM* ZAllocMany::DuplicateInitWithOriginalTransforms(ZGROUP* DestGroup, const ZMat3x3* pMat,
+                                                         const ZVector3* pPos, const char* DupName, bool Recursive)
+    {
+        auto* clone = static_cast<ZAllocMany*>(DuplicateInit(DestGroup, pMat, pPos, DupName, Recursive));
+        if (clone)
+        {
+            ZBaseGeom* originalBase = clone->m_pOriginal->BaseGeom();
+            for (ZBaseGeom* cloneBase = clone->BaseGeom(); cloneBase; clone->RecurGetNext(&cloneBase))
+            {
+                ZMat3x3 matrix;
+                ZVector3 position;
+                originalBase->GetMatPos(matrix, position);
+                cloneBase->SetMatPos(matrix.data, position.Get());
+                clone->m_pOriginal->RecurGetNext(&originalBase);
+            }
+        }
+        return clone;
+    }
+
     ZGEOM* ZAllocMany::AllocOne(ZGROUP* pGroup, bool bWrap)
     {
         if (!bWrap && m_iNumFree == 0)

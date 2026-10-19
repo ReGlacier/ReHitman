@@ -3,7 +3,8 @@
 
 namespace Glacier
 {
-    using ProcessMessage_t = int (*)(unsigned short, void *);
+    struct _ScriptState;
+    using ProcessMessage_t = void (*)(_ScriptState*, unsigned short, const void*);
     using VoidFunction_t = void (*)();
     using ScriptFunction_t = void (*)();
 
@@ -16,7 +17,6 @@ namespace Glacier
     struct _SCRIPTCREATOR;
     using SCRIPTCREATOR = _SCRIPTCREATOR;
 
-    struct _ScriptState;
     using ScriptState = _ScriptState;
 
     struct _STATECONTROLLER;

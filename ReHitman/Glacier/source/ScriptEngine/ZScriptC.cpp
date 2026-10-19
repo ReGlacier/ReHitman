@@ -23,6 +23,7 @@
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/ZMessageResolver.h>
 #include <Glacier/ZSTL/ZOffsetAlloc.h>
+#include <Glacier/ZSTL/StringUtils.h>
 #include <Glacier/ZUniMemory.h>
 #include <Glacier/ZUniAssert.h>
 #include <malloc.h>
@@ -69,61 +70,6 @@ namespace Glacier
         ZMessageResolver m_MSG_CAM_ENTERCAMERA("CAM_ENTERCAMERA");
         uint32_t lMessageAllocatorCount = 0;
 
-        // Dump from PC build
-        static constexpr uint16_t ZMSG_Sizes[786] =
-        {
-            0x8, 0x8, 0x0, 0x4, 0x18, 0x0, 0x0, 0x0, 0xC, 0xC, 0x4, 0x4, 0x4, 0x18, 0x0, 0x0,
-            0x4, 0x4, 0x0, 0x0, 0x10, 0x10, 0x10, 0x4, 0x4, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x4,
-            0x4, 0x0, 0x4, 0x8, 0x4, 0x0, 0x0, 0x4, 0x4, 0x8, 0x4, 0x0, 0x0, 0x0, 0x0, 0x4,
-            0x0, 0x8, 0x8, 0x0, 0x0, 0x0, 0x0, 0x4, 0x4, 0x4, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
-            0x0, 0x0, 0x4, 0x0, 0x0, 0x4, 0x4, 0x4, 0x4, 0x4, 0x8, 0x0, 0x0, 0x0, 0x0, 0x0,
-            0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x44, 0x4, 0x8, 0x8, 0x4, 0x4, 0x8, 0x4, 0x8,
-            0xC, 0x4, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x4, 0x4, 0x0, 0x0, 0x4,
-            0x4, 0x4, 0x8, 0x0, 0x0, 0x0, 0x8, 0x0, 0x0, 0x4, 0x4, 0x0, 0x0, 0x0, 0x1, 0x0,
-            0x0, 0x4, 0x4, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x4, 0x8, 0x0, 0x0, 0x0,
-            0x0, 0x0, 0x4, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
-            0x4, 0x4, 0x0, 0x0, 0x4, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x1, 0x0, 0x0, 0x0, 0x0,
-            0x0, 0x0, 0x4, 0xC, 0x8, 0xC, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x4, 0x1, 0x0, 0x0,
-            0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x4,
-            0x8, 0x0, 0x4, 0x0, 0x10, 0x4, 0x0, 0x0, 0x0, 0x8, 0x1, 0x0, 0x0, 0x0, 0x0, 0x0,
-            0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x1, 0x1,
-            0x4, 0x4, 0x0, 0x0, 0x0, 0x4, 0x0, 0x0, 0x0, 0x0, 0x0, 0x4, 0x4, 0x4, 0x0, 0x0,
-            0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
-            0x0, 0x4, 0x4, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x8, 0x0, 0x28,
-            0x2C, 0x38, 0xC, 0x24, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x4,
-            0x4, 0x0, 0x0, 0x0, 0x10, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
-            0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x4, 0x0, 0x0, 0x8, 0x0, 0x0, 0x20, 0x4, 0x8,
-            0xC, 0x0, 0x0, 0x8, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x4, 0x0, 0x0, 0x0, 0x0,
-            0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
-            0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
-            0x0, 0x4, 0x0, 0x8, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x4, 0x4, 0x0,
-            0x0, 0x0, 0x0, 0x4, 0x1, 0x1, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x4, 0x0, 0x8,
-            0x8, 0x10, 0x4, 0x4, 0x4, 0x4, 0x8, 0x4, 0x0, 0x4, 0x0, 0x0, 0x4, 0x8, 0x0, 0x0,
-            0x8, 0x8, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x1, 0x0,
-            0x1, 0x8, 0x0, 0x0, 0x4, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x8, 0x0, 0x0, 0x0, 0x0,
-            0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x1, 0x1, 0x2, 0x0, 0x0, 0x1,
-            0x0, 0x0, 0x0, 0x0, 0x3, 0x1, 0x0, 0x0, 0x0, 0x0, 0x1, 0x1, 0x1, 0x0, 0x0, 0x0,
-            0x0, 0x0, 0x0, 0x0, 0x2, 0x0, 0x0, 0x0, 0x0, 0x1, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
-            0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x1, 0x0, 0x0, 0x0, 0x0, 0x4, 0x0,
-            0x0, 0x0, 0x4, 0x1, 0x0, 0x0, 0x0, 0x0, 0x0, 0x4, 0xC, 0x0, 0x0, 0x0, 0x0, 0x0,
-            0x0, 0x0, 0x0, 0x1, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
-            0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
-            0xC, 0x0, 0x8, 0x0, 0x0, 0x0, 0x0, 0x0, 0x4, 0x0, 0x0, 0x4, 0x0, 0x0, 0x0, 0x0,
-            0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
-            0x0, 0x0, 0x4, 0x0, 0x0, 0x0, 0x0, 0x0, 0x4, 0x0, 0x8, 0x0, 0x0, 0x0, 0x4, 0x0,
-            0x4, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x4, 0x0, 0x0, 0x0, 0x8,
-            0x1, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
-            0x0, 0x0, 0x4, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
-            0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
-            0x4, 0x18, 0x0, 0x0, 0x0, 0x4, 0x4, 0x4, 0x0, 0x0, 0x0, 0x1, 0x0, 0x0, 0x0, 0x0,
-            0x0, 0x4, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x1, 0x0, 0x2, 0x2,
-            0x1, 0x3, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x1, 0x0, 0x8, 0x0, 0x0, 0x0, 0x0,
-            0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
-            0x1, 0x0, 0x1, 0x1, 0x0, 0x4, 0x4, 0x4, 0x4, 0x4, 0x4, 0x4, 0x4, 0x4, 0x4, 0x4,
-            0x4, 0x4, 0x4, 0x1, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x4,
-            0x8, 0x0,
-        };
-
         int GetMessageBodySize(ZMSGID Msg)
         {
             if (Msg < 0x800u)
@@ -132,13 +78,14 @@ namespace Glacier
             }
 
             const uint32_t lIndex = Msg - 0x800u;
-            if (lIndex >= sizeof(ZMSG_Sizes) / sizeof(ZMSG_Sizes[0]))
+            if (lIndex >= sizeof(ZScriptC_MessageSizes) / sizeof(ZScriptC_MessageSizes[0]))
             {
                 return -1;
             }
 
-            return ZMSG_Sizes[lIndex];
+            return ZScriptC_MessageSizes[lIndex];
         }
+
 
         void* ResolveScriptCodeRef(uint32_t rRef)
         {
@@ -305,16 +252,16 @@ namespace Glacier
                 {
                     for (auto* pController = static_cast<const STATECONTROLLER*>(entry.m_pExtra); pController; pController = pController->m_pParent)
                     {
-                        FixupLoadedData(pController->m_lStringOffsets, entry.m_pAddr);
+                        FixupLoadedData(pController->m_pSaveOffsets, entry.m_pAddr);
                     }
                 }
                 break;
 
                 case SRT_STATEVARIABLES:
                 {
-                    for (auto* pController = static_cast<const STATECONTROLLER*>(entry.m_pExtra); pController && pController->m_lScriptLevel > 1; pController = pController->m_pParent)
+                    for (auto* pController = static_cast<const STATECONTROLLER*>(entry.m_pExtra); pController && pController->m_lLevel > 1; pController = pController->m_pParent)
                     {
-                        FixupLoadedData(pController->m_lStringOffsets, entry.m_pAddr);
+                        FixupLoadedData(pController->m_pSaveOffsets, entry.m_pAddr);
                     }
                 }
                 break;
@@ -448,7 +395,7 @@ namespace Glacier
             return storedString;
         }
 
-        bool ShouldStoreScriptDataBlock()
+        bool ShouldStoreScriptDataBlock(bool bLoadingGame)
         {
             auto* pEngineData = g_pSysInterface ? g_pSysInterface->m_pEngineData : nullptr;
             if (!pEngineData)
@@ -457,7 +404,8 @@ namespace Glacier
             }
 
             const char* pszSceneName = pEngineData->GetSceneName();
-            return strcmp(pszSceneName, "M00_MAIN") != 0 || strcmp(pszSceneName, "Respawn") == 0;
+            return (!bLoadingGame && cstrcmp(pszSceneName, "M00_MAIN") != nullptr)
+                || cstrcmp(pszSceneName, "Respawn") != nullptr;
         }
     }
 
@@ -562,8 +510,14 @@ namespace Glacier
                                 stream.ExchangeRaw(ZToken::Void, pStatic->m_pAddr, static_cast<uint32_t>(pStatic->m_lSize));
                                 break;
 
-                            default:
+                            case SRT_VARIABLES:
+                            case SRT_SCRIPTSTATE:
+                            case SRT_SCRIPTVARIABLES:
+                            case SRT_STATEVARIABLES:
                                 ZASSERT(false);
+                                break;
+
+                            default:
                                 break;
                         }
                     }
@@ -579,8 +533,8 @@ namespace Glacier
         {
             auto* pScriptStateInfo = static_cast<ScriptStateInfo*>(pScheduledScript->GetUserData());
 
-            uint32_t lRootStateIndex = (*g_pSavedPointersMap)[&pScriptStateInfo->m_pRootScriptState];
-            uint32_t lCurrentStateIndex = (*g_pSavedPointersMap)[&pScriptStateInfo->m_pCurrentScriptState];
+            uint32_t lRootStateIndex = (*g_pSavedPointersMap)[pScriptStateInfo->m_pRootScriptState];
+            uint32_t lCurrentStateIndex = (*g_pSavedPointersMap)[pScriptStateInfo->m_pCurrentScriptState];
             float fSleepTimeLeft = pScheduledScript->GetSleepTimeLeft();
             uint32_t lPriority = pScheduledScript->GetPriority();
 
@@ -755,10 +709,14 @@ namespace Glacier
 
                     ZASSERT(lOffset <= lBlockSize);
 
-                    if (!bLoadingGame && ShouldStoreScriptDataBlock())
+                    if (ShouldStoreScriptDataBlock(bLoadingGame))
                     {
                         m_pStoredDataBlock = ZUniMemory::Allocate(static_cast<int>(lOffset));
-                        memcpy(m_pStoredDataBlock, pDataBlock, lOffset);
+                        // Loading-game imports are consumed without populating a data block.
+                        if (lOffset && pDataBlock)
+                        {
+                            memcpy(m_pStoredDataBlock, pDataBlock, lOffset);
+                        }
                     }
                     else
                     {
@@ -945,9 +903,11 @@ namespace Glacier
                             if (!g_pMessageAllocator)
                             {
                                 ZASSERT(lMessageAllocatorCount == 0);
-                                static ZOffsetAlloc::ZLink messageAllocatorLinks[0x20];
-                                static alignas(ZOffsetAlloc) uint8_t messageAllocatorBuffer[0x1000];
-                                g_pMessageAllocator = new (messageAllocatorBuffer) ZOffsetAlloc(0x114, 0x1000, 0x20, messageAllocatorLinks, EAllocType::DEFAULT_MEM);
+                                auto* pMessageBuffer = static_cast<uint8_t*>(_alloca(0x1000));
+                                auto* pMessageLinks = reinterpret_cast<ZOffsetAlloc::ZLink*>(pMessageBuffer + sizeof(ZOffsetAlloc));
+                                g_pMessageAllocator = znew_placement(
+                                    reinterpret_cast<ZOffsetAlloc*>(pMessageBuffer),
+                                    0x114, 0x1000, 0x20, pMessageLinks, EAllocType::DEFAULT_MEM);
                             }
 
                             ++lMessageAllocatorCount;
@@ -955,8 +915,8 @@ namespace Glacier
                             if (pState->m_pStateController && pState->m_pVariables)
                             {
                                 LocalVarEntry* pVariables = pState->m_pVariables;
-                                const uint16_t lExitFunctionIndex = pVariables->m_lExitFunctionIndex;
-                                pVariables->m_lExitFunctionIndex |= 0x8000u;
+                                const uint16_t lFunctionIndex = pVariables->m_lFunctionIndex;
+                                pVariables->m_lFunctionIndex |= 0x8000u;
 
                                 using ProcessMessageFunction_t = void(*)(ScriptState*, ZMSGID, const void*);
                                 auto* pProcessMessage = reinterpret_cast<ProcessMessageFunction_t>(pState->m_pStateController->ProcessMessage);
@@ -980,9 +940,9 @@ namespace Glacier
                                     }
                                 }
 
-                                if ((lExitFunctionIndex & 0x8000u) == 0)
+                                if ((lFunctionIndex & 0x8000u) == 0)
                                 {
-                                    pVariables->m_lExitFunctionIndex &= ~0x8000u;
+                                    pState->m_pVariables->m_lFunctionIndex &= ~0x8000u;
                                 }
                             }
 
@@ -1033,19 +993,20 @@ namespace Glacier
         {
             DeactivateScheduleUpdate();
             m_lRoutCases &= ~0x20;
-            ZEventBase::Remove();
+            Remove();
             return;
         }
 
         ScriptEngine::SetRunningThread(pScriptStateInfo->m_pRootScriptState);
         s_CurrentRootScriptCRef = m_Ref;
-        g_lCurrentScriptMaxTime = static_cast<uint32_t>(g_pSysInterface->TimeStampCounter(__FILE__, __LINE__));
+        g_lCurrentScriptMaxTime = g_pSysInterface->TimeStampCounter(__FILE__, __LINE__);
 
         ScriptState* pState = pScriptStateInfo->m_pCurrentScriptState;
         bool bAlienAsyncCall = false;
 
         while (true)
         {
+            pScheduledScript = static_cast<ZScheduledScript*>(m_pScheduleEvent);
             if (!pState || !pState->m_pVariables)
             {
                 pScheduledScript->m_tNextRun = TIMETYPE(-2);
@@ -1062,7 +1023,7 @@ namespace Glacier
                 // PC yields only after the script spent 5000 timestamp ticks in this scheduler slice.
                 if (g_pSysInterface->TimeStampCounter(__FILE__, __LINE__) - g_lCurrentScriptMaxTime >= 5000)
                 {
-                    pScheduledScript->m_tNextRun.secs = 0;
+                    m_pScheduleEvent->m_tNextRun.secs = 0;
                     return (pState->m_Flags & ZSC_CONTINUE_AFTER_SLEEP_MASK) == 0;
                 }
 
@@ -1147,7 +1108,7 @@ namespace Glacier
                 {
                     ScriptEngine::Free(pState->m_pVariables);
 
-                    uint32_t lVariableSize = pState->m_pStateController->m_pRun->m_lDataSize;
+                    uint32_t lVariableSize = pState->m_pStateController->m_pRun->m_lFrameSize;
                     if (lVariableSize < sizeof(LocalVarEntry))
                     {
                         lVariableSize = sizeof(LocalVarEntry);
@@ -1173,6 +1134,7 @@ namespace Glacier
             using SchedEntryPoint_t = float(*)(ScriptState*);
             fResult = reinterpret_cast<SchedEntryPoint_t>(pFunctionController->m_pEntryPoint)(pState);
             pState->m_Flags &= ~ZSC_FLAG_CLEAR_AFTER_ENTRY;
+            pScheduledScript = static_cast<ZScheduledScript*>(m_pScheduleEvent);
 
             if (!bAlienAsyncCall && (pState->m_Flags & ZSC_FLAG_ALIEN_CALL_ACTIVE) != 0)
             {
@@ -1203,8 +1165,8 @@ namespace Glacier
                     {
                         pState->m_Flags &= ~ZSC_FLAG_ALIEN_ASYNC_UNLINK;
                         AsyncCall_Struct* pStateAsyncCall = pState->m_pAsyncCall;
-                        pAlienState->m_pVariables->m_pPrevVariables = pStateAsyncCall->m_pLVE;
-                        pStateAsyncCall->m_pLVE->m_pNextVariables = pAlienState->m_pVariables;
+                        pAlienState->m_pVariables->m_pPrevVariables = pStateAsyncCall->m_pLVE->m_pPrevVariables;
+                        pStateAsyncCall->m_pLVE->m_pPrevVariables->m_pNextVariables = pAlienState->m_pVariables;
                         ScriptEngine::Free(pAlienState);
                     }
                     else
@@ -1490,7 +1452,7 @@ namespace Glacier
             pRootStateController->m_pFunctionsVirtualTable :
             pController->m_pFunctionsVirtualTable;
 
-        uint32_t lVariablesSize = pController->m_pRun->m_lDataSize;
+        uint32_t lVariablesSize = pController->m_pRun->m_lFrameSize;
         if (lVariablesSize < sizeof(LocalVarEntry))
         {
             lVariablesSize = sizeof(LocalVarEntry);
@@ -1522,7 +1484,7 @@ namespace Glacier
                 return nullptr;
             }
 
-            auto* pEnterVariables = static_cast<LocalVarEntry*>(ScriptEngine::Alloc(pController->m_pEnter->m_lDataSize, __FILE__, __LINE__));
+            auto* pEnterVariables = static_cast<LocalVarEntry*>(ScriptEngine::Alloc(pController->m_pEnter->m_lFrameSize, __FILE__, __LINE__));
             if (!pEnterVariables)
             {
                 ScriptEngine::Free(pFreeVariables);
@@ -1620,7 +1582,7 @@ namespace Glacier
             return bFreed;
         }
 
-        return false;
+        return true;
     }
 
     bool ZScriptC::FreeThread(ScriptStateInfo* pState)
@@ -1858,7 +1820,7 @@ namespace Glacier
         if (g_pSysInterface->GetOption("OverrideScriptPath", &pszOverrideScriptPath))
         {
             sScriptPath += MYSTR(pszOverrideScriptPath);
-            sScriptPath += MYSTR("\\");
+            sScriptPath += MYSTR("/");
             sScriptPath += MYSTR(pszScriptCModule);
         }
         else
@@ -1897,10 +1859,7 @@ namespace Glacier
         };
     }
 
-    STATIC_CLASS_VAR_IMPL(ZScriptC, RTP::ZPropertyInfo, Info, 0x00811984, (RTP::ZPropertyInfo {
-        .First = cProperties::NamespaceItem_3160,
-        .Super = &ZEventBase::Info,
-        .Name = "ScriptC"
-    }));
+    DEFINE_ROUT_CLASS(ZScriptC, ZGEOM, ScriptC, 0x1230, 0, 0x00811984,
+        cProperties::NamespaceItem_3160, ZEventBase);
 
 }

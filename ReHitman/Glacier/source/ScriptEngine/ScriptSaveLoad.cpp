@@ -39,6 +39,8 @@ namespace Glacier
         {
             return (*g_pSaveTable)[lIndex].m_pAddr;
         }
+
+
     }
 
     // In-place counterpart of FixupLoadedData: bEncode == false converts the block into save form
@@ -72,7 +74,7 @@ namespace Glacier
                         for (auto* pValue = pStart; pValue < pEnd; ++pValue)
                         {
                             const uint32_t value = *pValue;
-                            if (static_cast<int32_t>(value) < 0)
+                            if (ScriptEngine::IsScriptCode(reinterpret_cast<void*>(value)))
                             {
                                 *pValue = ScriptEngine::GetOffsetInScriptCode(reinterpret_cast<void*>(value));
                             }
@@ -100,12 +102,11 @@ namespace Glacier
                     break;
 
                 case SRT_SCRIPTSTATE:
-                    if (bEncode)
+                    for (auto* pValue = pStart; pValue < pEnd; ++pValue)
                     {
-                        for (auto* pValue = pStart; pValue < pEnd; ++pValue)
-                        {
-                            *pValue = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(FieldFromSaveForm(*pValue)));
-                        }
+                        *pValue = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(bEncode
+                            ? FieldFromSaveForm(*pValue)
+                            : FieldToSaveForm(reinterpret_cast<void*>(*pValue))));
                     }
                     break;
 
@@ -128,16 +129,20 @@ namespace Glacier
                     break;
 
                 case SRT_STATEVARIABLES:
-                    if (bEncode)
+                    for (auto* pValue = pStart; pValue < pEnd; pValue += 2)
                     {
-                        for (auto* pValue = pStart; pValue < pEnd; pValue += 2)
+                        if (pValue[1])
                         {
-                            if (pValue[1])
+                            if (bEncode)
                             {
-                                auto* pEntry = (*g_pSaveTable)[pValue[1]].m_pExtra;
-                                const auto baseIndex = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(pEntry));
-                                const auto offset = static_cast<uint32_t>(reinterpret_cast<uintptr_t>((*g_pSaveTable)[baseIndex].m_pExtra));
-                                pValue[1] = reinterpret_cast<uint32_t>(static_cast<int8_t*>((*g_pSaveTable)[pValue[1]].m_pAddr) + offset);
+                                const auto& eventRef = (*g_pSaveTable)[pValue[1]];
+                                const auto baseIndex = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(eventRef.m_pExtra));
+                                const auto offset = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(eventRef.m_pAddr));
+                                pValue[1] = reinterpret_cast<uint32_t>(static_cast<int8_t*>(FieldFromSaveForm(baseIndex)) + offset);
+                            }
+                            else
+                            {
+                                pValue[1] = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(FieldToSaveForm(reinterpret_cast<void*>(pValue[1]))));
                             }
                         }
                     }
@@ -146,9 +151,11 @@ namespace Glacier
                 case SRT_ASYNCCALL_STRUCT:
                 {
                     auto* pAsyncCallData = pStart;
-                    if (bEncode && pAsyncCallData[5])
+                    if (pAsyncCallData[5])
                     {
-                        pAsyncCallData[5] = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(FieldFromSaveForm(pAsyncCallData[5])));
+                        pAsyncCallData[5] = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(bEncode
+                            ? FieldFromSaveForm(pAsyncCallData[5])
+                            : FieldToSaveForm(reinterpret_cast<void*>(pAsyncCallData[5]))));
                     }
 
                     pAsyncCallData[7] = bEncode
@@ -259,14 +266,14 @@ namespace Glacier
                 case SRT_SCRIPTVARIABLES:
                     for (auto* pController = static_cast<const STATECONTROLLER*>(entry.m_pExtra); pController; pController = pController->m_pParent)
                     {
-                        FixupData(pController->m_lStringOffsets, static_cast<int8_t*>(entry.m_pAddr), bEncode, false);
+                        FixupData(pController->m_pSaveOffsets, static_cast<int8_t*>(entry.m_pAddr), bEncode, false);
                     }
                     break;
 
                 case SRT_STATEVARIABLES:
-                    for (auto* pController = static_cast<const STATECONTROLLER*>(entry.m_pExtra); pController && pController->m_lScriptLevel > 1; pController = pController->m_pParent)
+                    for (auto* pController = static_cast<const STATECONTROLLER*>(entry.m_pExtra); pController && pController->m_lLevel > 1; pController = pController->m_pParent)
                     {
-                        FixupData(pController->m_lStringOffsets, static_cast<int8_t*>(entry.m_pAddr), bEncode, false);
+                        FixupData(pController->m_pSaveOffsets, static_cast<int8_t*>(entry.m_pAddr), bEncode, false);
                     }
                     break;
 
@@ -390,8 +397,8 @@ namespace Glacier
     
     void PrepareScriptVariables(_ScriptState* pScript)
     {
-        void** ppScriptVariables = &pScript->m_pScriptVariables;
-        if (!*ppScriptVariables || SaveTableIndex(ppScriptVariables))
+        void* pScriptVariables = pScript->m_pScriptVariables;
+        if (!pScriptVariables || SaveTableIndex(pScriptVariables))
         {
             return;
         }
@@ -399,25 +406,25 @@ namespace Glacier
         const STATECONTROLLER* pStateController = pScript->m_pCreator->m_pStateController;
         const SaveRefEntry entry
         {
-            *ppScriptVariables,
+            pScriptVariables,
             static_cast<uint32_t>(pScript->m_pCreator->m_lScriptVariablesSize),
             SRT_SCRIPTVARIABLES,
             pStateController
         };
 
         const uint32_t index = PushSaveRef(entry);
-        (*g_pSavedPointersMap)[ppScriptVariables] = index;
+        (*g_pSavedPointersMap)[pScriptVariables] = index;
 
         for (; pStateController; pStateController = pStateController->m_pParent)
         {
-            PrepareData(pStateController->m_lStringOffsets, static_cast<int8_t*>(entry.m_pAddr));
+            PrepareData(pStateController->m_pSaveOffsets, static_cast<int8_t*>(entry.m_pAddr));
         }
     }
     
     void PrepareStateVariables(_ScriptState* pScriptState)
     {
-        void** ppStateVariables = &pScriptState->m_pStateVariables;
-        if (!*ppStateVariables || SaveTableIndex(ppStateVariables))
+        void* pStateVariables = pScriptState->m_pStateVariables;
+        if (!pStateVariables || SaveTableIndex(pStateVariables))
         {
             return;
         }
@@ -425,18 +432,18 @@ namespace Glacier
         const STATECONTROLLER* pStateController = pScriptState->m_pStateController;
         const SaveRefEntry entry
         {
-            *ppStateVariables,
+            pStateVariables,
             static_cast<uint32_t>(pScriptState->m_pCreator->m_lStateVariablesSize),
             SRT_STATEVARIABLES,
             pStateController
         };
 
         const uint32_t index = PushSaveRef(entry);
-        (*g_pSavedPointersMap)[ppStateVariables] = index;
+        (*g_pSavedPointersMap)[pStateVariables] = index;
 
-        for (; pStateController && pStateController->m_lScriptLevel >= 2; pStateController = pStateController->m_pParent)
+        for (; pStateController && pStateController->m_lLevel >= 2; pStateController = pStateController->m_pParent)
         {
-            PrepareData(pStateController->m_lStringOffsets, static_cast<int8_t*>(entry.m_pAddr));
+            PrepareData(pStateController->m_pSaveOffsets, static_cast<int8_t*>(entry.m_pAddr));
         }
     }
     
@@ -491,7 +498,7 @@ namespace Glacier
                     pStart += sizeof(ScriptState*);
                 }
             }
-            else if (type == SRT_EVENTREF)
+            else if (type == SRT_STATEVARIABLES)
             {
                 while (pStart < pEnd)
                 {
@@ -503,7 +510,7 @@ namespace Glacier
                         {
                             const uint32_t baseIndex = SaveTableIndex(pBase);
                             const uint32_t index = PushSaveRef({ reinterpret_cast<void*>(offset), 0, SRT_EVENTREF, reinterpret_cast<void*>(baseIndex) });
-                            (*g_pSavedPointersMap)[&pEventRef[1]] = index;
+                            (*g_pSavedPointersMap)[pEventRef[1]] = index;
                         }
                     }
 
@@ -513,7 +520,12 @@ namespace Glacier
             else if (type == SRT_ASYNCCALL_STRUCT)
             {
                 auto* pAsyncCallField = reinterpret_cast<AsyncCall_Struct**>(pStart + 20);
-                if (*pAsyncCallField && !SaveTableIndex(*pAsyncCallField))
+                if (!*pAsyncCallField)
+                {
+                    return;
+                }
+
+                if (!SaveTableIndex(*pAsyncCallField))
                 {
                     const uint32_t index = PushSaveRef({ *pAsyncCallField, ScriptEngine::AllocSize(*pAsyncCallField), SRT_ENTERS, nullptr });
                     (*g_pSavedPointersMap)[*pAsyncCallField] = index;
@@ -566,7 +578,7 @@ namespace Glacier
             pVar,
             length,
             SRT_VARIABLES,
-            pFunctionController ? pFunctionController->m_lStringOffsets : nullptr
+            pFunctionController ? pFunctionController->m_pSaveOffsets : nullptr
         };
 
         const uint32_t index = PushSaveRef(entry);
@@ -577,7 +589,7 @@ namespace Glacier
 
         if (pFunctionController)
         {
-            PrepareData(pFunctionController->m_lStringOffsets, static_cast<int8_t*>(entry.m_pAddr));
+            PrepareData(pFunctionController->m_pSaveOffsets, static_cast<int8_t*>(entry.m_pAddr));
         }
     }
     

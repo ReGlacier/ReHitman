@@ -27,7 +27,9 @@ namespace Glacier
         void InitEventBuffer(uint32_t lEventRamSize);
         void FreeEventBuffer();
         ZEventBase* AllocEventRam(uint32_t lEventSize);
+        // Public event REFs are raw pool REFs + 1; zero denotes no event.
         ZREF AllocRef(ZEventBase* pEvent);
+        // Direct allocation takes a raw pool REF, as stored in the serialized REFs array.
         int AllocRefDirect(ZEventBase* pEvent, ZREF ref);
         ZEventBase* ConvEventRefToPtr(ZREF ref);
         void FreeEventRam(ZEventBase* pEvent);

@@ -125,21 +125,21 @@ struct _STATECONTROLLER          // one per state
     const uint16_t m_lLevel;
     const uint16_t m_lScriptLevel;
     const STATECONTROLLER* m_pParent;
-    const char* m_pName;
-    uint16_t* m_lStringOffsets;          // save/load fixup table
+    uint16_t* m_pSaveOffsets;             // verified descriptor slot
+    const void* m_pUnresolvedTrailingData; // existing tail, identity unresolved
 };
 
 struct _FUNCTIONCONTROLLER       // one per callable
 {
     EntryPoint_t m_pEntryPoint;          // void/float fn(ScriptState*)
-    uint16_t m_lInputSize;
-    uint16_t m_lDataSize;                // local frame size (>= LocalVarEntry)
-    const char* m_pName;
-    uint16_t* m_lStringOffsets;          // save/load fixup table
+    uint16_t m_lFrameSize;
+    uint16_t m_lDataSize;                // retained word at +0x06
+    uint16_t* m_pSaveOffsets;             // verified descriptor slot
+    const void* m_pUnresolvedTrailingData; // existing tail, identity unresolved
 };
 ```
 
-`m_lStringOffsets` is a list of `(type, startOffset, endOffset)` triples
+`m_pSaveOffsets` is a list of `(type, startOffset, endOffset)` triples
 terminated by a zero type. The types are `SaveRefType` values and tell the
 save system which dword fields inside a data block are pointers that need
 fixup.
@@ -180,7 +180,7 @@ struct _ScriptState
 
 Call frames are `LocalVarEntry` nodes in a doubly linked list. The 0x14-byte
 header is followed by the function's local data, so the allocation size is
-`max(m_pRun->m_lDataSize, sizeof(LocalVarEntry))`:
+`max(m_pRun->m_lFrameSize, sizeof(LocalVarEntry))`:
 
 ```cpp
 struct _LocalVarEntry
@@ -188,8 +188,8 @@ struct _LocalVarEntry
     const FUNCTIONCONTROLLER* m_pFunctionController; // null = free frame
     LocalVarEntry* m_pNextVariables;                 // callee direction
     LocalVarEntry* m_pPrevVariables;                 // caller direction
-    uint16_t m_lFunctionIndex;
-    uint16_t m_lExitFunctionIndex;                   // 0x8000 = in message
+    uint16_t m_lFunctionIndex;                       // 0x8000 = in message (PC +0x0C)
+    uint16_t m_lExitFunctionIndex;
     uint16_t m_lNextVariablesSize;
     uint16_t m_lAlignment;
 };
@@ -291,11 +291,18 @@ thread of the event:
 
 - If `ZSC_FLAG_SKIP_MESSAGE_QUEUE` is set, the message is appended to the
   thread's `MessageCue` (payload stored inline after the 0xC-byte header,
-  sizes come from the `ZMSG_Sizes` dump, ids start at 0x800). Duplicates are
+  sizes come from `ZScriptC_MessageSizes[831]`, ids start at 0x800). Duplicates are
   dropped and the cue is capped at 15 entries.
 - Otherwise the message is dispatched immediately: first the current state's
   `ProcessMessage`, then the creator chain's `ProcessMessage`
   (`m_pMessageHandler` walks `m_pParentCreator`).
+
+PC `Command()` (`0x54A9B0`) temporarily sets bit `0x8000` in the active
+frame's **`m_lFunctionIndex` at +0x0C**, not `m_lExitFunctionIndex` at +0x0E.
+If that bit was already set, it is preserved. Otherwise, after dispatch,
+`Command()` reloads the state's current frame and clears its temporary marker;
+a handler may have replaced the frame. This frame marker is separate from
+`ScriptState::m_Flags` and `ZSC_FLAG_HANDLING_MESSAGE`.
 
 `Command()` runs with a nested `g_pMessageAllocator` (a 0x1000-byte
 `ZOffsetAlloc` used by `ScriptEngine::Alloc` for message-scoped allocations);
@@ -331,7 +338,7 @@ into a portable form. `ScriptSaveLoad.cpp` implements the two passes:
   Script-code pointers (`FUNCTIONCONTROLLER`, `STATECONTROLLER`, vtables)
   become DLL-relative offsets with the high bit set via
   `ScriptEngine::GetOffsetInScriptCode()`; heap pointers become save-table
-  indices. `m_lStringOffsets` tables describe which fields inside each data
+  indices. `m_pSaveOffsets` tables describe which fields inside each data
   block need conversion (`FixupData`).
 
 `ZScriptC::PostSave()` then streams the descriptor array, the raw payloads,
@@ -442,10 +449,14 @@ Glacier::ScriptEngine::SendScriptCommand(rTargetGeom, msgId, pData, rSenderGeom)
 - Script-code pointers inside saved data must round-trip through
   `GetOffsetInScriptCode`/`GetAddressInScriptCode`; the `ForkStateFree`
   singleton is the special `-1` offset and must never be relocated.
-- Message cue payloads are sized by the `ZMSG_Sizes` dump and inline in the
+- Message cue payloads are sized by `ZScriptC_MessageSizes` and inline in the
   allocation; do not reallocate them separately.
 - The scheduler is cooperative: long-running script code must yield via the
   float return protocol, and any priority above 15 is clamped.
 - `ZScriptC::Command` is re-entrant through nested message handling; use the
   existing flags (`ZSC_FLAG_HANDLING_MESSAGE`, `lMessageAllocatorCount`)
   instead of adding new guards.
+
+RH-13 metadata naming: descriptor slots are +0x08 (function) / +0x1C (state).
+The existing +0x0C / +0x20 tails remain in place with unresolved identity;
+project extents stay 0x10 / 0x24. Existing aggregate values are not moved.
