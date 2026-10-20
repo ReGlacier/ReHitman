@@ -42,14 +42,33 @@ namespace Hitman
         return 0x100450u;
     }
 
+    // PC 0x64A9E0: reads the effect group's reference from +0x1B0.
+    void ZHM3ItemTemplateBomb::GetEffect(Glacier::ZGEOMREF& value)
+    {
+        value.m_Value = m_pEffectGroup != nullptr ? m_pEffectGroup->GetRef() : 0;
+    }
+
+    // PC 0x64AA00: resolves the reference and stores it in +0x1B0.
+    void ZHM3ItemTemplateBomb::SetEffect(const Glacier::ZGEOMREF& value)
+    {
+        m_pEffectGroup = static_cast<Glacier::ZGROUP*>(Glacier::ZGEOM::RefToPtr(value.GetRef()));
+    }
+
 #   pragma region " --- RTTI --- "
     namespace cProperties
     {
         // The PC chain is laid out tail-first; the head (m_fMaxDamage) is the FirstProperty passed
         // to DECLARE_GEOM_CLASS_IMPL. Game offset -> class offset = +4
         // (ZHM3ItemTemplateBomb::Info.First is 0x80FAF8).
+        // PC 0x8177F0: virtual ZGEOMREF tail node backed by m_pEffectGroup (+0x1B0).
+        static Glacier::RTP::ZVirtualProperty<Glacier::ZGEOMREF> Effect{
+            .m_Node = {.m_Next = nullptr, .m_Name = nullptr, .m_Filter = 1},
+            .m_VirtualTable = &Glacier::RTP::VirtualTables::Virtual_ZGEOMREF,
+            .m_Get = &ZHM3ItemTemplateBomb::GetEffect,
+            .m_Set = &ZHM3ItemTemplateBomb::SetEffect};
+
         static Glacier::RTP::ZDataProperty<float> ExplodeTimer{
-            .m_Node = {.m_Next = nullptr, .m_Name = "m_fExplodeTimer", .m_Filter = 1},
+            .m_Node = {.m_Next = Effect, .m_Name = "m_fExplodeTimer", .m_Filter = 1},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_float,
             .m_Offset = CLASS_PROPERTY(ZHM3ItemTemplateBomb, m_fExplodeTimer)};
 

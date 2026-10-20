@@ -19,6 +19,7 @@
 #include <BloodMoney/Game/UI/Elements/ZLevelList.h>
 #include <BloodMoney/Game/UI/Elements/ZLoadProfile.h>
 #include <BloodMoney/Game/UI/Elements/ZLoadScene.h>
+#include <BloodMoney/Game/UI/Elements/ZStartMission.h>
 #include <BloodMoney/Game/UI/Elements/ZNewProfileCheck.h>
 #include <BloodMoney/Game/UI/Elements/ZProfileList.h>
 #include <BloodMoney/Game/UI/Elements/ZProfileTextBlock.h>
@@ -106,6 +107,8 @@ namespace Hitman
             return ZUniMemory::New<ZLoadProfile>();
         if (std::strcmp(pszName, "LoadScene") == 0)
             return ZUniMemory::New<ZLoadScene>();
+        if (std::strcmp(pszName, "StartMission") == 0)
+            return ZUniMemory::New<ZStartMission>();
         if (std::strcmp(pszName, "NewProfileCheck") == 0)
             return ZUniMemory::New<ZNewProfileCheck>();
         if (std::strcmp(pszName, "ProfileTextBlock") == 0)

@@ -1,3 +1,4 @@
+#include <Glacier/ZProjectile.h>
 #include <Glacier/ZProjectileBase.h>
 #include <Glacier/Data/ZGameData.h>
 #include <Glacier/Data/ZGameStats.h>
@@ -135,7 +136,7 @@ namespace
             std::fill_n(Marks->m_PreCalcPrims, 64, 0u);
             Projectile = ZUniMemory::New<ZProjectileBase>();
             // Direct construction bypasses the event factory's rout metadata initialization.
-            Projectile->InitBaseConRout(&ZProjectileBase::ZProjectileBase_Producer.m_Data);
+            Projectile->InitBaseConRout(&ZProjectile::ZProjectile_Producer.m_Data);
             for (auto& binding : Properties) *binding.Value = -1;
             ZProjectileBase::m_MaterialProperty_BulletHole = 0;
             ZProjectileBase::m_MaterialProperty_BulletHoleSize = 1;
@@ -152,7 +153,7 @@ namespace
         void TearDown() override
         {
             if (Projectile)
-                EXPECT_EQ(Projectile->GetRoutClassInfo(), &ZProjectileBase::ZProjectileBase_Producer.m_Data);
+                EXPECT_EQ(Projectile->GetRoutClassInfo(), &ZProjectile::ZProjectile_Producer.m_Data);
             if (Visible)
                 EXPECT_EQ(Visible->GetRoutClassInfo(), &ZCheckVisible::ZCheckVisible_Producer.m_Data);
             ZUniMemory::Delete(Projectile);

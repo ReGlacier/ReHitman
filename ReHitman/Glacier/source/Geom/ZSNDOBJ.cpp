@@ -1,7 +1,9 @@
 #include <Glacier/Geom/ZSNDOBJ.h>
 #include <Glacier/Audio/ZSoundObject.h>
+#include <Glacier/Audio/ZSoundObjectControllers.h>
 #include <Glacier/Audio/ZSoundDllBase.h>
 #include <Glacier/EventBase/ZEventBase.h>
+#include <Glacier/EventBase/ZSoundLimiterFade.h>
 #include <Glacier/Geom/ExGeomData.h>
 #include <Glacier/ZMessageResolver.h>
 #include <cstring>
@@ -23,6 +25,25 @@ namespace Glacier
         ZMessageResolver s_msgDeactivateSound{"DeactivateSound"};
         ZMessageResolver s_msgActivate{"Activate"};
         ZMessageResolver s_msgDeactivate{"Deactivate"};
+
+        // PC 0x4C3DA0: enable/disable every updater owned by the sound object.
+        void SetControllersEnabled(ZSoundObject* pSound, bool bEnabled)
+        {
+            if (!pSound || !pSound->m_pControllers)
+                return;
+
+            for (auto* pOwner : pSound->m_pControllers->m_Controllers)
+            {
+                if (!pOwner)
+                    continue;
+
+                for (auto* pUpdater : pOwner->m_Controllers)
+                {
+                    if (pUpdater)
+                        pUpdater->SetEnabled(bEnabled);
+                }
+            }
+        }
     }
 
     namespace cProperties
@@ -189,6 +210,7 @@ namespace Glacier
         if ((Control() & 0x400u) || !m_bPlayable)
             return false;
 
+        bool bLimiterFade = false;
         if (ChkEvents() && reinterpret_cast<intptr_t>(m_pExData) != -2)
         {
             ZGeomEventListBuffers::ValueRun run{};
@@ -199,10 +221,10 @@ namespace Glacier
                 if (pEvent && (pEvent->m_lRoutCases & 0x10u)
                     && std::strcmp(pEvent->EventName(), "SoundLimiterFade") == 0)
                 {
-                    // TODO: Finish me after SoundLimiterFade reversed.
-                    // PC 0x548440 checks the limiter; its fade flag also enables controllers before Start.
-                    // Do not silently bypass a limiter whose typed implementation is unavailable.
-                    return false;
+                    auto* pLimiter = static_cast<ZSoundLimiterFade*>(pEvent);
+                    if (!pLimiter->IsInRoom())
+                        return false;
+                    bLimiterFade = pLimiter->m_bFadeFlag;
                 }
                 m_pExData->_Events.NextValueRun(run);
             }
@@ -221,6 +243,9 @@ namespace Glacier
             return false;
         if (!pSound->IsPlaying() && pSound->GetOrigSoundIdx())
         {
+            if (bLimiterFade)
+                SetControllersEnabled(pSound, true);
+
             pSound->m_vLocalPos = Pos();
             pSound->m_vLocalOrient = Mat().data;
             if (!pSound->Start())
@@ -230,6 +255,8 @@ namespace Glacier
         }
         m_bActive = true;
         pSound->m_lSoundFlags |= 0x2000u;
+        if (bLimiterFade && (pSound->m_lSoundFlags & 8u) == 0)
+            pSound->SetVolumeAttenuation(1.0f);
         return true;
     }
 

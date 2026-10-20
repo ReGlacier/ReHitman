@@ -64,11 +64,12 @@ namespace Hitman
         Glacier::ZVector3 size, position;
         m_pRelocBox->GetSize(size);
         m_pRelocBox->GetWorldPosition(position);
-        const float randomX = Glacier::g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__);
-        const float x = randomX * size.x + position.x - size.x * 0.5f;
-        const float randomZ = Glacier::g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__);
-        // PC 0x5D07C0 and PS2 0x4DD738 both subtract half of size.y for Z.
-        const float z = randomZ * size.z + position.z - size.y * 0.5f;
+        // PC 0x5D07C0 retains x87 intermediates until the final coordinate stores.
+        const double randomX = Glacier::g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__);
+        const float x = static_cast<float>(randomX * size.x + (position.x - static_cast<double>(size.x) * 0.5));
+        const double randomZ = Glacier::g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__);
+        // The native Z calculation deliberately subtracts half of size.y, not size.z.
+        const float z = static_cast<float>(randomZ * size.z + (position.z - static_cast<double>(size.y) * 0.5));
         SetWorldPosition({ x, position.y, z });
     }
 
@@ -88,7 +89,9 @@ namespace Hitman
             .m_Offset = CLASS_PROPERTY(ZUsePoint, m_fProbability)};
     }
 
-    DECLARE_GEOM_CLASS_IMPL(
-        ZUsePoint, ZSTDOBJ, 0x009AF5F8, "ZUsePoint", 0x0078B4C4,
-        UsePointProperties::Probability, 0x00811B28, 0x009AF5A8, 0x009AF5AC);
+    const char* ZUsePoint::FactoryName = "ZUsePoint";
+    STATIC_CLASS_VAR_IMPL(ZUsePoint, Glacier::RTP::ZPropertyInfo, Info, 0x00811B28,
+        (Glacier::RTP::ZPropertyInfo{.First = UsePointProperties::Probability, .Super = &ZSTDOBJ::Info, .Name = nullptr}));
+    DECLARE_ID_AND_MASK_IMPL(ZUsePoint, 0x009AF5A8, 0x009AF5AC);
+    REGISTER_GLACIER_GEOM_CLASS(ZUsePoint, ZSTDOBJ, 0x200445u, 0x009AF5F8);
 }

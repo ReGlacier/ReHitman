@@ -25,7 +25,7 @@ namespace Hitman
         Glacier::ZMat3x3 matrix;
         Glacier::ZVector3 position,direction;
         m_pBaseGeom->GetRootTM(matrix,position);
-        Glacier::vscalar(direction,matrix.XAxis(),-500.0f);
+        Glacier::vscalar(direction,matrix.ZAxis(),-500.0f);
         SetLine(position,direction);
     }
     void ZTriggerLine::SetLine(const Glacier::ZVector3& start, const Glacier::ZVector3& direction)

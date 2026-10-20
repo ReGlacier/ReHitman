@@ -9,8 +9,6 @@
 #include <Glacier/Geom/ZLIST.h>
 #include <Glacier/Geom/ZROOM.h>
 #include <Glacier/System/ZSysInterface.h>
-#include <Glacier/Serializer/ISerializerStream.h>
-#include <Glacier/Serializer/IOutputSerializerStream.h>
 #include <Glacier/ZSTL/REFTAB32.h>
 #include <Glacier/ZUniMemory.h>
 
@@ -256,21 +254,7 @@ namespace Glacier
         }
     }
 
-    void ZActionController::LoadObject(IInputSerializerStream& stream)
-    {
-        m_DistCheck.LoadObject(stream);
-        for (int i = 0; i < m_iEvaluators; ++i)
-            m_apDistCheck[i]->LoadObject(stream);
-    }
-
-    void ZActionController::SaveObject(IOutputSerializerStream& stream)
-    {
-        m_DistCheck.SaveObject(stream);
-        for (int i = 0; i < m_iEvaluators; ++i)
-            m_apDistCheck[i]->SaveObject(stream);
-    }
-
 #pragma region " --- RTTI --- "
-    DEFINE_ROUT_CLASS(ZActionController, ZLIST, ActionController, 0, 0, 0x811DE8, nullptr, ZEventBase);
+    DEFINE_ROUT_CLASS_NAMED(ZActionController, ZLIST, ActionController, 0, 0, 0x811DE8, nullptr, ZEventBase, nullptr);
 #pragma endregion
 }

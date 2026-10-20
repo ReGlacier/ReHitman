@@ -3,12 +3,18 @@
 #include <Glacier/EventBase/ZBaseConRout.h>
 #include <Glacier/ZProjectileBase.h>
 #include <Glacier/CProjectileActivate.h>
-#include <Glacier/ZProjectileBase.h>
 #include <Glacier/Physics/COLI.h>
 
 namespace Glacier {
     class ZProjectileBallistic : public ZProjectileBase {
-        // size (total size is 0xE0, base size is 0x30)
+    public:
+        DECLARE_ROUT_CLASS(ZProjectileBallistic, ZGEOM, ProjectileBallistic, 48, 0);
+
+        ZProjectileBallistic();
+        ~ZProjectileBallistic() override;
+        const RTP::ZPropertyInfo& GetProperties() const override;
+
+        // size (total size is 0xE0, base size is 0x58)
         COLI m_LastHitColi;
         float m_fTimer;
         bool m_bDeactivate;

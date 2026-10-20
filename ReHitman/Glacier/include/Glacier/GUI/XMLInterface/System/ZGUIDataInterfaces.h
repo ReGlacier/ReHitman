@@ -117,10 +117,10 @@ namespace Glacier
     {
     public:
         // vtbl
-        virtual zstring GetColumnTitle(int iColumn) = 0;
+        virtual void GetColumnTitle(int iColumn, zstring& rText) = 0;
         virtual void Begin() = 0;
         virtual void End() = 0;
-        virtual zstring GetCellText(int iRow, int iColumn) = 0;
+        virtual void GetCellText(int iRow, int iColumn, zstring& rText) = 0;
         virtual void SelectRow(int iRow) = 0;
         virtual void Setup() = 0;
         virtual void GetSize(int& iNumOfRows, int& iNumOfColumns) = 0;

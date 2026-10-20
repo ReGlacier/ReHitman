@@ -2,6 +2,9 @@
 #include <Glacier/RTP/VirtualTables.h>
 #include <Glacier/EventBase/ZBaseConRout.h>
 #include <Glacier/EventBase/ZEventBuffer.h>
+#include <Glacier/EventBase/ZRelayMessageList.h>
+#include <Glacier/EventBase/ZSelectNotify.h>
+#include <Glacier/GUI/XMLInterface/System/ZAddResourcesBriefing.h>
 #include <Glacier/GUI/XMLInterface/System/ZAddResourcesFrontend.h>
 #include <Glacier/GUI/XMLInterface/ZXMLGUISystem.h>
 #include <Glacier/Filesystem/ZSysFileWintel.h>
@@ -186,6 +189,294 @@ TEST_F(ZAddResourcesFrontendFactoryTest, CreatesAddResourcesFrontendWithOriginal
     ASSERT_NE(frontend, nullptr);
     EXPECT_EQ(&frontend->GetProperties(), &ZAddResourcesFrontend::Info);
     EXPECT_EQ(frontend->GetRoutClassInfo()->Size(), sizeof(ZAddResourcesFrontend));
+
+    event->Delete();
+}
+
+TEST(ZFactory, RegistersAddResourcesBriefingUnderBothOriginalNames)
+{
+    auto& factory = ZBaseConRout::GetFactory();
+    auto* qualified = factory.Find("ZGROUP_ZAddResourcesBriefing");
+    auto* shortName = factory.Find("ZAddResourcesBriefing");
+
+    ASSERT_NE(qualified, nullptr);
+    ASSERT_NE(shortName, nullptr);
+    EXPECT_STREQ(qualified->ClassInfoName(), "ZGROUP_ZAddResourcesBriefing");
+    EXPECT_STREQ(qualified->RoutName(), "ZAddResourcesBriefing");
+    EXPECT_STREQ(qualified->m_szGeomName, "ZGROUP");
+    EXPECT_EQ(qualified->Size(), 0x30u);
+    EXPECT_EQ(qualified->m_lPrio, 1);
+    EXPECT_EQ(qualified->RoutCases(), 0u);
+    EXPECT_EQ(shortName->Size(), qualified->Size());
+}
+
+using ZAddResourcesBriefingFactoryTest = Tests::EngineFixture;
+
+TEST_F(ZAddResourcesBriefingFactoryTest, LoaderFindsAddResourcesBriefingClassInfoExport)
+{
+    ZSysFileWintel files;
+    CHUNK classInfos(0, nullptr, 0);
+    files.LoadDllExports("Glacier.dlc", &classInfos, nullptr);
+
+    bool found = false;
+    for (CHUNKDATA* data = classInfos.DataFirst; data; data = data->Next)
+    {
+        const char* name = reinterpret_cast<const char*>(data->Data);
+        const char* at = std::strchr(name, '@');
+        ASSERT_NE(at, nullptr);
+        ASSERT_GT(at - name, 10);
+        EXPECT_EQ(std::strncmp(at - 10, "_ClassInfo", 10), 0);
+
+        if (std::strstr(name, "ZGROUP_ZAddResourcesBriefing_ClassInfo"))
+            found = true;
+    }
+
+    EXPECT_TRUE(found);
+}
+
+TEST(ZFactory, RegistersRelayMessageListUnderBothOriginalNames)
+{
+    auto& factory = ZBaseConRout::GetFactory();
+    auto* qualified = factory.Find("ZGEOM_RelayMessageList");
+    auto* shortName = factory.Find("RelayMessageList");
+
+    ASSERT_NE(qualified, nullptr);
+    ASSERT_NE(shortName, nullptr);
+    EXPECT_STREQ(qualified->ClassInfoName(), "ZGEOM_RelayMessageList");
+    EXPECT_STREQ(qualified->RoutName(), "RelayMessageList");
+    EXPECT_STREQ(qualified->m_szGeomName, "ZGEOM");
+    EXPECT_EQ(qualified->Size(), 0x58u);
+    EXPECT_EQ(qualified->m_lPrio, 0);
+    EXPECT_EQ(qualified->RoutCases(), 32u);
+    EXPECT_EQ(shortName->Size(), qualified->Size());
+}
+
+using ZRelayMessageListFactoryTest = Tests::EngineFixture;
+
+TEST_F(ZRelayMessageListFactoryTest, CreatesRelayMessageListWithOriginalProperties)
+{
+    ZEventBuffer eventBuffer(0x400);
+    ZBaseConRout* event = ZBaseConRout::GetFactory().Create("RelayMessageList");
+
+    ASSERT_NE(event, nullptr);
+    auto* relay = dynamic_cast<ZRelayMessageList*>(event);
+    ASSERT_NE(relay, nullptr);
+    EXPECT_EQ(&relay->GetProperties(), &ZRelayMessageList::Info);
+    EXPECT_EQ(relay->GetRoutClassInfo()->Size(), sizeof(ZRelayMessageList));
+    EXPECT_EQ(relay->m_MessageID, 0);
+    EXPECT_EQ(relay->m_Message, 0);
+    EXPECT_EQ(relay->m_Objects.Count(), 0);
+    EXPECT_FLOAT_EQ(relay->m_fDelay, 0.0f);
+    EXPECT_FLOAT_EQ(relay->m_fStartTime, 0.0f);
+
+    event->Delete();
+}
+
+TEST_F(ZRelayMessageListFactoryTest, InfoMatchesPcRtti)
+{
+    EXPECT_EQ(ZRelayMessageList::Info.Super, &ZEventBase::Info);
+    EXPECT_EQ(ZRelayMessageList::Info.Name, nullptr);
+
+    const RTP::cNode* node = ZRelayMessageList::Info.First;
+    const unsigned int expectedFilters[] = {1, 1, 1, 1, 2};
+    for (unsigned int filter : expectedFilters)
+    {
+        ASSERT_NE(node, nullptr);
+        EXPECT_EQ(node->m_Filter, filter);
+        node = node->m_Next;
+    }
+    EXPECT_EQ(node, nullptr);
+}
+
+TEST_F(ZRelayMessageListFactoryTest, CopyDataCopiesMessagesObjectsAndTiming)
+{
+    ZEventBuffer eventBuffer(0x400);
+    ZBaseConRout* sourceEvent = ZBaseConRout::GetFactory().Create("RelayMessageList");
+    ZBaseConRout* targetEvent = ZBaseConRout::GetFactory().Create("RelayMessageList");
+    ASSERT_NE(sourceEvent, nullptr);
+    ASSERT_NE(targetEvent, nullptr);
+
+    auto* source = static_cast<ZRelayMessageList*>(sourceEvent);
+    auto* target = static_cast<ZRelayMessageList*>(targetEvent);
+
+    source->m_MessageID = 0x1234;
+    source->m_Message = 0x5678;
+    source->m_Objects.Add(0x11111111);
+    source->m_Objects.Add(0x22222222);
+    source->m_fDelay = 1.5f;
+    source->m_fStartTime = 2.5f;
+
+    target->CopyData(source);
+
+    EXPECT_EQ(target->m_MessageID, 0x1234);
+    EXPECT_EQ(target->m_Message, 0x5678);
+    EXPECT_EQ(target->m_Objects.Count(), 2);
+    EXPECT_FLOAT_EQ(target->m_fDelay, 1.5f);
+    EXPECT_FLOAT_EQ(target->m_fStartTime, 2.5f);
+
+    sourceEvent->Delete();
+    targetEvent->Delete();
+}
+
+TEST_F(ZRelayMessageListFactoryTest, CommandIgnoresNonMatchingMessage)
+{
+    ZEventBuffer eventBuffer(0x400);
+    ZBaseConRout* event = ZBaseConRout::GetFactory().Create("RelayMessageList");
+    ASSERT_NE(event, nullptr);
+
+    auto* relay = static_cast<ZRelayMessageList*>(event);
+    relay->m_MessageID = 0x1234;
+    relay->m_Message = 0x5678;
+
+    EXPECT_EQ(relay->Command(0x9999, nullptr), 0);
+    EXPECT_FLOAT_EQ(relay->m_fStartTime, 0.0f);
+
+    event->Delete();
+}
+
+TEST_F(ZRelayMessageListFactoryTest, CommandWithMatchingMessageAndNoDelayRelaysImmediately)
+{
+    ZEventBuffer eventBuffer(0x400);
+    ZBaseConRout* event = ZBaseConRout::GetFactory().Create("RelayMessageList");
+    ASSERT_NE(event, nullptr);
+
+    auto* relay = static_cast<ZRelayMessageList*>(event);
+    relay->m_MessageID = 0x1234;
+    relay->m_Message = 0x5678;
+    relay->m_fDelay = 0.0f;
+
+    EXPECT_EQ(relay->Command(0x1234, nullptr), 0);
+    EXPECT_FLOAT_EQ(relay->m_fStartTime, 0.0f);
+
+    event->Delete();
+}
+
+TEST_F(ZRelayMessageListFactoryTest, CommandWithDelayStartsFrameUpdate)
+{
+    ZEventBuffer eventBuffer(0x400);
+    ZBaseConRout* event = ZBaseConRout::GetFactory().Create("RelayMessageList");
+    ASSERT_NE(event, nullptr);
+
+    auto* relay = static_cast<ZRelayMessageList*>(event);
+    relay->m_MessageID = 0x1234;
+    relay->m_Message = 0x5678;
+    relay->m_fDelay = 1.0f;
+
+    EXPECT_EQ(relay->Command(0x1234, nullptr), 0);
+    EXPECT_NE(relay->m_lRoutCases & 0x10u, 0u);
+    EXPECT_FLOAT_EQ(relay->m_fStartTime, static_cast<float>(g_pSysInterface->FrameTime.secs) / 1024.0f);
+
+    event->Delete();
+}
+
+TEST(ZFactory, RegistersSelectNotifyUnderBothOriginalNames)
+{
+    auto& factory = ZBaseConRout::GetFactory();
+    auto* qualified = factory.Find("ZLIST_SelectNotify");
+    auto* shortName = factory.Find("SelectNotify");
+
+    ASSERT_NE(qualified, nullptr);
+    ASSERT_NE(shortName, nullptr);
+    EXPECT_STREQ(qualified->ClassInfoName(), "ZLIST_SelectNotify");
+    EXPECT_STREQ(qualified->RoutName(), "SelectNotify");
+    EXPECT_STREQ(qualified->m_szGeomName, "ZLIST");
+    EXPECT_EQ(qualified->Size(), 0x48u);
+    EXPECT_EQ(qualified->m_lPrio, 10);
+    EXPECT_EQ(qualified->RoutCases(), 48u);
+    EXPECT_EQ(shortName->Size(), qualified->Size());
+}
+
+using ZSelectNotifyFactoryTest = Tests::EngineFixture;
+
+TEST_F(ZSelectNotifyFactoryTest, CreatesSelectNotifyWithOriginalProperties)
+{
+    ZEventBuffer eventBuffer(0x400);
+    ZBaseConRout* event = ZBaseConRout::GetFactory().Create("SelectNotify");
+
+    ASSERT_NE(event, nullptr);
+    auto* notify = dynamic_cast<ZSelectNotify*>(event);
+    ASSERT_NE(notify, nullptr);
+    EXPECT_EQ(&notify->GetProperties(), &ZSelectNotify::Info);
+    EXPECT_EQ(notify->GetRoutClassInfo()->Size(), sizeof(ZSelectNotify));
+    EXPECT_EQ(notify->GetEventPriority(), ZEventBase::PRIORITY_High);
+    EXPECT_EQ(notify->m_rCameraControlList, 0u);
+    EXPECT_EQ(notify->m_rCameraControl, 0u);
+    EXPECT_EQ(notify->m_msgCamFollowGeom, 0);
+    EXPECT_EQ(notify->m_iSelectedIndex, 0);
+    EXPECT_EQ(notify->m_msgChoiceMade, 0);
+    EXPECT_EQ(notify->m_rLastSelected.m_Value, 0u);
+
+    event->Delete();
+}
+
+TEST_F(ZSelectNotifyFactoryTest, InfoMatchesPcRtti)
+{
+    EXPECT_EQ(ZSelectNotify::Info.Super, &ZEventBase::Info);
+    EXPECT_EQ(ZSelectNotify::Info.Name, nullptr);
+
+    const RTP::cNode* node = ZSelectNotify::Info.First;
+    const unsigned int expectedFilters[] = {2, 2};
+    for (unsigned int filter : expectedFilters)
+    {
+        ASSERT_NE(node, nullptr);
+        EXPECT_EQ(node->m_Filter, filter);
+        node = node->m_Next;
+    }
+    EXPECT_EQ(node, nullptr);
+}
+
+TEST_F(ZSelectNotifyFactoryTest, InitReadsSceneComAndRegistersMessages)
+{
+    ZEventBuffer eventBuffer(0x400);
+    ZBaseConRout* event = ZBaseConRout::GetFactory().Create("SelectNotify");
+    ASSERT_NE(event, nullptr);
+
+    auto* notify = static_cast<ZSelectNotify*>(event);
+    EngineData().GetSceneCom()->SetVal("CameraControlList", 0x1234);
+    EngineData().GetSceneCom()->SetVal("CameraControl", 0x5678);
+
+    notify->Init();
+
+    EXPECT_EQ(notify->m_rCameraControlList, 0x1234u);
+    EXPECT_EQ(notify->m_rCameraControl, 0x5678u);
+    EXPECT_NE(notify->m_msgCamFollowGeom, 0);
+    EXPECT_EQ(notify->m_iSelectedIndex, 100000);
+    EXPECT_NE(notify->m_msgChoiceMade, 0);
+    EXPECT_EQ(notify->m_rLastSelected.m_Value, 0u);
+
+    event->Delete();
+}
+
+TEST_F(ZSelectNotifyFactoryTest, CommandWithChoiceMadeSetsSelectedIndex)
+{
+    ZEventBuffer eventBuffer(0x400);
+    ZBaseConRout* event = ZBaseConRout::GetFactory().Create("SelectNotify");
+    ASSERT_NE(event, nullptr);
+
+    auto* notify = static_cast<ZSelectNotify*>(event);
+    notify->m_msgChoiceMade = 0x1234;
+    notify->m_iSelectedIndex = 0;
+
+    EXPECT_EQ(notify->Command(0x1234, reinterpret_cast<ZDATA>(static_cast<uintptr_t>(7))), 0);
+    EXPECT_EQ(notify->m_iSelectedIndex, 7);
+
+    EXPECT_EQ(notify->Command(0x9999, reinterpret_cast<ZDATA>(static_cast<uintptr_t>(9))), 0);
+    EXPECT_EQ(notify->m_iSelectedIndex, 7);
+
+    event->Delete();
+}
+
+TEST_F(ZAddResourcesBriefingFactoryTest, CreatesAddResourcesBriefingWithOriginalProperties)
+{
+    ZEventBuffer eventBuffer(0x400);
+    ZBaseConRout* event = ZBaseConRout::GetFactory().Create("ZAddResourcesBriefing");
+
+    ASSERT_NE(event, nullptr);
+    auto* briefing = dynamic_cast<ZAddResourcesBriefing*>(event);
+    ASSERT_NE(briefing, nullptr);
+    EXPECT_EQ(&briefing->GetProperties(), &ZAddResourcesBriefing::Info);
+    EXPECT_EQ(briefing->GetRoutClassInfo()->Size(), sizeof(ZAddResourcesBriefing));
+    EXPECT_EQ(briefing->GetEventPriority(), ZEventBase::PRIORITY_AboveNormal);
 
     event->Delete();
 }

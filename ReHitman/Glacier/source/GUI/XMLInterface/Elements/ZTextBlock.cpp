@@ -12,6 +12,40 @@
 
 namespace Glacier
 {
+    namespace
+    {
+        // PC 0x4390C0: decode a character while retaining the original byte span.
+        uint32_t ReadTextCharacter(const char*& pText)
+        {
+            const uint8_t first = static_cast<uint8_t>(*pText);
+            if (first == 0)
+                return 0;
+
+            uint8_t mask = 0x80;
+            uint32_t prefixLength = 1;
+            if ((first & mask) != 0)
+            {
+                do
+                {
+                    mask >>= 1;
+                    ++prefixLength;
+                }
+                while ((first & mask) != 0);
+            }
+
+            const uint32_t byteLength = prefixLength > 1 ? prefixLength - 1 : 1;
+            uint32_t payloadMask = 0xFE;
+            for (uint32_t i = prefixLength; i < 7; ++i)
+                payloadMask <<= 1;
+
+            uint32_t character = first & ~payloadMask;
+            for (uint32_t i = 1; i < byteLength; ++i)
+                character = (character << 6) | (static_cast<uint8_t>(pText[i]) & 0x3F);
+            pText += byteLength;
+            return character;
+        }
+    }
+
     ZTextBlock::ZTextBlock()
     {
         m_pWinGroupText = nullptr;
@@ -64,13 +98,30 @@ namespace Glacier
     void ZTextBlock::SetText()
     {
         const char* pText = m_sText.c_str();
-        if (*pText != '%')
-        {
-            pText = g_pEngineData->m_pLocaleResources->GetResourceText("AllLevels/Interface", pText);
-        }
+        if (*pText == '%')
+            ++pText;
+        else
+            pText = g_pSysInterface->m_pEngineData->m_pLocaleResources->GetResourceText("AllLevels/Interface", pText);
 
+        // PC 0x463C80 removes brace tokens rather than inserting game icons.
         zstring sText;
-        g_pGameData->InsertIconsInText(sText, pText, false);
+        const char* pSegment = pText;
+        while (const uint32_t character = ReadTextCharacter(pText))
+        {
+            if (character == '{')
+            {
+                while (*pText && *pText != '}')
+                    ++pText;
+                if (*pText == '\0')
+                    break;
+                ++pText;
+            }
+            else
+            {
+                sText.append(pSegment, static_cast<uint32_t>(pText - pSegment));
+            }
+            pSegment = pText;
+        }
         m_pWinGroupText->SetText(sText.c_str());
     }
 

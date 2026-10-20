@@ -267,15 +267,16 @@ namespace Glacier
             .m_Offset = CLASS_PROPERTY(ZItemTemplateAmmo, m_eDamageType),
             .m_Info = &DamageTypeInfo};
 
-        static RTP::ZDataProperty<uint> Cartridge{
+        // PC 0x80C844 / 0x80C858 use the ZGEOMREF callback (level-file string -> REF), not Data_uint.
+        static RTP::ZDataProperty<ZGEOMREF> Cartridge{
             .m_Node = {.m_Next = DamageType, .m_Name = "m_rCartridge", .m_Filter = 1},
-            .m_VirtualTable = &RTP::VirtualTables::Data_uint,
-            .m_Offset = CLASS_PROPERTY(ZItemTemplateAmmo, m_rCartridge)};
+            .m_VirtualTable = &RTP::VirtualTables::Data_ZGEOMREF,
+            .m_Offset = reinterpret_cast<ZGEOMREF*>(CLASS_PROPERTY(ZItemTemplateAmmo, m_rCartridge))};
 
-        static RTP::ZDataProperty<uint> Projectile{
+        static RTP::ZDataProperty<ZGEOMREF> Projectile{
             .m_Node = {.m_Next = Cartridge, .m_Name = "m_rProjectile", .m_Filter = 1},
-            .m_VirtualTable = &RTP::VirtualTables::Data_uint,
-            .m_Offset = CLASS_PROPERTY(ZItemTemplateAmmo, m_rProjectile)};
+            .m_VirtualTable = &RTP::VirtualTables::Data_ZGEOMREF,
+            .m_Offset = reinterpret_cast<ZGEOMREF*>(CLASS_PROPERTY(ZItemTemplateAmmo, m_rProjectile))};
 
         static RTP::ZDataProperty<bool> UseImpactSound{
             .m_Node = {.m_Next = Projectile, .m_Name = "m_bUseImpactSound", .m_Filter = 1},

@@ -561,10 +561,14 @@ namespace Glacier
             .m_Offset = CLASS_PROPERTY(ZProjectileBase, m_bOwnerIsPlayer)};
     }
 
-    // Rout-event class registration (ZProjectileBase derives CBaseEvent<ZGEOM> -> ZBaseConRout).
-    // RoutCases = 0x30 (48), Prio = 0 (PC ZGEOM_ProjectileBallistic registration sub_73F620).
-    DEFINE_ROUT_CLASS(ZProjectileBase, ZGEOM, ProjectileBase, 48, 0, 0x00807660,
-                      &cProperties::OwnerIsPlayer.m_Node, ZEventBase);
+    // PC 0x807660: ZProjectileBase is an unregistered rout base. The concrete ZProjectile and
+    // ZProjectileBallistic classes own the factory producers and link their Info.Super here.
+    STATIC_CLASS_VAR_IMPL(ZProjectileBase, Glacier::RTP::ZPropertyInfo, Info, 0x00807660,
+        (Glacier::RTP::ZPropertyInfo {
+            .First = &cProperties::OwnerIsPlayer.m_Node,
+            .Super = &ZEventBase::Info,
+            .Name = nullptr
+        }));
 #   pragma endregion
 
 

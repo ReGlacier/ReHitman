@@ -7,6 +7,7 @@
 #include <BloodMoney/Game/Actions/ZHitmanActionDestroyDualWeapons.h>
 #include <BloodMoney/Game/Actions/ZHitmanActionPutItem.h>
 #include <BloodMoney/Game/Actions/ZHitmanActionUseKeyCard.h>
+#include <BloodMoney/Game/Actions/ZHitmanActionStealTape.h>
 #include <BloodMoney/Game/Actions/ZHitmanUseComputer.h>
 #include <BloodMoney/Game/Actions/ZHM3ActionControlActions.h>
 #include <Glacier/System/ZSysInterface.h>
@@ -62,6 +63,7 @@ namespace Hitman
         case 0x10000036u: return ZUniMemory::New<ZHitmanUseComputer>(actionId);
         case 0x10000037u: return ZUniMemory::New<ZHitmanActionDestroyDualWeapons>(this);
         case 0x1000003Du: return ZUniMemory::New<ZHitmanBoxToElevator>(actionId);
+        case ZHitmanActionStealTape::ActionId: return ZUniMemory::New<ZHitmanActionStealTape>(actionId);
         default: break;
         }
         if (actionId == 12)

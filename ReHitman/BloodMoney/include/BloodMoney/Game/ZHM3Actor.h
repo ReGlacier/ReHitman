@@ -182,6 +182,7 @@ namespace Hitman
         bool VerifyPlayerVisible() override;
         void DeterminePathLookAt(Glacier::LocomotionInfo* pInfo, float* pMat, float* pPos, float* pLookMat, float* pLookPos) override;
         bool CanLookAt(Glacier::ZGEOM* pGeom) const override;
+        bool IsOnStairs() const override;
         void UpdatePosition() override;
         Glacier::Animation::Header* GetCurrentUBAnim(Glacier::ZItem* pLeft, Glacier::ZItem* pRight, bool& bMirror) override;
         void ShootIntoGroundCallback(Glacier::SExtendedImpactInfo* pImpact) override;

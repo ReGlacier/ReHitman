@@ -12,10 +12,6 @@
 
 namespace Glacier
 {
-    struct ISerializerStream;
-    struct IInputSerializerStream;
-    struct IOutputSerializerStream;
-
     class ZAction;
 
     // Scene-wide action dispatcher event (created as the "ZLIST_ActionController"
@@ -36,8 +32,6 @@ namespace Glacier
         const RTP::ZPropertyInfo& GetProperties() const override;
         void Init() override;
         void End() override;
-        void LoadObject(IInputSerializerStream& stream) override;
-        void SaveObject(IOutputSerializerStream& stream) override;
         void FrameUpdate() override;
         int Command(Glacier::ZMSGID command, Glacier::ZDATA data) override;
 

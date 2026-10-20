@@ -25,6 +25,10 @@ namespace Hitman
         // PC slot 149
         uint32_t GetItemClassId() const override;
 
+        // RTP virtual property accessors (PC 0x64A9E0 / 0x64AA00, field +0x1B0)
+        void GetEffect(Glacier::ZGEOMREF& value);
+        void SetEffect(const Glacier::ZGEOMREF& value);
+
         // data (total size is 0x1B4, base size is 0x1A0)
         float m_fMaxDamage;
         float m_fMaxDamageRange;

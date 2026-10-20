@@ -94,4 +94,20 @@ if(REHITMAN_STLPORT_LAYOUT_PROBE)
     )
 
     add_test(NAME STLportInteropProbe COMMAND STLportInteropProbe)
+
+    # The same source must also work when the adapter is the first STL include.
+    add_executable(STLportInteropAdapterFirstProbe STLportInteropProbe.cpp)
+    target_link_libraries(STLportInteropAdapterFirstProbe PRIVATE stlport)
+    target_include_directories(STLportInteropAdapterFirstProbe PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../Glacier/include
+    )
+    target_compile_definitions(STLportInteropAdapterFirstProbe PRIVATE
+        REHITMAN_STLPORT_ADAPTER_FIRST=1
+    )
+    set_target_properties(STLportInteropAdapterFirstProbe PROPERTIES
+        CXX_STANDARD 20
+        CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF
+    )
+    add_test(NAME STLportInteropAdapterFirstProbe COMMAND STLportInteropAdapterFirstProbe)
 endif()

@@ -12,6 +12,7 @@
 #include <Glacier/RTP/Base.h>
 #include <Glacier/RTP/VirtualTables.h>
 #include <Glacier/Runtime/ZGEOMCLASSINFO.h>
+#include <Glacier/Serializer/ISerializerStream.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/ZSTL/REFTAB.h>
 #include <Glacier/ZSTL/ZMath.h>
@@ -412,7 +413,7 @@ namespace Glacier
             {&WeaponOperationEntries[1], static_cast<int>(EWeaponOperation::WO_FULLAUTO), "WO_FULLAUTO"},
             {&WeaponOperationEntries[2], static_cast<int>(EWeaponOperation::WO_FULLAUTO3), "WO_FULLAUTO3"},
             {&WeaponOperationEntries[3], 0x7FFFFFFF, "WO_FORCE32"}};
-        [[maybe_unused]] static ZEnumInfo WeaponOperationInfo{&WeaponOperationEntries[4], "WEAPONOPERATION", sizeof(WEAPONOPERATION)};
+        static ZEnumInfo WeaponOperationInfo{&WeaponOperationEntries[4], "WEAPONOPERATION", sizeof(WEAPONOPERATION)};
 
         static ZEnumEntry WeaponTypeEntries[] = {
             {nullptr, WT_PISTOL, "WT_PISTOL"},
@@ -443,10 +444,11 @@ namespace Glacier
             .m_VirtualTable = &RTP::VirtualTables::Data_uint,
             .m_Offset = CLASS_PROPERTY(ZItemTemplateWeapon, m_lNumInstances)};
 
-        static RTP::ZDataProperty<ZREF> WeaponFlash{
+        // PC 0x6A13C0 exchanges a level-file string and resolves it to a REF, i.e. the ZGEOMREF callback.
+        static RTP::ZDataProperty<ZGEOMREF> WeaponFlash{
             .m_Node = {.m_Next = NumInstances, .m_Name = "m_rWeaponFlash", .m_Filter = 1},
-            .m_VirtualTable = &RTP::VirtualTables::Data_uint,
-            .m_Offset = CLASS_PROPERTY(ZItemTemplateWeapon, m_rWeaponFlash)};
+            .m_VirtualTable = &RTP::VirtualTables::Data_ZGEOMREF,
+            .m_Offset = reinterpret_cast<ZGEOMREF*>(CLASS_PROPERTY(ZItemTemplateWeapon, m_rWeaponFlash))};
 
         static RTP::ZDataProperty<REFTAB> WeaponParts{
             .m_Node = {.m_Next = WeaponFlash, .m_Name = "m_WeaponParts", .m_Filter = 1},
@@ -458,10 +460,11 @@ namespace Glacier
             .m_VirtualTable = &RTP::VirtualTables::Data_bool,
             .m_Offset = CLASS_PROPERTY(ZItemTemplateWeapon, m_bSniperMode)};
 
-        static RTP::ZDataProperty<char> CanHaveMagazines{
+        // PC 0x6A2A80 exchanges PT_Bool, not PT_Char (the member stays char-sized).
+        static RTP::ZDataProperty<bool> CanHaveMagazines{
             .m_Node = {.m_Next = SniperMode, .m_Name = "m_bCanHaveMagazines", .m_Filter = 1},
-            .m_VirtualTable = &RTP::VirtualTables::Data_char,
-            .m_Offset = CLASS_PROPERTY(ZItemTemplateWeapon, m_bCanHaveMagazines)};
+            .m_VirtualTable = &RTP::VirtualTables::Data_bool,
+            .m_Offset = reinterpret_cast<bool*>(CLASS_PROPERTY(ZItemTemplateWeapon, m_bCanHaveMagazines))};
 
         static RTP::ZDataProperty<bool> CanFireProjectiles{
             .m_Node = {.m_Next = CanHaveMagazines, .m_Name = "m_bCanFireProjectiles", .m_Filter = 1},
@@ -514,9 +517,20 @@ namespace Glacier
             .m_Offset = CLASS_PROPERTY(ZItemTemplateWeapon, m_eWeaponType),
             .m_Info = &WeaponTypeInfo};
 
+        // PC 0x6A31A0 uses the bitfield enum exchanger (PT_Bitfield), not the unsigned integer exchanger.
+        static void ExchangeWeaponOperations(RTP::ZDataProperty<ZBitfield<EWeaponOperation>>* pProperty,
+            ISerializerStream& stream, ZSerializableBase& object)
+        {
+            auto* value = reinterpret_cast<ZBitfield<EWeaponOperation>*>(
+                reinterpret_cast<uint8_t*>(&object) + reinterpret_cast<uintptr_t>(pProperty->m_Offset));
+            stream.ExchangeBitfield(stream.GetToken(pProperty->m_Node.m_Name), *value, WeaponOperationInfo);
+        }
+        static RTP::tVirtualTable<RTP::ZDataProperty<ZBitfield<EWeaponOperation>>> WeaponOperationsTable{
+            &ExchangeWeaponOperations, &ExchangeWeaponOperations};
+
         static RTP::ZDataProperty<ZBitfield<EWeaponOperation>> WeaponOperations{
             .m_Node = {.m_Next = WeaponType, .m_Name = "m_WeaponOperations", .m_Filter = 1},
-            .m_VirtualTable = &RTP::VirtualTables::Data_ZBitfield_WEAPONOPERATION,
+            .m_VirtualTable = &WeaponOperationsTable,
             .m_Offset = CLASS_PROPERTY(ZItemTemplateWeapon, m_WeaponOperations)};
 
         static RTP::ZDataProperty<ZSDOwner> SoundDef{

@@ -686,6 +686,7 @@ namespace Hitman
         void StartActionChangeClothesFromBundle(ZHM3ClothBundle* bundle); // 0x601AA0
         void StartActionChangeClothesFromBody(ZHM3HmAs* suit, ZHM3Actor* actor); // 0x601B30
         void StartActionBalconyJump(Glacier::ZGEOM* balcony); // 0x5F29D0
+        uint8_t StartActionStealTape(Glacier::ZGEOM* target); // PC 0x603340; preserves native AL.
         bool StartActionPlaceItemToPos(Glacier::ZGEOM* target, Glacier::ZItem* item, bool enablePickup); // 0x6030E0
 
         // vtbl (valid & reconstructed)

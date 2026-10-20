@@ -2,14 +2,19 @@
 #include <BloodMoney/Game/ZWantedPoster.h>
 #include <BloodMoney/Game/UI/ZHM3MenuElements.h>
 #include <BloodMoney/Game/ZItemUpgradeSelector.h>
+#include <BloodMoney/Game/Items/ZHM3ItemTool.h>
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/Com/CGlobalCom.h>
 #include <Glacier/Geom/ZGEOM.h>
 #include <Glacier/Geom/ZGROUP.h>
 #include <Glacier/Items/ZItem.h>
+#include <Glacier/Items/ZItemTemplateWeapon.h>
+#include <Glacier/Items/ZItemTemplateAmmo.h>
+#include <Glacier/ZSTL/StringUtils.h>
 #include <Glacier/GUI/XMLInterface/System/IOptionsInterface.h>
 #include <Glacier/ZSTL/ZMath.h>
 #include <cstring>
+#include <stdexcept>
 #include <Glacier/ZUniMemory.h>
 #include <Glacier/ZUniAssert.h>
 #include <Glacier/Materials/BS_Runtime.h>
@@ -59,6 +64,130 @@ namespace Hitman
         {
             ZUniMemory::Free(m_pBigWeaponPrims);
             m_pBigWeaponPrims = nullptr;
+        }
+    }
+
+    void ZHM3GameData::GiveDefaultWeapons()
+    {
+        auto& linking = static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_LevelLinking;
+        const bool hideout = Glacier::striwcmp(Glacier::g_pSysInterface->m_pEngineData->GetSceneName(), "*Hideout*") == 0;
+        const int level = linking.GetCurrentLevelNum();
+        if (level == 12 && !hideout)
+            return;
+
+        const int defaultTypes[] = {38, 266, 300, 51, 54, 8, 9};
+        const int defaultCount = level == 0 && !hideout ? 3 : 7;
+        sSuitcaseItem available;
+        for (int i = 0; i < defaultCount; ++i)
+        {
+            if (linking.GetAvailableItem(defaultTypes[i], available) >= 0)
+                linking.PutItemInSuitcase(static_cast<EHM3ItemType>(defaultTypes[i]));
+        }
+
+        const int optionalTypes[] = {265, 267, 174};
+        const uint64_t optionalMasks[] = {1, 32, 1160};
+        for (int i = 0; i < 3; ++i)
+        {
+            if (linking.GetAvailableItem(optionalTypes[i], available) >= 0
+                && (available.m_lUpgradeMask & optionalMasks[i]) != 0)
+                linking.PutItemInSuitcase(static_cast<EHM3ItemType>(optionalTypes[i]));
+        }
+
+        char* buildTag = nullptr;
+        Glacier::ZSysInterface::GetOption("BuildTag", &buildTag);
+        if (buildTag && _stricmp(buildTag, "Demo") == 0 && level == 0)
+        {
+            // PC assumes that the demo profile contains this item; it does not
+            // replace a failed lookup with a synthesized equipment record.
+            linking.GetAvailableItem(266, available);
+            available.m_lUpgradeMask |= 2;
+            available.m_lUpgradesAvailable |= 2;
+            linking.AddAvailableItem(available, true);
+        }
+        else if (level == -1)
+        {
+            return;
+        }
+
+        const EHM3ItemType customTypes[] = {EHM3ItemType::eHM3CustomHardballer,
+            EHM3ItemType::eHM3CustomSniper, EHM3ItemType::eHM3CustomSMG,
+            EHM3ItemType::eHM3CustomMG, EHM3ItemType::eHM3CustomSG};
+        const unsigned int statOffsets[] = {0xFC, 0xF8, 0x108, 0x104, 0x104};
+        auto& difficulty = linking.m_sProfile.m_aDifficulties[linking.m_sProfile.m_iDifficulty];
+        auto* stats = reinterpret_cast<uint8_t*>(&difficulty.m_aLevelStats[level]);
+        sSuitcaseItem selected{};
+        // The native stack record previously held optional rule 265's mask 1.
+        // Failed suitcase lookups retain that mask, then the last successful one.
+        selected.m_lUpgradeMask = 1;
+        for (int i = 0; i < 5; ++i)
+        {
+            linking.GetSuitcaseItem(customTypes[i], selected);
+            const uint32_t customized = (selected.m_lUpgradeMask & 0x600u) != 0;
+            std::memcpy(stats + statOffsets[i], &customized, sizeof(customized));
+        }
+    }
+
+    void ZHM3GameData::GetAllPrims(Glacier::ZGROUP* group, int& count, uint32_t* hashes) const
+    {
+        for (auto* base = group->BaseGeom(); base; group->RecurGetNext(&base))
+        {
+            if (!base->Prim())
+                continue;
+            ZASSERT(count < 128);
+            const auto totalName = base->CalcTotalName(true);
+            Glacier::zstring normalized(totalName.String);
+            for (uint32_t i = 0; i < normalized.length(); ++i)
+            {
+                if (normalized.m_pData[i] == '/')
+                    normalized.m_pData[i] = '\\';
+            }
+            const char* resourceName = Glacier::cstrcmp(normalized.c_str(), "weapons.zip");
+            // PC 0x5A4B10 -> 0x403730 rejects the out-of-range substring
+            // produced when the archive marker is absent. zstring's own
+            // substring constructor clamps instead, so retain the native throw.
+            if (!resourceName)
+                throw std::out_of_range("basic_string");
+            uint32_t hash8 = 0;
+            uint32_t hash9 = 0;
+            for (const char* c = resourceName; *c; ++c)
+            {
+                const auto value = static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(*c)));
+                hash8 ^= value;
+                hash9 ^= value;
+                hash8 = (hash8 << 8) | (hash8 >> 24);
+                hash9 = (hash9 << 9) | (hash9 >> 23);
+            }
+            hashes[count++] = hash8;
+            hashes[count++] = hash9;
+        }
+    }
+
+    void ZHM3GameData::GetSuitcaseWeaponPrims(int& count, uint32_t* hashes) const
+    {
+        count = 0;
+        int weaponsRef = 0;
+        Glacier::g_pSysInterface->m_pEngineData->GetSceneCom()->GetVal("WeaponsGroup", &weaponsRef);
+        auto* weapons = Glacier::ZGEOM::RefToPtr(weaponsRef);
+        m_LevelLinking.m_iSuitcaseIterator = 0;
+        sSuitcaseItem selected;
+        while (m_LevelLinking.GetNextSuitcaseItem(selected))
+        {
+            if (!weapons)
+                continue;
+            for (auto* base = weapons->BaseGeom(); base; weapons->RecurGetNext(&base))
+            {
+                auto* geom = base->GetGeom();
+                const bool weaponTemplate = geom
+                    ? (geom->GetObjectId() & Glacier::ZItemTemplateWeapon::m_Mask) == Glacier::ZItemTemplateWeapon::m_Id
+                    : base->IsDerivedFromStdObj(Glacier::ZItemTemplateWeapon::m_Id);
+                if (weaponTemplate && selected.m_eItemType == static_cast<int>(ZHM3ItemTool::GetHM3Type(base->Name())))
+                {
+                    auto* weapon = static_cast<Glacier::ZItemTemplateWeapon*>(base->GetGeom());
+                    GetAllPrims(weapon, count, hashes);
+                    if (auto* ammo = weapon->GetAmmoTemplate(0))
+                        GetAllPrims(ammo, count, hashes);
+                }
+            }
         }
     }
 
@@ -382,6 +511,55 @@ namespace Hitman
             }
         }
         return false;
+    }
+
+    bool ZLevelLinking::PutItemInSuitcase(EHM3ItemType type)
+    {
+        sSuitcaseItem item;
+        const int index = GetAvailableItem(static_cast<int>(type), item);
+        if (index < 0)
+            return false;
+        if (!item.m_bInSuitcase)
+            SetProfileInt(*this, 0x6C, ProfileInt(*this, 0x6C) + 1);
+        m_sProfile.m_aDifficulties[m_sProfile.m_iDifficulty].m_aAvailableItems[index].m_bInSuitcase = true;
+        WriteGlobals();
+        return true;
+    }
+
+    bool ZLevelLinking::RemoveItemFromSuitcase(EHM3ItemType type)
+    {
+        sSuitcaseItem item;
+        const int index = GetAvailableItem(static_cast<int>(type), item);
+        if (index < 0)
+            return false;
+        if (item.m_bInSuitcase)
+            SetProfileInt(*this, 0x6C, ProfileInt(*this, 0x6C) - 1);
+        m_sProfile.m_aDifficulties[m_sProfile.m_iDifficulty].m_aAvailableItems[index].m_bInSuitcase = false;
+        WriteGlobals();
+        return true;
+    }
+
+    bool ZLevelLinking::GetFirstSuitcaseItem(sSuitcaseItem& item, bool reset, bool includeAvailable) const
+    {
+        if (reset)
+            m_iSuitcaseIterator = 0;
+        const auto& difficulty = m_sProfile.m_aDifficulties[m_sProfile.m_iDifficulty];
+        int index = m_iSuitcaseIterator;
+        if (index >= difficulty.m_iNumAvailableItems)
+            return false;
+        while (!difficulty.m_aAvailableItems[index].m_bInSuitcase && !includeAvailable)
+        {
+            if (++index >= difficulty.m_iNumAvailableItems)
+                return false;
+        }
+        item = difficulty.m_aAvailableItems[index];
+        m_iSuitcaseIterator = index + 1;
+        return true;
+    }
+
+    bool ZLevelLinking::GetNextSuitcaseItem(sSuitcaseItem& item, bool includeAvailable) const
+    {
+        return GetFirstSuitcaseItem(item, false, includeAvailable);
     }
 
     int ZLevelLinking::GetAvailableItem(int itemType, sSuitcaseItem& item) const

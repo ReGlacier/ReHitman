@@ -272,6 +272,10 @@ namespace Hitman
         uint32_t GetHitmanTotalMoney() const;
         int GetAvailableItem(int itemType, struct sSuitcaseItem& item) const;
         bool GetSuitcaseItem(EHM3ItemType type, sSuitcaseItem& item) const; // PC 0x6B01B0
+        bool PutItemInSuitcase(EHM3ItemType type); // PC 0x6B0F10
+        bool RemoveItemFromSuitcase(EHM3ItemType type); // PC 0x6B0FA0
+        bool GetFirstSuitcaseItem(sSuitcaseItem& item, bool reset = true, bool includeAvailable = false) const;
+        bool GetNextSuitcaseItem(sSuitcaseItem& item, bool includeAvailable = false) const;
         bool GetAvailableItemByIndex(int index, sSuitcaseItem& item) const;
         int GetNumAvailableItems() const;
         bool IsGameInProgress() const;
@@ -309,6 +313,11 @@ namespace Hitman
         {
             uint8_t m_Profile[24216]; // +0x0008, retained for existing profile serialization
             SLevelLinkingProfile m_sProfile; // +0x0008
+            struct
+            {
+                uint8_t m_aSerializedProfile[24208];
+                mutable int32_t m_iSuitcaseIterator; // +0x5E98, outside dataProfile
+            };
         };
     }; //Size: 0x5EA0
 
@@ -317,6 +326,7 @@ namespace Hitman
     RE_VERIFY_OFFSET(ZLevelLinking, m_pCom, 0x04);
     RE_VERIFY_OFFSET(ZLevelLinking, m_Profile, 0x08);
     RE_VERIFY_OFFSET(ZLevelLinking, m_sProfile, 0x08);
+    RE_VERIFY_OFFSET(ZLevelLinking, m_iSuitcaseIterator, 0x5E98);
 
     enum EDifficulty : uint32_t {
         eeROOKIE = 0,
@@ -510,6 +520,9 @@ namespace Hitman
         Glacier::ZAnimExclude* GetAnimExclude() override;
         // PC 0x69DBC0.
         void InitWeaponHandles(uint32_t* pHandles) override;
+        static void GiveDefaultWeapons(); // PC 0x69DD00
+        void GetSuitcaseWeaponPrims(int& count, uint32_t* hashes) const override; // PC 0x69E510
+        void GetAllPrims(Glacier::ZGROUP* group, int& count, uint32_t* hashes) const; // PC 0x69E380
         ZHM3LevelControl* GetLevelControl() const;
         // PC 0x69D880.
         EDifficulty GetDifficulty();
@@ -581,6 +594,7 @@ namespace Hitman
 
     RE_VERIFY_SIZE(ZHM3GameData, 0x6A88);
     RE_VERIFY_OFFSET(ZHM3GameData, m_Hitman3, 0x0A40);
+    RE_VERIFY_OFFSET(ZHM3GameData, m_LevelLinking, 0x0A58);
     RE_VERIFY_OFFSET(ZHM3GameData, m_Gui, 0x0A50);
     RE_VERIFY_OFFSET(ZHM3GameData, m_rActorCommunication, 0x6990);
     RE_VERIFY_OFFSET(ZHM3GameData, m_pClothTracker, 0x699C);

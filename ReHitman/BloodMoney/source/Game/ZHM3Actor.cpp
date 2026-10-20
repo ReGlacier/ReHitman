@@ -726,6 +726,13 @@ namespace Hitman
     void ZHM3Actor::AnimEnd(Glacier::Animation::ActiveAnimation* pAnim, int lControl) { Glacier::ZActor::AnimEnd(pAnim, lControl); }
     bool ZHM3Actor::IsInElevator() const { return m_rContainingElevator != 0; }
 
+    // PC 0x637FE0, inherited slot 398. Contact lookup must retain virtual dispatch.
+    bool ZHM3Actor::IsOnStairs() const
+    {
+        auto* contact = Glacier::ZGEOM::RefToPtr(const_cast<ZHM3Actor*>(this)->GetContactGeom());
+        return contact && (contact->BaseGeom()->m_lControl & 0x100u) != 0;
+    }
+
     float ZHM3Actor::GetElevatorDeltaY() const
     {
         Glacier::ZGEOM* pElevator = Glacier::ZGEOM::RefToPtr(m_rContainingElevator);

@@ -33,9 +33,9 @@ namespace Glacier
 		STATIC_CLASS_VAR(ZProjectileBase, int32_t, m_MaterialProperty_BulletHoleSizeVariation);
 		STATIC_CLASS_VAR(ZProjectileBase, int32_t, m_MaterialProperty_BloodSplatter);
 
-		// RTTI (rout event class: DECLARE_ROUT_CLASS declares the class info, the factory
-		// producer and the RTP Info; both are defined in ZProjectileBase.cpp).
-		DECLARE_ROUT_CLASS(ZProjectileBase, ZGEOM, ProjectileBase, 48, 0);
+		// RTP metadata only. The PC registers the concrete ZProjectile and ZProjectileBallistic
+		// rout classes; ZProjectileBase is an unregistered base and owns no factory producers.
+		STATIC_CLASS_VAR(ZProjectileBase, Glacier::RTP::ZPropertyInfo, Info);
 
 		// vtbl
 		~ZProjectileBase() override;

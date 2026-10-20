@@ -12,6 +12,7 @@
 #include <Glacier/Geom/ZROOM.h>
 #include <Glacier/Render/ZRender.h>
 #include <Glacier/RTP/VirtualTables.h>
+#include <Glacier/Serializer/ISerializerStream.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/ZSTL/StringUtils.h>
 #include <Glacier/ZSTL/ZPoolAllocRefTab.h>
@@ -216,6 +217,18 @@ namespace Glacier
             {&Destinations[2], ID_ROOT, "ID_ROOT"},
             {&Destinations[3], ID_FORCE32, "ID_FORCE32"}};
         static ZEnumInfo DestinationInfo{&Destinations[4], "ITEMDEST", sizeof(ITEMDEST)};
+        // PC 0x80C270: the shared ITEMSTATE enum used by the bitfield exchanger.
+        static ZEnumEntry StateEntries[] = {
+            {nullptr, eIS_NORMAL, "IS_NORMAL"},
+            {&StateEntries[0], IS_HIDE, "IS_HIDE"},
+            {&StateEntries[1], IS_SHOW, "IS_SHOW"},
+            {&StateEntries[2], IS_ACTIVATE, "IS_ACTIVATE"},
+            {&StateEntries[3], IS_ACTIVATE2, "IS_ACTIVATE2"},
+            {&StateEntries[4], IS_EXTRA1, "IS_EXTRA1"},
+            {&StateEntries[5], IS_EXTRA2, "IS_EXTRA2"},
+            {&StateEntries[6], IS_LASTITEM, "IS_LASTITEM"},
+            {&StateEntries[7], static_cast<int>(IS_FORCE32), "IS_FORCE32"}};
+        static ZEnumInfo StateInfo{&StateEntries[8], "ITEMSTATE", sizeof(ITEMSTATE)};
         // PC property names are stripped; all local fields use filter 1.
         static RTP::ZDataProperty<bool> OnlyVisible{
             .m_Node = {.m_Next = nullptr, .m_Name = nullptr, .m_Filter = 1},
@@ -253,9 +266,20 @@ namespace Glacier
             .m_Node = {.m_Next = Destination, .m_Name = nullptr, .m_Filter = 1},
             .m_VirtualTable = &RTP::VirtualTables::Data_bool,
             .m_Offset = CLASS_PROPERTY(ZItemState, m_bIsMain)};
+        // PC 0x6A31E0 uses the bitfield enum exchanger (PT_Bitfield), not the unsigned integer exchanger.
+        static void ExchangeStates(RTP::ZDataProperty<ZBitfield<ITEMSTATE>>* pProperty,
+            ISerializerStream& stream, ZSerializableBase& object)
+        {
+            auto* value = reinterpret_cast<ZBitfield<ITEMSTATE>*>(
+                reinterpret_cast<uint8_t*>(&object) + reinterpret_cast<uintptr_t>(pProperty->m_Offset));
+            stream.ExchangeBitfield(stream.GetToken(pProperty->m_Node.m_Name), *value, StateInfo);
+        }
+        static RTP::tVirtualTable<RTP::ZDataProperty<ZBitfield<ITEMSTATE>>> StatesTable{
+            &ExchangeStates, &ExchangeStates};
+
         static RTP::ZDataProperty<ZBitfield<ITEMSTATE>> States{
             .m_Node = {.m_Next = Main, .m_Name = nullptr, .m_Filter = 1},
-            .m_VirtualTable = &RTP::VirtualTables::Data_ZBitfield_ITEMSTATE,
+            .m_VirtualTable = &StatesTable,
             .m_Offset = CLASS_PROPERTY(ZItemState, m_lStateBits)};
     }
     DEFINE_ROUT_CLASS(ZItemState, ZGEOM, ItemState, 0x2A0, 0, 0x0080CAA0, cItemStateProperties::States, ZEventBase);

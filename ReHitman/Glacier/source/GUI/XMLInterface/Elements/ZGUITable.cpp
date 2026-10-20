@@ -187,7 +187,8 @@ namespace Glacier
     {
         for (int32_t i = 0; i < m_iNumOfColumns; ++i)
         {
-            const zstring sTitle = m_pTableDataInterface->GetColumnTitle(i);
+            zstring sTitle;
+            m_pTableDataInterface->GetColumnTitle(i, sTitle);
             m_paButtons[i]->SetText(sTitle.c_str());
         }
 
@@ -197,7 +198,8 @@ namespace Glacier
         {
             for (int32_t j = 0; j < m_iNumOfColumns; ++j)
             {
-                const zstring sText = m_pTableDataInterface->GetCellText(i + m_iTopRow, j);
+                zstring sText;
+                m_pTableDataInterface->GetCellText(i + m_iTopRow, j, sText);
                 m_paCells[j + i * m_iNumOfColumns]->SetText(sText.c_str());
             }
         }
