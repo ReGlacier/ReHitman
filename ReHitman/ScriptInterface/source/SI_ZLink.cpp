@@ -45,8 +45,7 @@ namespace Glacier
         const int status = static_cast<ZLNKOBJ*>(pLnkObj)->GetAnimVariationHandle(handle, name);
         if (status > 0)
             return handle.iIndex;
-        if (status == 0)
-            ZERROR("Couldn't GetAnim %s (required by script on %s)", name, pLnkObj->Name());
+
         return -1;
     }
 

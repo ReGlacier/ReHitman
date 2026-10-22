@@ -16,7 +16,6 @@ namespace Glacier
             }
             if (!geom->IsDerivedFrom<Hitman::ZHM3Boid>())
             {
-                printf("ERROR: %s isn't derived from ZHM3Boid\n", geom->Name());
                 return nullptr;
             }
             return static_cast<Hitman::ZHM3Boid*>(geom);
