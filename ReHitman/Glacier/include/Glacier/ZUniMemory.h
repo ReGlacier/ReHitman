@@ -8,8 +8,9 @@
 /**
  * This class is not a member of Glacier engine!
  * This is global accessor to unified memory alloc/dealloc
- * In testing env it uses std::malloc/std::free
- * In game env it uses ZSysMem for malloc/free
+ * Uses ZSysMem while available; otherwise uses a zero-filled CRT fallback.
+ * Fallback allocations retain their CRT ownership across ZSysMem startup and
+ * must be released through Free, not directly through std::free.
  */
 struct ZUniMemory
 {

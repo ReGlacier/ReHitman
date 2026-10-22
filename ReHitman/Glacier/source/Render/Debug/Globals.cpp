@@ -45,13 +45,13 @@ namespace Glacier
     namespace
     {
         // Debug-text menu binds, ported from the PS2 build (the PC exe ships no
-        // DrawDebugText binds) and remapped to the keyboard: F1 opens the menu
+        // DrawDebugText binds) and remapped to the keyboard: F2 opens the menu
         // selector, arrows navigate (tap = single step, hold = repeat),
         // Enter selects, Esc exits.
         Action::ZStaticBinds s_DebugMenuBinds(
             "DebugAlways={DrawDebugText={"
-            "DDTEnableMenu= tap(kb,f1);"
-            "DDTConsoleCommandMenu= tap(kb,f2);"
+            "DDTEnableMenu= tap(kb,f2);"
+            "DDTConsoleCommandMenu= tap(kb,f3);"
             "DDTUp= tap(kb,up);DDTDown= tap(kb,down);DDTLeft= tap(kb,left);DDTRight= tap(kb,right);"
             "DDTUpHold= hold(kb,up);DDTDownHold= hold(kb,down);DDTLeftHold= hold(kb,left);DDTRightHold= hold(kb,right);"
             "DDTSelect= release(kb,return);DDTExit= release(kb,escape);DDTHideMenu= hold(kb,x);"

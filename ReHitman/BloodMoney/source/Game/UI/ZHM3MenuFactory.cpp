@@ -1,7 +1,14 @@
 #include <BloodMoney/Game/UI/ZHM3MenuFactory.h>
+#include <BloodMoney/Game/UI/ZHM3InventoryMenu.h>
+#include <BloodMoney/Game/UI/ZBriefingStandalone.h>
+#include <BloodMoney/Game/UI/Elements/ZReplayBriefing.h>
+#include <BloodMoney/Game/UI/Elements/ZHM3BriefingDetail.h>
+#include <BloodMoney/Game/UI/Elements/ZHM3BriefingDetailButton.h>
+#include <BloodMoney/Game/UI/Elements/ZTextSlider.h>
 #include <BloodMoney/Game/UI/Elements/ZBackgroundCameraClear.h>
 #include <BloodMoney/Game/UI/Elements/ZCloseWindowOptions.h>
 #include <BloodMoney/Game/UI/Elements/ZGeneralTextBlock.h>
+#include <BloodMoney/Game/UI/Elements/ZHeader.h>
 #include <BloodMoney/Game/UI/Elements/ZButtonConfigurationList.h>
 #include <BloodMoney/Game/UI/Elements/ZLoadGameList.h>
 #include <BloodMoney/Game/UI/Elements/ZOnlineLevelStats.h>
@@ -19,6 +26,7 @@
 #include <BloodMoney/Game/UI/Elements/ZLevelList.h>
 #include <BloodMoney/Game/UI/Elements/ZLoadProfile.h>
 #include <BloodMoney/Game/UI/Elements/ZLoadScene.h>
+#include <BloodMoney/Game/UI/Elements/ZQuitLevel.h>
 #include <BloodMoney/Game/UI/Elements/ZStartMission.h>
 #include <BloodMoney/Game/UI/Elements/ZNewProfileCheck.h>
 #include <BloodMoney/Game/UI/Elements/ZProfileList.h>
@@ -83,13 +91,27 @@ namespace Hitman
 
     Glacier::IWindowInterface* ZHM3MenuFactory::WindowFactory(const char* pszName, Glacier::ZMenuElements* pMenuElements)
     {
-        (void)pszName;
-        (void)pMenuElements;
+        if (std::strcmp(pszName, "BriefingStandalone") == 0)
+            return ZUniMemory::New<ZBriefingStandalone>(pMenuElements);
         return nullptr;
     }
 
     Glacier::IGUIElement* ZHM3MenuFactory::GUIElementFactory(const char* pszName)
     {
+        if (std::strcmp(pszName, "Inventory") == 0)
+            return ZUniMemory::New<ZHM3InventoryMenu>();
+        if (std::strcmp(pszName, "ReplayBriefing") == 0)
+            return ZUniMemory::New<ZReplayBriefing>();
+        if (std::strcmp(pszName, "BriefingDetailButton") == 0)
+            return ZUniMemory::New<ZHM3BriefingDetailButton>();
+        if (std::strcmp(pszName, "BriefingDetail") == 0)
+            return ZUniMemory::New<ZHM3BriefingDetail>();
+        if (std::strcmp(pszName, "TextSlider") == 0)
+            return ZUniMemory::New<ZTextSlider>();
+
+        if (std::strcmp(pszName, "Header") == 0)
+            return ZUniMemory::New<ZHeader>();
+
         // PC 0x692AA8: the real XML type used by MissionFailedReason.
         if (std::strcmp(pszName, "GeneralTextBlock") == 0)
             return ZUniMemory::New<ZGeneralTextBlock>();
@@ -107,6 +129,8 @@ namespace Hitman
             return ZUniMemory::New<ZLoadProfile>();
         if (std::strcmp(pszName, "LoadScene") == 0)
             return ZUniMemory::New<ZLoadScene>();
+        if (std::strcmp(pszName, "QuitLevel") == 0)
+            return ZUniMemory::New<ZQuitLevel>();
         if (std::strcmp(pszName, "StartMission") == 0)
             return ZUniMemory::New<ZStartMission>();
         if (std::strcmp(pszName, "NewProfileCheck") == 0)

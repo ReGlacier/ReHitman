@@ -1385,7 +1385,8 @@ namespace Glacier
         }
 
         // Link the actor to the room of the hit surface (and, on PC, create its foot dust).
-        if (bPickup && !m_bShootIntoGroundFailed && rGround)
+        if (bPickup && !m_bShootIntoGroundFailed && rGround
+            && (m_baseGeom->ParentGroup()->Control() & ZCDYNAMIC) != 0)
         {
             ZGEOM* pGroundGeom = ZGEOM::RefToPtr(rGround);
             if (pGroundGeom && pGroundGeom->BaseGeom())
@@ -1421,8 +1422,7 @@ namespace Glacier
                 m_pFootDustTemplate = ZGEOM::RefToPtr(
                     BS_Runtime::ZMaterialDescriptionDB::Instance().GetSceneResourceProperty(
                         TMaterialDescID { static_cast<int>(lMaterialId) },
-                        ZIKLNKOBJ::ContactDepris,
-                        TEnumID { 0 }));
+                        ZIKLNKOBJ::ContactDepris));
             }
         }
 
@@ -2873,11 +2873,13 @@ namespace Glacier
                 wanted.x /= wantedLength;
                 wanted.y /= wantedLength;
             }
-            const float cross = facing.x * wanted.y - facing.y * wanted.x;
             const float dot = std::clamp(facing.x * wanted.x + facing.y * wanted.y,
                 -1.0f,
                 1.0f);
-            const float angle = std::atan2(cross, dot);
+            // PC 0x5020B0 signs acos with wanted dot (facing.y, -facing.x).
+            float angle = std::acos(dot);
+            if (wanted.x * facing.y - wanted.y * facing.x < 0.0f)
+                angle = -angle;
             const float turnSpeed = std::max(info.locomotionSet->m_fTurnSpeed * (info.wantedSpeed / 127.0f) * 0.6f * std::fabs(angle), 2.5f);
             const float rotation = std::clamp(angle,
                 -turnSpeed * fDeltaTime,

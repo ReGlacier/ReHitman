@@ -3,6 +3,7 @@
 #include <BloodMoney/Engine/ZHM3Camera.h>
 #include <BloodMoney/Game/CEaseInOut.h>
 #include <BloodMoney/Game/ZHM3GameData.h>
+#include <BloodMoney/Game/ZHM3MovementPrimaryMove.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/ZUniAssert.h>
 #include <cmath>
@@ -76,13 +77,16 @@ namespace Hitman
         // PC 0x5ED0A0, after the status histories have already been captured.
         void UpdatePrimaryMovementStatus(ZHitman3& hitman)
         {
-            auto* movement = hitman.GetMovement(static_cast<Glacier::ZHM3MOVEMENTS>(3));
+            auto* movement = static_cast<ZHM3MovementPrimaryMove*>(
+                hitman.GetMovement(static_cast<Glacier::ZHM3MOVEMENTS>(3)));
             ZASSERT(movement);
-            // TODO: Finish me after ZHM3MovementPrimaryMove reversed
-            // PC 0x61D320 constructs the missing 0xE74-byte movement. PC 0x5ED0A0
-            // tests its byte at +0x4D8, then its enum at +0x4D4: value 1 ORs
-            // m_CurrentStatusExtended with 0x80000; value 2 ORs it with 0x100000.
-            // Do not read beyond ZMovementBaseMove or invent a substitute layout.
+            if (movement->m_bPostureBlocked)
+            {
+                if (movement->m_ePosture == ZHM3MovementPrimaryMove::eCrouching)
+                    hitman.m_CurrentStatusExtended |= 0x80000u;
+                if (movement->m_bPostureBlocked && movement->m_ePosture == ZHM3MovementPrimaryMove::eSneaking)
+                    hitman.m_CurrentStatusExtended |= 0x100000u;
+            }
         }
     }
 

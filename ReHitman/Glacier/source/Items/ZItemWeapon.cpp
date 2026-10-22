@@ -877,7 +877,7 @@ namespace Glacier
     }
 
     // vtbl slot 205  PC 0x50F950
-    ZGEOM* ZItemWeapon::CopyGeom(ZGEOM* from, ZGEOM* /*unused*/, ZGROUP* inGroup, bool makeActive)
+    ZGEOM* ZItemWeapon::CopyGeom(ZGEOM* from, ZGEOM* alignment, ZGROUP* inGroup, bool makeActive)
     {
         ZASSERT(from != nullptr);
         ZASSERT(inGroup != nullptr);
@@ -897,7 +897,8 @@ namespace Glacier
 
         ZMat3x3 mat;
         ZVector3 pos;
-        inGroup->GetMatPos(mat, pos);
+        // PC 0x50F9B7 reads argument 2; the decompile misidentifies it as inGroup.
+        alignment->GetMatPos(mat, pos);
         pCopy->SetMatPos(mat, pos);
         return pCopy->DoInit() ? pCopy : nullptr;
     }

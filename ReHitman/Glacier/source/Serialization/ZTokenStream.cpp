@@ -120,11 +120,13 @@ namespace Glacier
             case '*': token.eType = eMULT;      ++m_szData; return token;
             case '!': token.eType = eBANG;      ++m_szData; return token;
             case '&':
-                if (m_szData[1] == '&') { token.eType = eAND; m_szData += 2; return token; }
-                break;
+                token.eType = eAND;
+                m_szData += m_szData[1] == '&' ? 2 : 1;
+                return token;
             case '|':
-                if (m_szData[1] == '|') { token.eType = eOR; m_szData += 2; return token; }
-                break;
+                token.eType = eOR;
+                m_szData += m_szData[1] == '|' ? 2 : 1;
+                return token;
         }
 
         // Numbers

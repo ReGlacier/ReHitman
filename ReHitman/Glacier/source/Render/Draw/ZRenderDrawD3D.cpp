@@ -205,7 +205,7 @@ namespace Glacier
                     pCamera->Far,
                     static_cast<int>(pViewport[2] - pViewport[0]),
                     static_cast<int>(pViewport[3] - pViewport[1]),
-                    g_pSysInterface->WindowFirst->ScreenAspectXY());
+                    g_pSysInterface->WindowFirst->PixelAspectXY());
 
                 ZBaseGeomVolume& volume = cameraVolumes[lNumCameras];
                 pCamera->GetRootTM(volume.m_RootPosition.m0, volume.m_RootPosition.p0);

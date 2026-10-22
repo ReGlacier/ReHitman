@@ -22,6 +22,7 @@
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/Geom/ZCAMERA.h>
 #include <Glacier/Input/SysInput.h>
+#include <Glacier/IK/ZBoneModifyBase.h>
 #include <Glacier/Render/Draw/IDraw.h>
 #include <Glacier/System/ZSysInterface.h>
 
@@ -119,7 +120,7 @@ namespace Hitman
             Glacier::ZBaseGeom* pBaseGeom = pItem->BaseGeom();
             while (pBaseGeom)
             {
-                if (pBaseGeom->IsDerivedFromStdObj(Glacier::ZSTDOBJ::m_Id))
+                if (pBaseGeom->IsDerivedFrom<Glacier::ZSTDOBJ>())
                 {
                     Glacier::IDraw::Instance()->RemoveBaseGeom(pBaseGeom, true);
                 }
@@ -131,10 +132,16 @@ namespace Hitman
     void ZHitman3::InvalidateAttachedItems()
     {
         // PC 0x5FDEA0.
-        InvalidateItemTree(GetRHandItem());
-        if (GetLHandItem() != GetRHandItem())
+        for (uint32_t i = 0; i < m_pBoneModify->m_AttachedGeoms.Count(); ++i)
         {
-            InvalidateItemTree(GetLHandItem());
+            auto* geom = Glacier::ZGEOM::RefToPtr(m_pBoneModify->m_AttachedGeoms.Get(i)->m_rBaseGeom);
+            if (geom->IsDerivedFrom<Glacier::ZItem>())
+                InvalidateItemTree(static_cast<Glacier::ZItem*>(geom));
+        }
+        for (int i = 0; i < m_iNumAccessoryGeoms; ++i)
+        {
+            auto* accessory = Glacier::ZGEOM::RefToPtr(m_aAccessoryGeoms[i].rGeom);
+            Glacier::IDraw::Instance()->RemoveBaseGeom(accessory->BaseGeom(), true);
         }
     }
 
@@ -468,10 +475,8 @@ namespace Hitman
             pGameData->m_pClothTracker = pTracker;
         }
 
-        // PC 0x5EC390 keys the cloth entry by GetRef() of the object stored at the
-        // unreversed ZHitman3+0xFD0 pointer; the player's own ref is the same stable
-        // per-level key for the tracker lookups below.
-        const Glacier::ZREF rHitmanAs = GetRef();
+        // PC 0x5EC390 uses the published player's current suit, not this player's ref.
+        const Glacier::ZREF rHitmanAs = pGameData->m_Hitman3->m_pCurrentSuit->GetRef();
         if (rHitmanAs == 0)
             return false;
 

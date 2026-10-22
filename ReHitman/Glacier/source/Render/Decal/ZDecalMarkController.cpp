@@ -1,6 +1,9 @@
 #include <Glacier/Render/Decal/ZDecalMarkController.h>
 #include <Glacier/Render/Prim/ZPrimAccessMesh.h>
 #include <Glacier/Render/Prim/ZPrimControlBase.h>
+#include <Glacier/Render/Prim/SPrimObjectHeader.h>
+#include <Glacier/Render/Prim/SPrimObject.h>
+#include <Glacier/Render/Prim/EPrimType.h>
 #include <Glacier/Render/Draw/ZRenderDraw.h>
 #include <Glacier/Render/ZRenderBaseDll.h>
 #include <Glacier/Geom/ZBaseGeom.h>
@@ -154,7 +157,7 @@ namespace Glacier
             const uint32_t lNumVertices = pMesh->GetNumVertices();
             uint32_t* pColors = static_cast<uint32_t*>(_alloca(sizeof(uint32_t) * lNumVertices));
             pMesh->GetColors(0, lNumVertices, pColors);
-            memset(pColors, lColor, lNumVertices);
+            std::fill_n(pColors, lNumVertices, lColor);
             pMesh->SetColors(0, lNumVertices, pColors);
             pMesh->Unlock();
         }
@@ -302,68 +305,105 @@ namespace Glacier
 
     ZPrimAccessMesh* ZDecalMarkController::CreateDecal(ZBaseGeom* pBaseGeom, uint32_t lSourcePrim, const float* pvPosition, const float* pvDirection, float fRadius, float fRotation, const float* pvExtraTextureSize)
     {
-        const ZPrimHandle hSource{ pBaseGeom->m_lPrim };
-        auto* pSourceAccess = ZPrimAccess::Create(hSource);
-        auto* pSourceMesh = pSourceAccess ? dynamic_cast<ZPrimAccessMesh*>(pSourceAccess) : nullptr;
-        if (!pSourceMesh)
-        {
-            if (pSourceAccess)
-                pSourceAccess->Destroy();
+        // PC 0x47D150 receives an object header, not a material-bearing mesh.
+        const auto* pHeader = ZPrimHandle{ pBaseGeom->m_lPrim }.Get<SPrimObjectHeader>();
+        if (!pHeader || pHeader->lType != EPrimType::PTOBJECTHEADER)
             return nullptr;
-        }
+        const uint32_t* pObjects = ZPrimHandle{ pHeader->lObjectTable };
+        const bool bTwoSided = (pHeader->lPropertyFlags & SPrimObjectHeader::IS_TWOSIDED) != 0;
 
-        ZMat3x3 mBasis;
-        createmat(mBasis.Get(), pvDirection, nullptr);
-        ZMat3x3 mRotation;
-        mrotaxis(mRotation.Get(), fRotation + 90.0f, mBasis.data[0], mBasis.data[1], mBasis.data[2]);
-        mBasis *= mRotation;
+        const ZVector3 vMin = ZVector3(pvPosition) - ZVector3(fRadius, fRadius, fRadius);
+        const ZVector3 vMax = ZVector3(pvPosition) + ZVector3(fRadius, fRadius, fRadius);
+        ZVector3 vUp(0.0f, 1.0f, 0.0f);
+        // PC 0x431970 transforms a direction through the parent chain (no translation).
+        pBaseGeom->GetLocalVect(vUp);
 
         struct Vertex { ZVector3 p; ZVector3 n; ZVector2 uv; };
         Vertex aVertices[96];
         uint16_t aIndices[96];
         uint32_t lVertices = 0;
         uint32_t lTriangles = 0;
-        const float fDepth = fRadius;
-        const float fU = pvExtraTextureSize[0] + 1.0f;
-        const float fV = pvExtraTextureSize[1] + 1.0f;
+        // PC 0x47D5F6: UVs at (-X,-Y), (+X,-Y), (+X,+Y), (-X,+Y).
+        const float fUMax = 1.0f + pvExtraTextureSize[1];
+        const float fUMin = -pvExtraTextureSize[3];
+        const float fVMin = -pvExtraTextureSize[0];
+        const float fVMax = 1.0f + pvExtraTextureSize[2];
 
-        pSourceMesh->Lock(ZPrimAccess::LF_READONLY);
-        const uint32_t lSourceTriangles = pSourceMesh->GetNumTriangles();
-        const uint16_t* pIndices = pSourceMesh->GetIndicesConst();
-        for (uint32_t triangle = 0; triangle < lSourceTriangles && lTriangles < 32; ++triangle)
+        for (uint32_t object = 0; object < pHeader->lNumObjects && lTriangles < 32; ++object)
         {
-            Vertex polygon[8];
-            uint32_t lPolygon = 3;
-            for (uint32_t corner = 0; corner < 3; ++corner)
-            {
-                float position[3];
-                pSourceMesh->GetPositions(pIndices[3 * triangle + 2 + corner], 1, position);
-                polygon[corner].p = position;
-            }
-            ZVector3 edge0 = polygon[1].p - polygon[0].p;
-            ZVector3 edge1 = polygon[2].p - polygon[0].p;
-            vcross(polygon[0].n.Get(), edge1.Get(), edge0.Get());
-            if (vnorm(polygon[0].n.Get()) < 0.0001f || vdot(polygon[0].n.Get(), pvDirection) > -0.2f)
+            const ZPrimHandle hSource{ pObjects[object] };
+            const auto* pObject = hSource.Get<SPrimObject>();
+            if ((pObject->lDrawMode & 0x800000u) != 0 || pObject->lType != EPrimType::PTMESH
+                || (pObject->lColiBits & 6) == 0 || pObject->lSubType == SPrimObject::SUBTYPE_TWEENED
+                || (pObject->lProperties & SPrimObject::PROPERTY_ISEDITABLE) != 0)
                 continue;
-            polygon[1].n = polygon[0].n;
-            polygon[2].n = polygon[0].n;
-
-            for (int axis = 0; axis < 3 && lPolygon >= 3; ++axis)
+            auto* pSourceAccess = ZPrimAccess::Create(hSource);
+            auto* pSourceMesh = pSourceAccess ? dynamic_cast<ZPrimAccessMesh*>(pSourceAccess) : nullptr;
+            if (!pSourceMesh)
             {
-                for (int side = -1; side <= 1 && lPolygon >= 3; side += 2)
+                if (pSourceAccess)
+                    pSourceAccess->Destroy();
+                continue;
+            }
+
+            pSourceMesh->Lock(ZPrimAccess::LF_READONLY);
+            uint32_t aSourceTriangles[32 * 3];
+            const uint32_t lSourceTriangles = pSourceMesh->GetTrianglesInBox(
+                aSourceTriangles, 32, vMin.Get(), vMax.Get());
+            for (uint32_t triangle = 0; triangle < lSourceTriangles && lTriangles < 32; ++triangle)
+            {
+                Vertex polygon[8] {};
+                uint32_t lPolygon = 3;
+                for (uint32_t corner = 0; corner < 3; ++corner)
                 {
-                    Vertex clipped[8];
+                    float position[3];
+                    pSourceMesh->GetPositions(aSourceTriangles[3 * triangle + corner], 1, position);
+                    polygon[corner].p = position;
+                }
+                ZVector3 edge0 = polygon[1].p - polygon[0].p;
+                ZVector3 edge1 = polygon[2].p - polygon[0].p;
+                vcross(polygon[0].n.Get(), edge1.Get(), edge0.Get());
+                if (vnorm(polygon[0].n.Get()) < 0.0001f
+                    || (!bTwoSided && vdot(polygon[0].n.Get(), pvDirection) > -0.2f))
+                    continue;
+                polygon[1].n = polygon[0].n;
+                polygon[2].n = polygon[0].n;
+
+                // PC 0x428C00 projects along the shot, not orthogonally to the face.
+                const float fDirectionDot = vdot(polygon[0].n.Get(), pvDirection);
+                if (fDirectionDot == 0.0f)
+                    continue;
+                const ZVector3 vOffset = ZVector3(pvPosition) - polygon[0].p;
+                const float fDistance = -vdot(vOffset.Get(), polygon[0].n.Get()) / fDirectionDot;
+                const ZVector3 vCenter = ZVector3(pvPosition) + ZVector3(pvDirection) * fDistance;
+                ZVector3 vForward = polygon[0].n;
+                vneg(vForward.Get());
+                ZMat3x3 mBasis;
+                createmat(mBasis.Get(), vForward.Get(),
+                    std::fabs(vdot(vForward.Get(), vUp.Get())) <= 0.9f ? vUp.Get() : nullptr);
+                ZMat3x3 mRotation;
+                mrotaxis(mRotation.Get(), fRotation + 90.0f, mBasis.data[0], mBasis.data[1], mBasis.data[2]);
+                mBasis *= mRotation;
+
+                // PC 0x428F50 clips the triangle against the four square edges.
+                const int axes[4] { 1, 0, 1, 0 };
+                const int sides[4] { -1, 1, 1, -1 };
+                for (uint32_t edge = 0; edge < 4 && lPolygon >= 3; ++edge)
+                {
+                    const int axis = axes[edge];
+                    const int side = sides[edge];
+                    Vertex clipped[8] {};
                     uint32_t lClipped = 0;
                     for (uint32_t j = 0; j < lPolygon; ++j)
                     {
                         const Vertex& a = polygon[j];
                         const Vertex& b = polygon[(j + 1) % lPolygon];
-                        ZVector3 localA = a.p - ZVector3(pvPosition);
-                        ZVector3 localB = b.p - ZVector3(pvPosition);
+                        ZVector3 localA = a.p - vCenter;
+                        ZVector3 localB = b.p - vCenter;
                         vmtmul(localA.Get(), mBasis.Get());
                         vmtmul(localB.Get(), mBasis.Get());
-                        const float da = side * localA.Get()[axis] - fDepth;
-                        const float db = side * localB.Get()[axis] - fDepth;
+                        const float da = side * localA.Get()[axis] - fRadius;
+                        const float db = side * localB.Get()[axis] - fRadius;
                         const bool ina = da <= 0.0f;
                         const bool inb = db <= 0.0f;
                         if (ina)
@@ -379,26 +419,28 @@ namespace Glacier
                     memcpy(polygon, clipped, sizeof(Vertex) * lClipped);
                     lPolygon = lClipped;
                 }
-            }
-            for (uint32_t j = 1; j + 1 < lPolygon && lTriangles < 32; ++j)
-            {
-                const Vertex* corners[3] = { &polygon[0], &polygon[j], &polygon[j + 1] };
-                for (const Vertex* corner : corners)
+                for (uint32_t j = 1; j + 1 < lPolygon && lTriangles < 32; ++j)
                 {
-                    ZVector3 local = corner->p - ZVector3(pvPosition);
-                    vmtmul(local.Get(), mBasis.Get());
-                    aVertices[lVertices] = *corner;
-                    aVertices[lVertices].uv = { local.x / (2.0f * fRadius) + 0.5f,
-                        local.y / (2.0f * fRadius) + 0.5f };
-                    aVertices[lVertices].uv.x *= fU;
-                    aVertices[lVertices].uv.y *= fV;
-                    aIndices[3 * lTriangles + (lVertices % 3)] = static_cast<uint16_t>(lVertices++);
+                    const Vertex* corners[3] = { &polygon[0], &polygon[j], &polygon[j + 1] };
+                    for (const Vertex* corner : corners)
+                    {
+                        ZVector3 local = corner->p - vCenter;
+                        vmtmul(local.Get(), mBasis.Get());
+                        aVertices[lVertices] = *corner;
+                        // Affine form of PC 0x4308A0/0x430840 on the orthogonal square.
+                        const float u = local.y / (2.0f * fRadius) + 0.5f;
+                        const float v = local.x / (2.0f * fRadius) + 0.5f;
+                        aVertices[lVertices].uv = { fUMax + (fUMin - fUMax) * u,
+                            fVMin + (fVMax - fVMin) * v };
+                        aIndices[3 * lTriangles + (lVertices % 3)] = static_cast<uint16_t>(lVertices);
+                        ++lVertices;
+                    }
+                    ++lTriangles;
                 }
-                ++lTriangles;
             }
+            pSourceMesh->Unlock();
+            pSourceAccess->Destroy();
         }
-        pSourceMesh->Unlock();
-        pSourceAccess->Destroy();
         if (!lTriangles)
             return nullptr;
 

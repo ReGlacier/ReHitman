@@ -27,12 +27,45 @@ namespace Glacier
             const float invDet = 1.0f / det;
             const float tvec[3] = { start[0] - a[0], start[1] - a[1], start[2] - a[2] };
             const float u = (tvec[0] * p[0] + tvec[1] * p[1] + tvec[2] * p[2]) * invDet;
-            if (u < 0.0f || u > 1.0f) return false;
+            // PC 0x4287B0 allows a small barycentric margin at triangle edges.
+            if (u < -0.0001f || u > 1.0001f) return false;
             const float q[3] = { tvec[1] * e1[2] - tvec[2] * e1[1], tvec[2] * e1[0] - tvec[0] * e1[2], tvec[0] * e1[1] - tvec[1] * e1[0] };
             const float v = (direction[0] * q[0] + direction[1] * q[1] + direction[2] * q[2]) * invDet;
-            if (v < 0.0f || u + v > 1.0f) return false;
+            if (v < -0.0001f || u + v > 1.0001f) return false;
             result = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) * invDet;
-            return result >= 0.0f && result <= 1.0f;
+            return true;
+        }
+
+        bool CollideTriangle(SExtendedImpactInfo* impact, const float* start, const float* direction,
+            const float* a, const float* b, const float* c, bool twoSided, uint32_t triangle)
+        {
+            float percent;
+            if (!IntersectTriangle(start, direction, a, b, c, twoSided, percent) ||
+                percent < 0.0f || percent > 1.0f || percent >= impact->fPercent)
+                return false;
+            impact->fPercent = percent;
+            vaddscalar(impact->vPosition, start, direction, percent);
+            impact->vP1 = a;
+            impact->vP2 = b;
+            impact->vP3 = c;
+            impact->lTriangleNr = triangle;
+            return true;
+        }
+
+        bool CollideStrip(SExtendedImpactInfo* impact, const float* vertices, const uint16_t* indices,
+            uint32_t first, uint32_t length, bool reverse, const float* start, const float* direction, bool twoSided)
+        {
+            bool hit = false;
+            for (uint32_t i = 0; i + 2 < length; ++i)
+            {
+                const float* a = vertices + 9 * indices[i];
+                const float* b = vertices + 9 * indices[i + (reverse ? 2 : 1)];
+                const float* c = vertices + 9 * indices[i + (reverse ? 1 : 2)];
+                if (CollideTriangle(impact, start, direction, a, b, c, twoSided, first + i))
+                    hit = true;
+                reverse = !reverse;
+            }
+            return hit;
         }
 
         const SPrimHeader* Prim(uint32_t id)
@@ -59,26 +92,13 @@ namespace Glacier
                     const auto* vertices = reinterpret_cast<const float*>(g_pRenderDll->m_pPrimBuffer + strips->lVertices);
                     const auto* indices = reinterpret_cast<const uint16_t*>(g_pRenderDll->m_pPrimBuffer + strips->lIndices);
                     const uint16_t stripCount = *indices++;
-                    uint32_t triangleNr = 0;
                     for (uint16_t strip = 0; strip < stripCount; ++strip)
                     {
                         const uint16_t length = *indices++;
-                        for (uint16_t i = 0; i + 2 < length; ++i)
+                        if (CollideStrip(impact, vertices, indices, 0, length, false, start, direction, twoSided))
                         {
-                            const float* a = vertices + 9 * indices[i];
-                            const float* b = vertices + 9 * indices[i + ((i & 1) != 0 ? 2 : 1)];
-                            const float* c = vertices + 9 * indices[i + ((i & 1) != 0 ? 1 : 2)];
-                            float t;
-                            if (IntersectTriangle(start, direction, a, b, c, twoSided, t) && t < impact->fPercent)
-                            {
-                                impact->fPercent = t;
-                                impact->vP1 = { a[0], a[1], a[2] };
-                                impact->vP2 = { b[0], b[1], b[2] };
-                                impact->vP3 = { c[0], c[1], c[2] };
-                                impact->lTriangleNr = triangleNr;
-                                hit = true;
-                            }
-                            ++triangleNr;
+                            impact->m_HitCache.___u0.lId = 0;
+                            hit = true;
                         }
                         indices += length;
                     }
@@ -110,7 +130,8 @@ namespace Glacier
                         {
                             float t;
                             if (IntersectTriangle(start, direction, triangles + triangle * 9,
-                                triangles + triangle * 9 + 3, triangles + triangle * 9 + 6, twoSided, t) && t < impact->fPercent)
+                                triangles + triangle * 9 + 3, triangles + triangle * 9 + 6, twoSided, t) &&
+                                t >= 0.0f && t <= 1.0f && t < impact->fPercent)
                             {
                                 impact->fPercent = t;
                                 impact->vP1 = triangles + triangle * 9;
@@ -137,9 +158,50 @@ namespace Glacier
 
     bool ZCollisionWintel::CalcLineCollision(SExtendedImpactInfo* impact, const STempStripsUniqueId* id, const float* start, const float* direction, bool twoSided, uint32_t mask)
     {
-        if (!CheckLineCollision(id, start, direction, twoSided, mask)) return false;
-        impact->m_HitCache = *id;
-        return true;
+        // PC 0x4C1400 computes the closest impact, not just the infinite-line boolean query.
+        const auto* header = Prim(id->___u0.__s0.lIdHi);
+        if (!header) return false;
+        bool hit = false;
+        if (header->lType == EPrimType::PTSTRIP)
+        {
+            const auto* strips = static_cast<const SPrimStripsWintel*>(header);
+            if ((strips->lColiBits & mask) == 0) return false;
+            const uint32_t first = (id->___u0.__s0.lIdLo >> 16) & 0x7FFFu;
+            const uint32_t length = id->___u0.__s0.lIdLo & 0xFFFFu;
+            const auto* vertices = reinterpret_cast<const float*>(g_pRenderDll->m_pPrimBuffer + strips->lVertices);
+            const auto* indices = reinterpret_cast<const uint16_t*>(g_pRenderDll->m_pPrimBuffer + strips->lIndices) + first;
+            hit = CollideStrip(impact, vertices, indices, first, length,
+                (id->___u0.__s0.lIdLo & 0x80000000u) != 0, start, direction, twoSided);
+        }
+        else if (header->lType == EPrimType::PTMESH)
+        {
+            const auto* mesh = static_cast<const SPrimMesh*>(header);
+            if ((mesh->lColiBits & mask) == 0) return false;
+            const ZPrimHandle handle { id->___u0.__s0.lIdHi };
+            auto* access = static_cast<ZPrimAccessMesh*>(ZPrimAccess::Create(handle));
+            if (!access) return false;
+            const uint32_t first = id->___u0.__s0.lIdLo;
+            access->Lock(ZPrimAccess::LF_READONLY);
+            const uint32_t count = access->GetNumTriangles();
+            if (first < count)
+            {
+                const uint32_t batch = count - first > 32 ? 32 : count - first;
+                float triangles[288];
+                access->GetTriangles(first, batch, triangles);
+                for (uint32_t i = 0; i < batch; ++i)
+                    if (CollideTriangle(impact, start, direction, triangles + i * 9,
+                        triangles + i * 9 + 3, triangles + i * 9 + 6, twoSided, i))
+                        hit = true;
+            }
+            access->Unlock();
+            access->Destroy();
+        }
+        if (hit)
+        {
+            impact->m_HitCache.___u0.__s0.lIdLo = (static_cast<uint32_t>(impact->lTriangleNr) << 16) | 3u;
+            impact->m_HitCache.___u0.__s0.lIdHi = id->___u0.__s0.lIdHi;
+        }
+        return hit;
     }
 
     bool ZCollisionWintel::CheckSphereCollision(uint32_t prim, uint8_t mask, const float* position, const float* matrix, const float* dimensions)
@@ -224,7 +286,7 @@ namespace Glacier
                     std::memcpy(data->pVertices + outputIndex * 3, source, sizeof(ZVector3));
                     data->pUniqueId[outputIndex].___u0.__s0.lIdHi = currentPrim;
                     data->pUniqueId[outputIndex].___u0.__s0.lIdLo =
-                        ((reinterpret_cast<const char*>(indices) - reinterpret_cast<const char*>(lengths)) << 15) |
+                        ((static_cast<uint32_t>(indices + vertex - lengths) & 0x7FFFu) << 16) |
                         (static_cast<uint32_t>(vertex) << 31);
                 }
                 indices += stripLength;
@@ -288,11 +350,16 @@ namespace Glacier
         const auto* vertices = reinterpret_cast<const float*>(g_pRenderDll->m_pPrimBuffer + strips->lVertices);
         const auto* indices = reinterpret_cast<const uint16_t*>(g_pRenderDll->m_pPrimBuffer + strips->lIndices);
         const uint32_t first = (id->___u0.__s0.lIdLo >> 16) & 0x7FFFu;
-        const uint32_t end = first + (id->___u0.__s0.lIdLo & 0xFFFFu) - 2;
-        for (uint32_t i = first; i < end; ++i)
+        const uint32_t length = id->___u0.__s0.lIdLo & 0xFFFFu;
+        bool reverse = (id->___u0.__s0.lIdLo & 0x80000000u) != 0;
+        indices += first;
+        for (uint32_t i = 0; i + 2 < length; ++i)
         {
             float t;
-            if (IntersectTriangle(start, direction, vertices + 9 * indices[i], vertices + 9 * indices[i + ((i & 1) != 0 ? 2 : 1)], vertices + 9 * indices[i + ((i & 1) != 0 ? 1 : 2)], twoSided, t)) return true;
+            if (IntersectTriangle(start, direction, vertices + 9 * indices[i],
+                vertices + 9 * indices[i + (reverse ? 2 : 1)],
+                vertices + 9 * indices[i + (reverse ? 1 : 2)], twoSided, t)) return true;
+            reverse = !reverse;
         }
         return false;
     }

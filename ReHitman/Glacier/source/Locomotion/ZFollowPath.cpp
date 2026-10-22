@@ -36,7 +36,7 @@ namespace Glacier::Locomotion
             }
         }
 
-        const int iQueueEntry = pActor->m_iQuePos;
+        const int iQueueEntry = static_cast<int16_t>(pActor->m_iQuePos) + 1;
         pActor->m_iNextPathTarget = pActor->m_ProgramQue[iQueueEntry].m_StartIndex;
         if (pActor->m_iNextPathTarget < pActor->m_ProgramQue[iQueueEntry].m_EndIndex)
         {
@@ -49,13 +49,14 @@ namespace Glacier::Locomotion
                 ++pActor->m_iNextPathTarget;
         }
 
-        SetBoidTargets(pActor, iQueueEntry + 1);
+        SetBoidTargets(pActor, iQueueEntry);
         pActor->m_pkBoid->SetMode(eFollowPath);
         pActor->m_fCurrentBaseMoveFramePrc = pActor->m_fCurrentBaseMoveDuration;
-        if (pActor->m_iEndAction != 0 && pActor->m_iEndAction != 5)
+        // PC invalidates animation bindings at +0x484/+0x485, not program bytes at +0x57C.
+        if (pActor->m_Action[0] != 0 && pActor->m_Action[0] != 5)
         {
-            pActor->m_Action[0] = -1;
-            pActor->m_Action[1] = -1;
+            pActor->m_Locomotion.m_LocomotionSetEntry = -1;
+            pActor->m_Locomotion.m_LocomotionSetTransition = -1;
         }
 
         return true;
@@ -63,33 +64,44 @@ namespace Glacier::Locomotion
 
     void ZFollowPath::UpdatePosition(ZActor *pActor, float fDeltaTime)
     {
+        const bool bOnScreen = (pActor->BaseGeom()->m_lControl & 0x1000) != 0;
         if (pActor->m_bPositionLock || pActor->m_Path.m_Size <= 0)
             return;
 
-        if ((pActor->m_pkBoid->m_bFollowSubTarget & 4) != 0)
+        if (pActor->m_pkBoid->m_PathEndsInObstacle)
         {
             pActor->m_bCancelPathWhenPossible = true;
             return;
         }
 
-        switch (pActor->m_pkBoid->TargetState())
+        for (;;)
         {
-            case eSkipped:
-                if (pActor->m_iNextPathTarget < pActor->m_ProgramQue[pActor->m_iQuePos].m_EndIndex)
+            switch (pActor->m_pkBoid->TargetState())
+            {
+                case eSkipped:
                 {
-                    ++pActor->m_iNextPathTarget;
-                    SetBoidTargets(pActor, pActor->m_iQuePos);
+                    const int iQueueEntry = static_cast<int16_t>(pActor->m_iQuePos);
+                    if (pActor->m_iNextPathTarget < pActor->m_ProgramQue[iQueueEntry].m_EndIndex)
+                    {
+                        ++pActor->m_iNextPathTarget;
+                        SetBoidTargets(pActor, iQueueEntry);
+                    }
+                    continue;
                 }
-                break;
 
-            case eUnreachable:
-                pActor->MoveToPosition(&pActor->m_vEndPos,
-                    pActor->m_bUseEndDir ? &pActor->m_vEndDir : nullptr);
-                break;
+                case eUnreachable:
+                    pActor->MoveToPosition(&pActor->m_vEndPos,
+                        pActor->m_bUseEndDir ? &pActor->m_vEndDir : nullptr);
+                    break;
 
-            case eReached:
-            case eInRoute:
-                break;
+                case eReached:
+                case eInRoute:
+                    break;
+
+                default:
+                    continue;
+            }
+            break;
         }
 
         ZMat3x3 mActor;
@@ -97,6 +109,7 @@ namespace Glacier::Locomotion
         pActor->GetActorRootTM(mActor, vActorPosition);
 
         ZVector3 vDirection(-mActor.data[0], -mActor.data[1], -mActor.data[2]);
+        ZVector3 vMotionDirection = vDirection;
         float fApproachSpeed = 0.0f;
         if (pActor->m_Action[1] != -1)
             fApproachSpeed = ZStates::GetState(pActor->m_Action[1])->ApproachSpeed(pActor);
@@ -105,9 +118,9 @@ namespace Glacier::Locomotion
             fApproachSpeed = pActor->m_MoveSetBindings.m_MoveSpeed * pActor->m_fMoveSpeedMultiplier;
         pActor->m_pkBoid->SetEndSpeed(fApproachSpeed);
 
-        ZVector2 vEndDirection;
+        ZVector2 vEndDirection{};
         if (pActor->m_bUseEndDir
-            && pActor->m_ProgramQue[pActor->m_iQuePos].m_EndIndex == pActor->m_Path.m_Size - 1)
+            && pActor->m_ProgramQue[static_cast<int16_t>(pActor->m_iQuePos)].m_EndIndex == pActor->m_Path.m_Size - 1)
         {
             vEndDirection.x = pActor->m_vEndDir.x;
             vEndDirection.y = pActor->m_vEndDir.z;
@@ -115,21 +128,17 @@ namespace Glacier::Locomotion
         pActor->m_pkBoid->SetEndDirection(&vEndDirection.x);
 
         pActor->m_pkBoid->SetMode(pActor->m_Path.m_Size > 0 ? eFollowPath : ePassivePushable);
-        ZVector3 vPosition = pActor->m_pkBoid->m_kPosition;
+        ZVector3 vPosition = pActor->m_pkBoid->m_Tracker;
 
-        if ((pActor->BaseGeom()->m_lControl & 0x1000) != 0)
+        if (bOnScreen)
         {
             pActor->LocoFromMotion(vActorPosition, vDirection,
-                vPosition, vDirection, fDeltaTime != 0.0f, -1.0f);
+                vPosition, vMotionDirection, fDeltaTime != 0.0f, -1.0f);
         }
         else
         {
             pActor->LocoFromMotionOffScreen(fDeltaTime);
         }
-        (void)fApproachSpeed;
-        (void)vEndDirection;
-        (void)vPosition;
-        (void)fDeltaTime;
     }
 
     void ZFollowPath::SetBoidTargets(ZActor *pActor, int iQueueEntry)

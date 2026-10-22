@@ -4,6 +4,10 @@
 #include <Glacier/Data/ZGameData.h>
 #include <Glacier/Data/ZGameStats.h>
 #include <Glacier/GameBase/ZPlayer.h>
+#include <Glacier/GameBase/Boid/ZBoidSystem.h>
+#include <Glacier/GUI/XMLInterface/System/ZMenuElements.h>
+#include <Glacier/Input/SysInput.h>
+#include <Glacier/Input/ZInterface.h>
 #include <Glacier/Serializer/ISerializerStream.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/ZUniAssert.h>
@@ -50,16 +54,17 @@ namespace Glacier
           m_pSoundDef_Effects(nullptr),
           m_bGameJustLoaded(false)
     {
-        // TODO: Finish this place after ZBoidSystem will be moved to Glacier
+        m_pkBoidSystem = ZUniMemory::New<ZBoidSystem>(g_pSysInterface->m_pEngineData->m_pPathfinder4Data);
     }
 
     ZGameData::~ZGameData()
     {
         REFTAB::DeleteReftab(m_pParticleTemplates);
         m_pParticleTemplates = nullptr;
+        ZUniMemory::Delete(m_pkBoidSystem);
+        m_pkBoidSystem = nullptr;
         ZUniMemory::Delete(m_pStats);
         m_pStats = nullptr;
-        // TODO: Finish this place after ZBoidSystem will be moved to Glacier
     }
 
     void ZGameData::LoadSave(ISerializerStream& stream, bool)
@@ -67,13 +72,28 @@ namespace Glacier
         m_bGameJustLoaded = !stream.IsLoading();
     }
 
-    void ZGameData::Init() {}
+    void ZGameData::Init()
+    {
+        if (m_pMenuElements)
+            m_pMenuElements->Init();
+    }
+
     void ZGameData::Init2() {}
     void ZGameData::RemapRefs(uint32_t*, uint32_t) {}
-    void ZGameData::OnLevelChangeBegin() {}
+
+    void ZGameData::OnLevelChangeBegin()
+    {
+        // PC 0x463430: menu definitions must exist before geometry ClassInit.
+        if (m_pMenuElements)
+            m_pMenuElements->ReadXML();
+        SysInput::instance->ResetTables(true);
+    }
     void ZGameData::OnLevelChangeLoadDone() const {}
     void ZGameData::OnLevelChangeFinish() const {}
-    void ZGameData::PreFrameUpdate() {}
+    void ZGameData::PreFrameUpdate()
+    {
+        m_pkBoidSystem->FrameUpdate();
+    }
     void ZGameData::PostFrameUpdate() {}
     void ZGameData::AddGeomToCheckPoint(ZGEOM*) {}
     void ZGameData::AddEventToCheckPoint(ZEventBase*) {}

@@ -1,9 +1,12 @@
 #include <BloodMoney/Game/ZHM3GameData.h>
+#include <BloodMoney/Game/ZHM3ActorMovesets.h>
+#include <Glacier/PF4/ZInterface.h>
 #include <BloodMoney/Game/ZWantedPoster.h>
 #include <BloodMoney/Game/UI/ZHM3MenuElements.h>
 #include <BloodMoney/Game/ZItemUpgradeSelector.h>
 #include <BloodMoney/Game/Items/ZHM3ItemTool.h>
 #include <Glacier/Data/ZEngineDataBase.h>
+#include <Glacier/Action/ZActionManager.h>
 #include <Glacier/Com/CGlobalCom.h>
 #include <Glacier/Geom/ZGEOM.h>
 #include <Glacier/Geom/ZGROUP.h>
@@ -39,12 +42,15 @@ namespace Hitman
 
         // PC 0x69EA30 creates ZHM3MenuElements immediately after publishing g_pGameData.
         m_pMenuElements = ZUniMemory::New<ZHM3MenuElements>();
+        m_pDifficultySettings = ZUniMemory::New<ZDifficultySettings>();
         // PC 0x69ECCC constructs the controller before blood-trail ClassInit2 registration.
         m_pTrailControl = ZUniMemory::New<ZTrailControl>();
     }
 
     ZHM3GameData::~ZHM3GameData()
     {
+        ZUniMemory::Delete(m_pDifficultySettings);
+        m_pDifficultySettings = nullptr;
         ZUniMemory::Delete(static_cast<ZHM3MenuElements*>(m_pMenuElements));
         m_pMenuElements = nullptr;
         ZUniMemory::Delete(m_pTrailControl);
@@ -65,6 +71,42 @@ namespace Hitman
             ZUniMemory::Free(m_pBigWeaponPrims);
             m_pBigWeaponPrims = nullptr;
         }
+    }
+
+    void ZHM3GameData::Init()
+    {
+        Glacier::ZGameData::Init();
+        m_pActorMoveSets = ZUniMemory::New<ZHM3ActorMovesets>();
+
+        auto* engine = Glacier::g_pSysInterface->m_pEngineData;
+        int bodyBagRef = 0;
+        engine->GetSceneCom()->GetVal("BodyBag", &bodyBagRef);
+        m_pBodyBagGroup = static_cast<Glacier::ZGROUP*>(Glacier::ZGEOM::RefToPtr(bodyBagRef));
+        m_iPFBodyBagBoxTypeId = engine->m_pPathfinder4Data
+            ? engine->m_pPathfinder4Data->GetMetaId() : -1;
+
+        ZHM3Actor::StaticReset();
+        ZHM3Actor::ResolveStaticResourceRefs();
+
+        bool loadFailed = false;
+        engine->GetGlobalCom()->GetVal("bLoadGameFailed", &loadFailed);
+        m_bLoadError = loadFailed;
+        engine->GetGlobalCom()->SetVal("bLoadGameFailed", false, Glacier::CCOM_TYPE_BOOL);
+        m_bLoadErrorM00 = false;
+        m_bForceBriefingM00 = false;
+    }
+
+    void ZHM3GameData::OnLevelChangeBegin()
+    {
+        Glacier::ZGameData::OnLevelChangeBegin();
+        if (m_pDifficultySettings)
+            m_pDifficultySettings->LoadDifficultySettings();
+    }
+
+    void ZHM3GameData::PreFrameUpdate()
+    {
+        Glacier::ZGameData::PreFrameUpdate();
+        m_BriefingControl.Update();
     }
 
     void ZHM3GameData::GiveDefaultWeapons()
@@ -314,6 +356,11 @@ namespace Hitman
         return eDifficulty;
     }
 
+    SDifficultySettings ZHM3GameData::GetDifficultySettings()
+    {
+        return m_pDifficultySettings->GetDifficultySettings(GetDifficulty());
+    }
+
     // PC 0x69E1A0.
     Glacier::ZREF ZHM3GameData::IsItemInElevator(Glacier::ZItem* item)
     {
@@ -409,38 +456,91 @@ namespace Hitman
         }
     }
 
+    // PC .data 0x8183FC starts at 1; 0x6B1B95/0x6B1BA2 read/clear it.
+    bool g_bAddDefaultWeapons = true;
+
     // PC 0x6B1C60 / 0x6B1AC0: scene changes recreate game data, not global COM.
     ZLevelLinking::ZLevelLinking()
         : m_eBriefingDetailType(eBriefingTypeNoType), m_pCom(nullptr)
     {
         Initialize();
-        ReadGlobals();
     }
 
     void ZLevelLinking::Initialize()
     {
         std::memset(m_Profile, 0, sizeof(m_Profile));
 
-        for (int difficulty = 0; difficulty < 4; ++difficulty)
+        for (auto& difficulty : m_sProfile.m_aDifficulties)
         {
-            uint8_t* pDifficulty = m_Profile + difficulty * kProfileStride;
-            int value = -1;
-            std::memcpy(pDifficulty + 0x64, &value, sizeof(value));
-            value = 9;
-            std::memcpy(pDifficulty + 0x7C, &value, sizeof(value));
-            value = 75000;
-            std::memcpy(pDifficulty + 0x74, &value, sizeof(value));
+            difficulty.m_iCurrentLevel = -1;
+            difficulty.m_lSceneType = 9;
+            difficulty.m_iMoney = 75000;
         }
 
-        auto* pAvailableItems = reinterpret_cast<int32_t*>(m_Profile + 0x5C8C);
-        for (int i = 0; i < 64; ++i)
-            pAvailableItems[i] = -1;
+        for (auto& binding : m_sProfile.m_aBindings)
+        {
+            binding.iDevice = -1;
+            binding.iControl = -1;
+        }
+        ReadGlobals();
+        ApplyControlBindings();
+        m_eBriefingDetailType = eBriefingTypeNoType;
+        if (g_bAddDefaultWeapons)
+        {
+            g_bAddDefaultWeapons = false;
+            AddDefaultAvailableWeapons();
+        }
+    }
+
+    // PC 0x6B15A0: seed availability, not runtime items or suitcase selection.
+    void ZLevelLinking::AddDefaultAvailableWeapons()
+    {
+        static const int types[] = {2, 7, 5, 6, 4, 265, 266, 1, 174, 9, 267, 8, 38, 61, 51, 54, 300};
+        static const int ammo[] = {36, 10, 10, 10, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10};
+        const int previousDifficulty = m_sProfile.m_iDifficulty;
+        for (int difficulty = 0; difficulty < 4; ++difficulty)
+        {
+            SetDifficulty(difficulty);
+            for (int i = 0; i < 17; ++i)
+            {
+                sSuitcaseItem item{};
+                item.m_eItemType = types[i];
+                item.m_lNumAmmo = ammo[i];
+                AddAvailableItem(item, true);
+            }
+        }
+        SetDifficulty(previousDifficulty);
+    }
+
+    // PC 0x6B1980: each cleared difficulty is published and reseeded in order.
+    void ZLevelLinking::ResetProfile()
+    {
+        m_sProfile.m_szName[0] = '\0';
+        m_sProfile.m_bProfileFlag5C08 = false;
+        m_sProfile.m_bNextSceneHideout = false;
+        for (int i = 0; i < 4; ++i)
+        {
+            auto& difficulty = m_sProfile.m_aDifficulties[i];
+            difficulty = {};
+            difficulty.m_lUnlockedLevels = 2;
+            difficulty.m_lSceneType = 9;
+            difficulty.m_iMoney = 75000;
+            SetDifficulty(i);
+            AddDefaultAvailableWeapons();
+        }
+        for (auto& binding : m_sProfile.m_aBindings)
+        {
+            binding.iDevice = -1;
+            binding.iControl = -1;
+            Glacier::Action::instance->RevertToDefault();
+        }
+        SetDifficulty(1);
     }
 
     void ZLevelLinking::Init(int iDifficulty, const char* pszProfileName, bool bResetProfile)
     {
         if (bResetProfile)
-            Initialize();
+            ResetProfile();
 
         std::memcpy(m_Profile + kDifficultyOffset, &iDifficulty, sizeof(iDifficulty));
         std::strncpy(reinterpret_cast<char*>(m_Profile), pszProfileName ? pszProfileName : "", 63);
@@ -842,6 +942,26 @@ namespace Hitman
     {
         if (m_pUpgradeList)
             ZUniMemory::Delete(m_pUpgradeList);
+    }
+
+    const char* ZWeaponUpgradeUtils::UpgradeTypeToName(EUpgradeType upgrade)
+    {
+        // PC 0x818400: spelling/case is also used for localization resource keys.
+        static const char* const names[] = {
+            "Dummy", "AmmoACP", "AmmoArmorPiercing", "Ammo127mm", "AmmoMagnum",
+            "AmmoFlechetteSlugs", "AmmoGaugesSlugs", "AmmoLowVelocity", "Magazine",
+            "Silencer1", "Silencer2", "LaserSight", "DualAction", "DualActionAuto",
+            "DoubleCapMag", "FullAuto", "ReloadBoost", "BeltFeeding", "BiPod",
+            "ScopeType1", "ScopeType2", "ScopeType3", "NightVision", "Lightweight",
+            "DefaultAmmo", "DefaultNoScope", "DefaultBarrel", "DefaultMagazine",
+            "RailMount", "CarbonBarrel", "Buttstock", "Suitcase", "DefaultButtStock",
+            "DefaultGrip", "DefaultHandguard", "DefaultHandle", "DefaultSight",
+            "BoltAction", "RedDotSight", "ShortBarrel", "PistolGrip", "HandGuard",
+            "RapidFire", "LongSlide", "ClipX2", "ClipX3", "ClipX4"
+        };
+        static_assert(sizeof(names) / sizeof(names[0]) == UT_NumUpgradeTypes);
+        ZASSERT(static_cast<uint32_t>(upgrade) < UT_NumUpgradeTypes);
+        return names[upgrade];
     }
 
     // PC 0x6B2120: bit zero is not an upgrade; refetch the saved mask on each call.

@@ -69,7 +69,7 @@ namespace Glacier
         virtual void EmptyFire();
         virtual void FireRoundActivateAnimation();
         virtual void OnActivateProjectile(ZGEOM*);
-        virtual ZGEOM* CopyGeom(ZGEOM* from, ZGEOM* unused, ZGROUP* inGroup, bool makeActive);
+        virtual ZGEOM* CopyGeom(ZGEOM* from, ZGEOM* alignment, ZGROUP* inGroup, bool makeActive);
 
         //data (total size is 0xDC, ZItem size is 0x84)
         Glacier::ZVector3 m_vTarget;

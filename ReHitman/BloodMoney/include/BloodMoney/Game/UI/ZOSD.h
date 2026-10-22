@@ -52,6 +52,7 @@ namespace Hitman
         void ClassInit() override;
         void ClassInit2() override;
         void ClassFrameUpdate() override;
+        bool WantDrawBufferControl() const override;
         bool DrawBufferViewUpdate(Glacier::ZDrawBuffer* drawBuffer, Glacier::ZCameraSpace* cameraSpace) override;
 
         void LoadInit();

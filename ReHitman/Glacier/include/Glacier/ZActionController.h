@@ -22,7 +22,7 @@ namespace Glacier
     {
     public:
         // RTTI
-        DECLARE_ROUT_CLASS(ZActionController, ZLIST, ActionController, 0, 0);
+        DECLARE_ROUT_CLASS(ZActionController, ZLIST, ActionController, 0x30, 0);
 
         // static
         static REFTAB32* m_pDeleteActions; // PC 0x99CB74

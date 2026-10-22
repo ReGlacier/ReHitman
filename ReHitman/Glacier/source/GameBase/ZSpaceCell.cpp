@@ -1,4 +1,6 @@
 #include <Glacier/GameBase/ZSpaceCell.h>
+#include <Glacier/GameBase/ZCheckVisible.h>
+#include <Glacier/GameBase/ZSeeable.h>
 #include <Glacier/ZUniAssert.h>
 
 
@@ -50,14 +52,13 @@ namespace Glacier
         ZASSERT(lSeeable < m_iNumSeeables);
         if (lSeeable < --m_iNumSeeables)
         {
+            // PC 0x52D780: shifted seeables keep their locators in sync by
+            // decrementing the cell index of every element moved one slot left.
             for (uint8_t i = lSeeable; i < m_iNumSeeables; ++i)
             {
                 m_Seeables[i] = m_Seeables[i + 1];
-                // TODO: Finish this place after ZCheckVisible will be reversed
-                // expected:
-                //   ZCheckVisible& checkVisible = ZCheckVisible::Instance();
-                //   ZSeeable* pSeeable = checkVisible.GetSeeable(m_Seeables[i]);
-                //   pSeeable->DecrementLocatorIndex();
+                ZSeeable& seeable = ZCheckVisible::m_pCheckVisible->GetSeeable(m_Seeables[i]);
+                seeable.DecrementLocatorIndex();
             }
         }
     }

@@ -26,7 +26,7 @@ namespace Glacier
     struct IInputSerializerStream;
     struct IOutputSerializerStream;
 
-    class ZPackedInput;
+    struct ZPackedInput;
     class ZScene;
     class ZLIST;
     struct COLI;

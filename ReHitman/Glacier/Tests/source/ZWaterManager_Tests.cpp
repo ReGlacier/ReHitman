@@ -338,3 +338,115 @@ TEST(ZWaterManager, FrameUpdateRefreshesPatchRippleInfo)
 
     ReleaseManager(manager);
 }
+
+TEST(ZWaterManager, CheckInsideUsesInclusiveXZBoundsAndActivePatchOrder)
+{
+    ZWaterManager manager(3);
+    EXPECT_EQ(manager.CheckInside(0.0f, 0.0f), nullptr);
+
+    int keys[3]{};
+    for (int i = 0; i < 3; ++i)
+    {
+        auto* patch = manager.AllocWaterPatch(&keys[i]);
+        *patch = {};
+        patch->pKey = &keys[i];
+        patch->fXPos = 10.0f;
+        patch->fYPos = 500.0f;
+        patch->fZPos = -20.0f;
+        patch->iXsegs = 2;
+        patch->iZsegs = 3;
+        patch->fSegSizeX = 5.0f;
+        patch->fSegSizeZ = 2.0f;
+    }
+
+    auto* first = manager.m_pPatches[0];
+    EXPECT_EQ(manager.CheckInside(10.0f, -20.0f), first);
+    EXPECT_EQ(manager.CheckInside(20.0f, -14.0f), first);
+    EXPECT_EQ(manager.CheckInside(15.0f, -17.0f), first);
+    EXPECT_EQ(manager.CheckInside(9.0f, -17.0f), nullptr);
+    EXPECT_EQ(manager.CheckInside(21.0f, -17.0f), nullptr);
+    EXPECT_EQ(manager.CheckInside(15.0f, -21.0f), nullptr);
+    EXPECT_EQ(manager.CheckInside(15.0f, -13.0f), nullptr);
+
+    auto* last = manager.m_pPatches[2];
+    manager.FreeWaterPatch(&keys[0]);
+    EXPECT_EQ(manager.CheckInside(15.0f, -17.0f), last);
+    manager.FreeWaterPatch(&keys[2]);
+    manager.FreeWaterPatch(&keys[1]);
+    EXPECT_EQ(manager.CheckInside(15.0f, -17.0f), nullptr);
+    ReleaseManager(manager);
+}
+
+TEST(ZWaterManager, AddRippleInitializesEveryNativeFieldAndPreservesFullPool)
+{
+    ZWaterManager manager(1);
+    for (int i = 0; i < 8; ++i)
+    {
+        EXPECT_EQ(manager.AddRipple(1.0f, 2.0f, 3.0f, 4.0f, 8.0f, 16.0f,
+            -2.0f, 0xFEDCBA98u, 0.5f, 0.25f), reinterpret_cast<int>(&manager.m_pRipples[i]));
+        const auto& ripple = manager.m_pRipples[i];
+        EXPECT_FLOAT_EQ(ripple.fXCenter, 1.0f);
+        EXPECT_FLOAT_EQ(ripple.fYCenter, 2.0f);
+        EXPECT_FLOAT_EQ(ripple.fZCenter, 3.0f);
+        EXPECT_FLOAT_EQ(ripple.fAmplitude, 4.0f);
+        EXPECT_FLOAT_EQ(ripple.fRadius, 8.0f);
+        EXPECT_FLOAT_EQ(ripple.fOneOverRadius, 0.125f);
+        EXPECT_FLOAT_EQ(ripple.fWaveLength, 16.0f);
+        EXPECT_FLOAT_EQ(ripple.fFrequency, 6.2831855f / 16.0f);
+        EXPECT_FLOAT_EQ(ripple.fSpeed, -2.0f);
+        EXPECT_EQ(ripple.lGroupID, 0xFEDCBA98u);
+        EXPECT_FLOAT_EQ(ripple.fDamping, 0.25f);
+        EXPECT_FLOAT_EQ(ripple.fRadiusSpeed, 0.5f);
+        EXPECT_FLOAT_EQ(ripple.fPhase, 0.0f);
+    }
+    EXPECT_EQ(manager.AddRipple(9.0f, 9.0f, 9.0f, 9.0f, 9.0f, 9.0f,
+        9.0f, 9u, 9.0f, 9.0f), 8);
+    EXPECT_EQ(manager.m_iNumRipples, 8);
+    for (const auto& ripple : manager.m_pRipples)
+    {
+        EXPECT_FLOAT_EQ(ripple.fXCenter, 1.0f);
+        EXPECT_FLOAT_EQ(ripple.fAmplitude, 4.0f);
+        EXPECT_EQ(ripple.lGroupID, 0xFEDCBA98u);
+    }
+    ReleaseManager(manager);
+}
+
+TEST(ZWaterManager, AddDefaultRippleUsesNativeDefaultsAndGlobalManager)
+{
+    ZWaterManager receiver(1);
+    ZWaterManager global(1);
+    auto* previous = g_pWaterManager;
+    g_pWaterManager = &global;
+
+    for (int i = 0; i < 2; ++i)
+    {
+        EXPECT_EQ(receiver.AddDefaultRipple(10.0f, 20.0f, 30.0f, 0x87654321u, i != 0),
+            reinterpret_cast<int>(&global.m_pRipples[i]));
+        const auto& ripple = global.m_pRipples[i];
+        EXPECT_FLOAT_EQ(ripple.fXCenter, 10.0f);
+        EXPECT_FLOAT_EQ(ripple.fYCenter, 20.0f);
+        EXPECT_FLOAT_EQ(ripple.fZCenter, 30.0f);
+        EXPECT_FLOAT_EQ(ripple.fAmplitude, i ? 8.0f : 6.0f);
+        EXPECT_FLOAT_EQ(ripple.fRadius, 100.0f);
+        EXPECT_FLOAT_EQ(ripple.fOneOverRadius, 0.01f);
+        EXPECT_FLOAT_EQ(ripple.fWaveLength, 110.0f);
+        EXPECT_FLOAT_EQ(ripple.fFrequency, 6.2831855f / 110.0f);
+        EXPECT_FLOAT_EQ(ripple.fSpeed, -1.0f);
+        EXPECT_EQ(ripple.lGroupID, 0x87654321u);
+        EXPECT_FLOAT_EQ(ripple.fRadiusSpeed, 5.0f);
+        EXPECT_FLOAT_EQ(ripple.fDamping, 0.1f);
+        EXPECT_FLOAT_EQ(ripple.fPhase, 0.0f);
+    }
+    EXPECT_EQ(receiver.m_iNumRipples, 0);
+    EXPECT_EQ(global.m_iNumRipples, 2);
+
+    global.FrameUpdate(0.5f);
+    EXPECT_FLOAT_EQ(global.m_pRipples[0].fAmplitude, 5.9f);
+    EXPECT_FLOAT_EQ(global.m_pRipples[1].fAmplitude, 7.9f);
+    EXPECT_FLOAT_EQ(global.m_pRipples[0].fRadius, 105.0f);
+    EXPECT_FLOAT_EQ(global.m_pRipples[0].fPhase, -0.5f * 6.2831855f);
+
+    g_pWaterManager = previous;
+    ReleaseManager(global);
+    ReleaseManager(receiver);
+}

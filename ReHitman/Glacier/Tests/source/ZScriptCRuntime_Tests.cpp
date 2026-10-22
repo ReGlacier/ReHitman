@@ -26,6 +26,7 @@ using namespace Glacier;
 namespace Glacier
 {
     extern bool s_bSleeperChanged;
+    extern bool g_bBlockSchedUpdate;
     extern bool s_bFreedPriorities[ZScheduledEvent::MAX_PRIORITIES_NR];
 }
 
@@ -764,6 +765,63 @@ TEST_F(ZScriptCRuntimeTest, AttachEventRetainsSubsecondTicksAndUsesFrameTime)
     EXPECT_EQ(PackedSchedulerWord(*Thread), 0x1E5u);
     EXPECT_EQ(queues.Scheduler.m_pSleepingThreads.Exists(Thread), 1);
     EXPECT_EQ(queues.Scheduler.m_pRunningThreads[5].Exists(Thread), 0);
+}
+
+TEST_F(ZScriptCRuntimeTest, SchedulerDispatchesScriptRunAcrossTheFirstSleepAndWake)
+{
+    SchedulerSignals signals;
+    SchedulerQueues queues;
+    SavedGlobal<bool> savedBlock(g_bBlockSchedUpdate);
+    SavedGlobal<uint32_t> savedBudget(ZScheduledUpdate::m_lMaxCyclesToRun);
+    g_bBlockSchedUpdate = false;
+    ZScheduledUpdate::m_lMaxCyclesToRun = 1000000;
+    EngineData().m_bPause = false;
+    Event->m_pBaseGeom = (*EngineData().m_pGeomBuffer->m_BaseGeomMemoryManager->Begin())->GetGeom();
+    Event->m_Status = ZEventBase::STATUS_Init2;
+    Root()->m_Flags = 0;
+    Clock->Step = 10000;
+    Clock->FrameTime.secs = 100;
+    queues.Scheduler.m_pRunningThreads[0].Insert(Thread);
+    queues.Scheduler.ScheduleEvents();
+    EXPECT_EQ(Data().Calls, 1);
+    EXPECT_EQ(Thread->m_bRunning, 0);
+    EXPECT_EQ(Thread->m_tNextRun.secs, 356);
+    EXPECT_EQ(queues.Scheduler.m_pSleepingThreads.First(), Thread);
+    EXPECT_EQ(queues.Scheduler.m_pRunningThreads[0].First(), nullptr);
+    Clock->FrameTime.secs = 355;
+    queues.Scheduler.ScheduleEvents();
+    EXPECT_EQ(Data().Calls, 1);
+    Clock->FrameTime.secs = 356;
+    queues.Scheduler.ScheduleEvents();
+    EXPECT_EQ(Data().Calls, 2);
+    EXPECT_EQ(Thread->m_tNextRun.secs, 612);
+    EXPECT_EQ(queues.Scheduler.m_pSleepingThreads.First(), Thread);
+    EXPECT_EQ(DllISF.RunningThread, Root());
+}
+
+TEST_F(ZScriptCRuntimeTest, FirstPositiveSleepAttachesToAnEmptyListAndWakesAtTheDeadline)
+{
+    SchedulerSignals signals;
+    SchedulerQueues queues;
+    Clock->FrameTime.secs = 100;
+    SetPackedSchedulerWord(*Thread, 0x800001E5u);
+    Thread->m_tNextRun.secs = 256;
+    queues.Scheduler.AttachEvent(Thread);
+    EXPECT_EQ(Thread->m_tNextRun.secs, 356);
+    EXPECT_EQ(PackedSchedulerWord(*Thread), 0x1E5u);
+    EXPECT_EQ(queues.Scheduler.m_pSleepingThreads.First(), Thread);
+    EXPECT_EQ(Thread->m_pNxt, Thread);
+    // TIMETYPE(int) takes seconds; the scheduler compares raw 1024-Hz ticks.
+    Clock->FrameTime.secs = 355;
+    queues.Scheduler.WakeSleepingThreads(Clock->FrameTime);
+    EXPECT_EQ(queues.Scheduler.m_pSleepingThreads.First(), Thread);
+    EXPECT_EQ(queues.Scheduler.m_pRunningThreads[5].First(), nullptr);
+    Clock->FrameTime.secs = 356;
+    queues.Scheduler.WakeSleepingThreads(Clock->FrameTime);
+    EXPECT_EQ(queues.Scheduler.m_pSleepingThreads.First(), nullptr);
+    EXPECT_EQ(queues.Scheduler.m_pRunningThreads[5].First(), Thread);
+    EXPECT_EQ(Thread->m_tNextRun.secs, 0);
+    EXPECT_EQ(Thread->m_pNxt, Thread);
 }
 
 TEST_F(ZScriptCRuntimeTest, LazyListReattachmentConsumesThePcChangedBit)

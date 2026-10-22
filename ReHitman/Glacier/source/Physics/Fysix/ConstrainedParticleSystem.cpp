@@ -1042,7 +1042,7 @@ namespace Glacier
 
         const float gravity = static_cast<float>(g_lGravity.m_iValue);
 
-        const float damping = powf(0.915f, fTimeStep * 20.0f);
+        const float damping = powf(0.9599999785423279f, fTimeStep * 20.0f);
         const float gravityStep = fTimeStep * fTimeStep * gravity * 1.333333f;
 
         for (int i = 0; i < m_iNumParticles; ++i)
@@ -1058,8 +1058,9 @@ namespace Glacier
             if (par.mass < 10000.0f)
             {
                 par.x.x += dx * damping * timeScale;
-                par.x.y += dy * damping * timeScale;
-                par.x.z += dz * damping * timeScale - gravityStep;
+                // PC 0x56D880: gravity acts on Y, not Z.
+                par.x.y += dy * damping * timeScale - gravityStep;
+                par.x.z += dz * damping * timeScale;
             }
         }
     }

@@ -184,7 +184,7 @@ namespace Hitman
         bool CanLookAt(Glacier::ZGEOM* pGeom) const override;
         bool IsOnStairs() const override;
         void UpdatePosition() override;
-        Glacier::Animation::Header* GetCurrentUBAnim(Glacier::ZItem* pLeft, Glacier::ZItem* pRight, bool& bMirror) override;
+        Glacier::Animation::Header* GetCurrentUBAnim(Glacier::ZItem* pRight, Glacier::ZItem* pLeft, bool& bMirror) override; // PC 0x632C80
         void ShootIntoGroundCallback(Glacier::SExtendedImpactInfo* pImpact) override;
 
         // ZHM3Actor-owned slots 407..448.
@@ -235,6 +235,8 @@ namespace Hitman
         STATIC_CLASS_VAR(ZHM3Actor, float, m_TimeOfLastAnyActorSpeech);
         STATIC_CLASS_VAR(ZHM3Actor, bool, bInitializedStaticAnimsZHM3Actor);
         STATIC_CLASS_VAR_ARRAY(ZHM3Actor, int32_t, m_MoodPoseIds, 23);
+        STATIC_CLASS_VAR(ZHM3Actor, Glacier::ZAnimVariationHandle, m_pFirstPersonHoldTaurus);
+        STATIC_CLASS_VAR(ZHM3Actor, Glacier::ZAnimVariationHandle, m_pFirstPersonRecoilTaurus);
         STATIC_CLASS_VAR(ZHM3Actor, Glacier::ZAnimVariationHandle, m_pPunchTwoHanded);
         STATIC_CLASS_VAR(ZHM3Actor, Glacier::ZAnimVariationHandle, m_pPunchOneHanded);
         STATIC_CLASS_VAR(ZHM3Actor, Glacier::ZAnimVariationHandle, m_pPunchUnarmed);
@@ -269,7 +271,20 @@ namespace Hitman
         void RemoveMouthEmitter(Glacier::ZREF rEmitter);
         void RemoveAllMouthEmitters();
         void UpdateMouthEmitters();
-        void PreparePath();
+        void PreparePath(); // PC 0x636290: unregister/reset door use, not ZActor::PreparePath
+        void SetUseElevatorInfo(const sUseElevatorInfo& info); // PC 0x645FF0
+        void UnreserveElevatorCell(Glacier::ZREF elevator); // PC 0x6476C0
+        void UpdateEnteringElevator(float deltaTime); // PC 0x648430
+        void UpdateWaitingForElevator(float deltaTime); // PC 0x6485D0
+        void UpdateExitingElevator(float deltaTime); // PC 0x648650
+        void CalculateDoorDirection(); // PC 0x647410
+        bool IsOpeningDoorBackwards() const; // PC 0x647510
+        bool IsCurrentDoorOpen(); // PC 0x6475F0
+        void UpdateCurrentDoorInfo(); // PC 0x647DB0
+        bool ShouldWaitForDoorUser(); // PC 0x647E50
+        bool FindPathDoor(Glacier::ZGEOM*& door); // PC 0x647FE0
+        bool HasDoorBlockingAnimation(); // PC 0x5168C0, inherited animation-model query
+        int StartDoorUpperBodyAnimation(Glacier::Animation::Header* animation, bool mirrored); // PC 0x504C40
         void SetActorSpecies(int actorSpecies); // PC 0x6A4760 (inlined setter)
 
         bool GetFlankingPos(Glacier::ZREF target, int direction, Glacier::ZVector3& position); // PC 0x639600
@@ -294,7 +309,7 @@ namespace Hitman
         bool IsRHandWeaponOneHanded() const;                             // 0x633350
         bool WantBloodStain(bool enabled);                               // 0x6336A0
         void OnChangeNormalCloth();                                      // 0x633830
-        void ResolveStaticResourceRefs();                                // 0x633880
+        static void ResolveStaticResourceRefs();                         // 0x633880
         int GetUBHoldAnimIndex(const char* name);                         // 0x6341F0
         bool CCWeaponTriggersBloodSpray(Glacier::ZItem* item) const;      // 0x634290
         void ProcessProjectileAgainstHeldItems(Glacier::ZVector3& position, Glacier::ZVector3& direction, int arg3, int arg4); // 0x6343A0
@@ -375,9 +390,7 @@ namespace Hitman
                 {
                     uint8_t m_bOpenDoorAnimStarted : 1;
                     uint8_t m_bDoorIsDouble : 1;
-                    uint8_t m_iMoveThroughDirection : 1;
-                    uint8_t m_bMovingThroughDoor : 1;
-                    uint8_t m_iIsDoorOpen : 2;
+                    uint8_t : 6;
                 };
             };
         };
@@ -515,12 +528,19 @@ namespace Hitman
         Glacier::TIMETYPE m_tFriskBoxIntrusionStartTime; //+0x9A4
         Glacier::TIMETYPE m_tBeganSeeingHitmanStealthy; //+0x9A8
         UseDoorInfo m_UseDoorInfo; //+0x9AC + internal padding up 4 bytes (+3 actually)
-        HitmanInfo m_HitmanInfo; // +0x9CC - use only 2 bytes
-        RE_ADD_PADDING(2); // ^ because this [u16->u32]
-        // ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-        uint32_t m_field9D0; // Divided by uint16x2
-        uint32_t m_field9D4;
+        // PC door helpers use bit 0 of this word. Retain the existing observation
+        // view for its callers; the alias does not move either storage location.
+        union
+        {
+            struct
+            {
+                HitmanInfo m_HitmanInfo;
+                RE_ADD_PADDING(2);
+            };
+            uint32_t m_DoorDirectionFlags; // +0x9CC, bit 0: door side
+        };
+        uint32_t m_DoorMovementFlags; // +0x9D0, bit 0: moving through door
+        uint32_t m_DoorOpenStateFlags; // +0x9D4, bits 0..1: cached open state
 
         uint16_t m_LoadSaveMask; //+0x9D8
         RE_ADD_PADDING(2);
@@ -593,7 +613,14 @@ namespace Hitman
         int m_fieldB5C; //+0xB5C
     };
     RE_VERIFY_SIZE(ZHM3Actor, 0xB60);  // Verified
+    RE_VERIFY_OFFSET(ZHM3Actor, m_UseDoorInfo, 0x9AC);
+    RE_VERIFY_OFFSET(ZHM3Actor, m_DoorDirectionFlags, 0x9CC);
+    RE_VERIFY_OFFSET(ZHM3Actor, m_DoorMovementFlags, 0x9D0);
+    RE_VERIFY_OFFSET(ZHM3Actor, m_DoorOpenStateFlags, 0x9D4);
+    RE_VERIFY_OFFSET(ZHM3Actor, m_sActorElevatorInfo, 0xB18);
     RE_VERIFY_OFFSET(ZHM3Actor, m_rHitmanAs, 0x904); // Approved by ZHM3Actor__getAvailableSuitObjectID
+    RE_VERIFY_OFFSET(ZHM3Actor, m_rDragTarget, 0x918); // PC 0x632C83
+    RE_VERIFY_OFFSET(ZHM3Actor, m_bUBHoldAnimsEnabled, 0xB11); // PC 0x632C93
     RE_VERIFY_OFFSET(ZHM3Actor, m_rWeapon, 0x908); // Approved by ZHM3Actor::DieByForce
     RE_VERIFY_OFFSET(ZHM3Actor, m_rWeaponTemplate, 0x90C); // Approved by ZHM3Actor::CreateAndHideWeapon
     RE_VERIFY_OFFSET(ZHM3Actor, m_bIsInOutsideLocation, 0x910); // Approved by code
@@ -657,8 +684,7 @@ namespace Hitman
 
     /*
     Unknown fields:
-        uint32_t m_field9D0; // Divided by uint16x2
-        uint32_t m_field9D4; // idk
+
         m_fieldB58 - Not found at all
 
     from ZHM3Actor::Initialize

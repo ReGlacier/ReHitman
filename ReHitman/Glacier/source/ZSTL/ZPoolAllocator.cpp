@@ -1,5 +1,6 @@
 #include <Glacier/ZSTL/ZPoolAllocRefTab.h>
 #include <Glacier/ZUniAssert.h>
+#include <cstring>
 
 
 namespace Glacier
@@ -190,6 +191,40 @@ namespace Glacier
         }
 
         return pMemory;
+    }
+
+    bool ZPoolAllocator::CanAllocate(const unsigned int* sizes, size_t count) const
+    {
+        if (!count)
+            return true;
+        if (!sizes || !m_pBuffer || m_iSize < sizeof(ZBlockHeader) || m_iSize > 0x7FFFFFFFu)
+            return false;
+
+        // Reuse Alloc/RemoveBlock exactly, including free-header compaction/reclamation.
+        // A free-byte total alone cannot predict an ordered sequence in a fragmented pool.
+        auto* storage = static_cast<char*>(ZUniMemory::Allocate(static_cast<int>(m_iSize)));
+        if (!storage)
+            return false;
+        std::memcpy(storage, m_pBuffer, m_iSize);
+        ZPoolAllocator probe = *this;
+        probe.m_pBuffer = storage;
+        probe.m_pBlockDataBegin = reinterpret_cast<ZBlockHeader*>(
+            storage + (reinterpret_cast<const char*>(m_pBlockDataBegin) - m_pBuffer));
+        auto* end = reinterpret_cast<ZBlockHeader*>(storage + m_iSize);
+        for (auto* block = probe.m_pBlockDataBegin; block < end; ++block)
+            block->pointer = storage + (block->pointer - m_pBuffer);
+
+        bool fits = true;
+        for (size_t i = 0; i < count; ++i)
+        {
+            if (sizes[i] > 0xFFFFFFFFu - sizeof(ZAllocHeader) - 3u || !probe.Alloc(sizes[i]))
+            {
+                fits = false;
+                break;
+            }
+        }
+        ZUniMemory::Free(storage);
+        return fits;
     }
 
     void ZPoolAllocator::Free(void* p)

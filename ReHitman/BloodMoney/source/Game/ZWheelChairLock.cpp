@@ -91,6 +91,8 @@ namespace Hitman
         auto* host = static_cast<Glacier::ZActor*>(m_pBaseGeom);
         host->SetActorRootTM(matrix.Get(), position.Get());
         host->m_pkBoid->m_Tracker = position;
+
+        // throw away any actor when we're on stairs
         if (m_pActor->IsOnStairs())
             m_pActor->OnPushed(position.Get(), true, false);
     }

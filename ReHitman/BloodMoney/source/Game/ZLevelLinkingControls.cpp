@@ -34,6 +34,17 @@ namespace Hitman
         }
     }
 
+    // PC 0x6B13E0, also inlined by startup Initialize at 0x6B1AC0.
+    void ZLevelLinking::ApplyControlBindings()
+    {
+        for (int i = 0; i < NUM_OF_CONTROL_BINDINGS; ++i)
+        {
+            const auto& binding = m_sProfile.m_aBindings[i];
+            if (binding.iControl != -1)
+                SetControlBinding(i, binding.iDevice, binding.iControl, true);
+        }
+    }
+
     void ZLevelLinking::ResetControlBindings(bool bResetToDefault)
     {
         Glacier::Action::instance->RevertToDefault();

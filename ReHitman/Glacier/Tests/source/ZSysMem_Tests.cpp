@@ -4,7 +4,9 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 
 
@@ -22,6 +24,20 @@ namespace
     {
         return static_cast<ZWin32Allocator*>(ISysMem::Instance().GetAllocator(DEFAULT_MEM));
     }
+
+    class FreeCountingHandler : public ZSysmemDebugHandler
+    {
+    public:
+        void PreAllocChange(uint32_t&) override {}
+        void PostAllocChange(char*&, uint32_t&) override {}
+        void PreFreeChange(char*&) override {}
+        void PostAlloc(char*, uint32_t, char*, char*) override {}
+        void PreFree(char*) override { ++FreeCalls; }
+        void PreShrinkChange(char*&, uint32_t&) override {}
+        void Reset() override {}
+
+        unsigned int FreeCalls = 0;
+    };
 }
 
 class ZSysMemTests : public ::testing::Test
@@ -219,5 +235,104 @@ TEST_F(ZSysMemTests, UniMemoryRoutesThroughZSysMem)
     ZUniMemory::Free(p);
 
     // Free(nullptr) must be a safe no-op.
+    ZUniMemory::Free(nullptr);
+}
+
+TEST(ZUniMemoryLifecycleTests, FallbackAllocationsKeepTheirOwnerAcrossStartup)
+{
+    ASSERT_FALSE(ISysMem::Exists());
+
+    const int sizes[] = { 0, 1, 8, 256, 257, 4096 };
+    void* blocks[6] {};
+    for (int i = 0; i < 6; ++i)
+    {
+        blocks[i] = ZUniMemory::Allocate(sizes[i], FAST_MEM);
+        ASSERT_NE(blocks[i], nullptr);
+        EXPECT_EQ(reinterpret_cast<uintptr_t>(blocks[i]) % alignof(std::max_align_t), 0u);
+        auto* bytes = static_cast<uint8_t*>(blocks[i]);
+        for (int j = 0; j < sizes[i]; ++j)
+            EXPECT_EQ(bytes[j], 0u);
+        std::memset(blocks[i], 0x5A, sizes[i]);
+    }
+
+    {
+        ZSysMem sysMem;
+        FreeCountingHandler handler;
+        sysMem.AddDebugHandler(&handler);
+
+        // No debug callback or engine allocator may see a CRT fallback pointer.
+        for (int i = 5; i >= 0; --i)
+        {
+            auto* bytes = static_cast<uint8_t*>(blocks[i]);
+            for (int j = 0; j < sizes[i]; ++j)
+                EXPECT_EQ(bytes[j], 0x5Au);
+            ZUniMemory::Free(blocks[i]);
+        }
+        EXPECT_EQ(handler.FreeCalls, 0u);
+
+        // Prove the observer is active and regular engine frees are not bypassed.
+        void* engineBlock = ZUniMemory::Allocate(64);
+        EXPECT_NE(engineBlock, nullptr);
+        ZUniMemory::Free(engineBlock);
+        EXPECT_EQ(handler.FreeCalls, 1u);
+        sysMem.RemoveDebugHandler(&handler);
+    }
+    EXPECT_FALSE(ISysMem::Exists());
+}
+
+TEST(ZUniMemoryLifecycleTests, FallbackOwnershipHandlesOutOfOrderFrees)
+{
+    ASSERT_FALSE(ISysMem::Exists());
+
+    // More live blocks than ownership buckets exercises collisions as well as
+    // removal of non-head entries. Include frees on both sides of startup.
+    constexpr int count = 512;
+    void* blocks[count] {};
+    for (int i = 0; i < count; ++i)
+    {
+        blocks[i] = ZUniMemory::Allocate(32);
+        ASSERT_NE(blocks[i], nullptr);
+        std::memset(blocks[i], i & 0xFF, 32);
+    }
+    for (int i = 0; i < count; i += 3)
+    {
+        ZUniMemory::Free(blocks[i]);
+        blocks[i] = nullptr;
+    }
+
+    {
+        ZSysMem sysMem;
+        FreeCountingHandler handler;
+        sysMem.AddDebugHandler(&handler);
+        for (int i = count - 1; i >= 0; --i)
+        {
+            if (blocks[i])
+            {
+                EXPECT_EQ(static_cast<uint8_t*>(blocks[i])[31], static_cast<uint8_t>(i & 0xFF));
+                ZUniMemory::Free(blocks[i]);
+            }
+        }
+        EXPECT_EQ(handler.FreeCalls, 0u);
+        sysMem.RemoveDebugHandler(&handler);
+    }
+    EXPECT_FALSE(ISysMem::Exists());
+}
+
+TEST(ZUniMemoryLifecycleTests, FallbackAllocationCanOutliveSysMem)
+{
+    ASSERT_FALSE(ISysMem::Exists());
+    auto* block = static_cast<uint8_t*>(ZUniMemory::Allocate(40));
+    ASSERT_NE(block, nullptr);
+    std::memset(block, 0xA5, 40);
+
+    {
+        ZSysMem sysMem;
+        EXPECT_TRUE(ISysMem::Exists());
+        EXPECT_EQ(block[39], 0xA5u);
+    }
+
+    EXPECT_FALSE(ISysMem::Exists());
+    EXPECT_EQ(block[39], 0xA5u);
+    ZUniMemory::Free(block);
     ZUniMemory::Free(nullptr);
 }

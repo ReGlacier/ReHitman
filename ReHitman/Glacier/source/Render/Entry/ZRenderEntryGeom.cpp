@@ -295,7 +295,7 @@ namespace Glacier
             AddRenderEntryInstances(aInstances, lInstanceIndex);
         }
 
-        m_lControl &= ~RE_ADDTOREUSE;
+        m_lControl &= ~RE_ATTACH_UPDATE;
     }
 
     void ZRenderEntryGeom::SetRenderContext(ZRenderContext* pContext, const ZRenderObjectInstance* pObjInstance) const

@@ -125,6 +125,8 @@ namespace Glacier
         m_pArray[lIndexB] = rTmp;
     }
 
+    // PC 0x52AC30. The element moves to the slot after the previous section's
+    // upper limit; empty following sections expand with it.
     int32_t ZDistCheck::Promote(int lIndex)
     {
         Verify();
@@ -132,29 +134,28 @@ namespace Glacier
         const int lSection = GetSectionNr(lIndex);
         ZASSERT(lSection > 0); // can only move up from a non-first section
 
-        const int lTarget = (lSection == 0) ? 0 : m_aLimits[lSection - 1];
+        const int lTarget = m_aLimits[lSection - 1] + 1;
         if (lTarget != lIndex)
             Swap(lIndex, lTarget);
 
-        for (int i = lSection - 1; i > 0 && m_aLimits[i - 1] == m_aLimits[lSection - 1]; --i)
-            ++m_aLimits[i - 1];
+        for (int i = lSection + 1; i < DISTCHECK_NUM_SECTIONS && m_aLimits[i] == m_aLimits[lSection - 1]; ++i)
+            ++m_aLimits[i];
         ++m_aLimits[lSection - 1];
+        m_fPrio[lSection - 1] = 1.0f;
 
         Verify();
         return lTarget;
     }
 
+    // PC 0x52BDC0. The moved action is re-evaluated against the reference object.
     int32_t ZDistCheck::Demote(int lIndex)
     {
         Verify();
 
         const int lSection = GetSectionNr(lIndex);
-        if (lSection >= DISTCHECK_NUM_SECTIONS - 1)
-        {
-            // action.cpp line 146: ZASSERT(iSection < DISTCHECK_NUM_SECTIONS-1)
-            ZASSERT(lSection < DISTCHECK_NUM_SECTIONS - 1);
-        }
+        ZASSERT(lSection < DISTCHECK_NUM_SECTIONS - 1);
 
+        ZEventBase* pEvent = ZEventBase::RefToPtr(m_pArray[lIndex]);
         const int lTarget = m_aLimits[lSection];
         if (lTarget != lIndex)
             Swap(lIndex, lTarget);
@@ -162,6 +163,10 @@ namespace Glacier
         for (int i = lSection - 1; i > 0 && m_aLimits[i] == m_aLimits[lSection]; --i)
             --m_aLimits[i];
         --m_aLimits[lSection];
+
+        ZGEOM* pOther = ZGEOM::RefToPtr(m_rOtherObject);
+        if (pEvent && pOther)
+            static_cast<ZAction*>(pEvent)->EnableActions(pOther);
 
         Verify();
         return lTarget;
@@ -191,25 +196,27 @@ namespace Glacier
         return lIndex;
     }
 
+    // PC 0x52BE60. The element is demoted to the last slot before the table shrinks.
     void ZDistCheck::Remove(int lIndex)
     {
         const int lTotal = Count(7);
         if (lIndex >= lTotal)
             ZASSERT(!"Remove: index out of range");
 
-        const int lLast = m_aLimits[7];
+        int lSection = 0;
+        while (lSection < DISTCHECK_NUM_SECTIONS - 1 && lIndex > m_aLimits[lSection])
+            ++lSection;
 
-        // Pull the removed element to the end of its section chain, then collapse
-        // every section boundary that pointed at the vacated final slot.
-        const int lSection = GetSectionNr(lIndex);
         int lIdx = lIndex;
-        for (int i = lSection; i < DISTCHECK_NUM_SECTIONS && lIdx < m_aLimits[7]; ++i)
+        if (lSection == DISTCHECK_NUM_SECTIONS - 1)
+            m_pArray[lIdx] = m_pArray[m_aLimits[7]];
+        else
         {
-            if (lIdx >= m_aLimits[i])
-                break;
-            lIdx = Promote(lIdx);
+            for (int i = lSection; i < DISTCHECK_NUM_SECTIONS - 1 && lIdx < m_aLimits[7]; ++i)
+                lIdx = Demote(lIdx);
         }
 
+        const int lLast = m_aLimits[7];
         if (lIdx < lLast)
             Swap(lIdx, lLast);
         m_pArray[lLast] = 0xDEADBEEF;
@@ -267,8 +274,6 @@ namespace Glacier
             ? 1e38f
             : static_cast<float>(GetSectionDist(lSectionNr));
 
-        ZGEOM* pOther = ZGEOM::RefToPtr(m_rOtherObject);
-
         for (int lIdx = lFirst; m_aLimits[lSectionNr] >= lIdx; )
         {
             const ZREF rEntry = m_pArray[lIdx];
@@ -279,8 +284,11 @@ namespace Glacier
                 continue;
             }
 
-            ZGEOM* pGeom = static_cast<ZAction*>(pEvent)->GetGeom();
-            const float fDist = pOther ? pGeom->GetDistanceToObject(pOther) : 0.0f;
+            // PC 0x52CCD0 measures the owning geom's root point against the
+            // reference position supplied by Update.
+            ZVector3 vEventPos;
+            static_cast<ZAction*>(pEvent)->GetGeom()->GetRootPoint(vEventPos);
+            const float fDist = vdist(vEventPos, pReference);
 
             if (fDist < fLowerBound)
             {
@@ -296,10 +304,6 @@ namespace Glacier
                 const int lDemoted = Demote(lIdx);
                 if (m_pArray[lDemoted] != rEntry)
                     ZASSERT(m_pArray[lDemoted] == rEntry);
-
-                // PS2 vtable slot +196 = ZAction::FrameUpdate(ZGEOM*): the element that
-                // just left the active range is re-evaluated against the target geom.
-                static_cast<ZAction*>(pEvent)->ActionFrameUpdate(pOther);
 
                 if (lIdx != lDemoted)
                     continue;
@@ -327,7 +331,11 @@ namespace Glacier
         if (!pGeom)
             return;
 
-        const float fDist = pGeom->GetDistanceToObject(pOther);
+        // PC 0x52B1A0 compares both objects' root points.
+        ZVector3 vEventPos, vOtherPos;
+        pGeom->GetRootPoint(vEventPos);
+        pOther->GetRootPoint(vOtherPos);
+        const float fDist = vdist(vEventPos, vOtherPos);
 
         for (int lSection = GetSectionNr(lIdx); lSection > 0; --lSection)
         {

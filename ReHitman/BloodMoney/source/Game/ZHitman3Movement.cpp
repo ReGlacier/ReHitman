@@ -3,14 +3,24 @@
 #include <BloodMoney/Engine/ZHM3Camera.h>
 #include <BloodMoney/Game/ZHM3Movement.h>
 #include <BloodMoney/Game/ZHM3Actor.h>
+#include <BloodMoney/Game/ZBloodTrails.h>
+#include <BloodMoney/Game/ZHM3GameData.h>
+#include <Glacier/Data/ZEngineDataBase.h>
+#include <Glacier/EventBase/PostFilter.h>
+#include <Glacier/Geom/ZROOM.h>
+#include <Glacier/ZActionController.h>
 #include <Glacier/IK/ZLnkActionQueue.h>
 #include <Glacier/Items/ZItemWeapon.h>
 #include <Glacier/Runtime/Macro.h>
+#include <Glacier/System/ZSysInterface.h>
 #include <Glacier/ZUniAssert.h>
 #include <Glacier/ZUniMemory.h>
 
 namespace Hitman
 {
+    // PC 0x604D00 frame body lives in ZHitman3Frame.cpp.
+    void UpdateHitmanFrame(ZHitman3& hitman);
+
     RE_VERIFY_OFFSET(ZHitman3, m_CurrentStatus, 0x3D8);
     RE_VERIFY_OFFSET(ZHitman3, m_pMovementGuideList, 0xB60);
     RE_VERIFY_OFFSET(ZHitman3, m_pDualWeaponsPickupItem, 0x113C);
@@ -28,28 +38,52 @@ namespace Hitman
         ZUniMemory::Delete(m_pAutoAim);
     }
 
-        void ZHitman3::ClassInit2()
-        {
-            Glacier::ZPlayer::ClassInit2();
-            m_pMovementGuideList->Init2(); // PC 0x5EB697, after movement ClassInit2.
-        }
+    // PC 0x5EB5A0.
+    void ZHitman3::ClassInit2()
+    {
+        Glacier::ZPlayer::ClassInit2();
+        m_rThis = GetRef();
+        Glacier::ZActionController::GetCurrentController(true)->AddEvaluator(GetRef());
+        if (m_pCameraControl)
+            m_pCameraControl->SetFollowGeom(GetRef());
 
-        void ZHitman3::ClassFrameUpdate()
-        {
-            m_pTimeMultEffectControl->Update();
-            if (m_bAutoAimEnabled)
-                m_pAutoAim->Update(); // PC 0x604E6E
-            m_pMovementGuideList->Update(); // PC 0x604FF6, before base movement selection.
-            UpdateAimingAtTarget(); // PC 0x605003
-            const Glacier::ZVector3 enemyCenter(0.0f, 0.0f, -70.0f);
-            const Glacier::ZVector3 enemySize(30.0f, 60.0f, 80.0f);
-            m_rNearestFrontEnemy = ZPlayer::GetNearestEnemy(enemyCenter, enemySize);
-            UpdateActorAimOffset();
-            ZPlayer::ClassFrameUpdate();
-            UpdateAimColi(); // PC 0x60505F
-            m_bRightDualWeaponUnequipInProgress = false;
-            m_bLeftDualWeaponUnequipInProgress = false;
-        }
+        auto* engine = Glacier::g_pSysInterface->m_pEngineData;
+        m_pZoneControl = engine->m_pRoot->FindGeom("ZoneControl", nullptr);
+        m_bPostInit = true;
+
+        const auto difficulty = static_cast<ZHM3GameData*>(Glacier::g_pGameData)->GetDifficultySettings();
+        m_fHitpointsMax = static_cast<float>(difficulty.ihitmanhitpoints);
+        m_iHitmanHitpoints = difficulty.ihitmanhitpoints;
+        m_fHitpoints = static_cast<float>(difficulty.ihitmanhitpoints);
+        m_fFallingDamageMultiplier = difficulty.ffallingdamagemultiplier;
+        m_bAllowHeadShotsAgainstHitman = difficulty.bheadshotsagainsthitman;
+        m_fLockPickTimeMultiplier = difficulty.flockpicktimemultiplier;
+        m_fAdrenalineHitpoints = 0.0f;
+        m_fAdrenalineTimer = 0.0f;
+
+        InitInventory();
+        m_pMovementGuideList->Init2();
+        m_BoneGrabIndex = HeadBoneIndex();
+        m_GrabData.radius = 50.0f;
+
+        m_pBloodTrails = static_cast<ZBloodTrails*>(Glacier::ZGEOM::RefToPtr(engine->GetSceneVar("rBloodTrails")));
+        // Only cache the opaque reference; no ZFootPrints layout is needed here.
+        m_pFootPrints = reinterpret_cast<ZFootPrints*>(Glacier::ZGEOM::RefToPtr(engine->GetSceneVar("rFootPrints")));
+        m_pSuitcaseUnpackSniper = static_cast<Glacier::ZGROUP*>(Glacier::ZGEOM::RefToPtr(engine->GetSceneVar("HitmanUnpackSniper")));
+        m_pSuitcasePackSniper = static_cast<Glacier::ZGROUP*>(Glacier::ZGEOM::RefToPtr(engine->GetSceneVar("HitmanPackSniper")));
+        m_pPackFlightCase = static_cast<Glacier::ZGROUP*>(Glacier::ZGEOM::RefToPtr(engine->GetSceneVar("PackFlightCase")));
+        m_pUnPackFlightCase = static_cast<Glacier::ZGROUP*>(Glacier::ZGEOM::RefToPtr(engine->GetSceneVar("UnPackFlightCase")));
+        m_pHitmanDeathSequenceIngame = static_cast<Glacier::ZGROUP*>(Glacier::ZGEOM::RefToPtr(engine->GetSceneVar("HeroDieSequenceIngame")));
+        m_pPostFilterAnimDeathSequence = static_cast<Glacier::ZPostFilterAnimEvent*>(FindEvent("PostFilterAnim"));
+        if (m_pPostFilterAnimDeathSequence)
+            m_fDeathSequencePostFilterNrFrames = m_pPostFilterAnimDeathSequence->FindLength();
+        m_fMapClosedTime = 0.0f;
+    }
+
+    void ZHitman3::ClassFrameUpdate()
+    {
+        UpdateHitmanFrame(*this);
+    }
 
         uint32_t ZHitman3::GetObjectId() const
     {

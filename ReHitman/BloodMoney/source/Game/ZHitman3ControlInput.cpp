@@ -23,6 +23,35 @@ namespace Hitman
         Glacier::Action::ZHandle MoveHor("MoveHor"); // PC 0x9B1170
         Glacier::Action::ZHandle TurnHor("TurnHor"); // PC 0x9B117C
         Glacier::Action::ZHandle TurnVer("TurnVer"); // PC 0x9B1188
+        Glacier::Action::ZHandle CrouchSneak("CrouchSneak");
+        Glacier::Action::ZHandle LeanOutLeftShoot("LeanOutLeftShoot");
+        Glacier::Action::ZHandle LeanOutRightShoot("LeanOutRightShoot");
+        Glacier::Action::ZHandle LeanOutLeft("LeanOutLeft");
+        Glacier::Action::ZHandle LeanOutRight("LeanOutRight");
+        Glacier::Action::ZHandle Run("Run");
+        Glacier::Action::ZHandle MovementIncrease("MovementIncrease");
+        Glacier::Action::ZHandle MovementDecrease("MovementDecrease");
+        Glacier::Action::ZHandle FireWeapon("FireWeapon");
+        Glacier::Action::ZHandle FireWeapon2("FireWeapon2");
+        Glacier::Action::ZHandle FireWeapon2b("FireWeapon2b");
+        Glacier::Action::ZHandle ReloadWeapon("ReloadWeapon");
+        Glacier::Action::ZHandle DropBody("DropBody");
+        Glacier::Action::ZHandle CancelExit("CancelExit");
+        Glacier::Action::ZHandle DropItem("DropItem");
+        Glacier::Action::ZHandle ThrowItem("ThrowItem");
+        Glacier::Action::ZHandle PickupItem("PickupItem");
+        Glacier::Action::ZHandle UseAction("UseAction");
+        Glacier::Action::ZHandle ToggleCamera("ToggleCamera");
+        Glacier::Action::ZHandle CameraZoomIn("CameraZoomIn");
+        Glacier::Action::ZHandle CameraZoomOut("CameraZoomOut");
+        Glacier::Action::ZHandle CameraZoom("CameraZoom");
+
+        int32_t InputHalfSecondDeadline(float time)
+        {
+            // PC converts to 64-bit ticks, then compares only the low signed 32 bits.
+            const int64_t ticks = static_cast<int64_t>((static_cast<double>(time) + 0.5) * 1024.0);
+            return static_cast<int32_t>(static_cast<uint32_t>(ticks));
+        }
 
         ZHitman3* GetHitman()
         {
@@ -101,6 +130,90 @@ namespace Hitman
             const double excess = static_cast<double>(length) - 0.60000002f;
             return ClampSpeed(static_cast<float>((excess > 0.0 ? excess : 0.0) * 2.5000002f));
         }
+    }
+
+    void ZHM3InputControl::UpdateBaseMovementsPC() // PC 0x6179B0
+    {
+        m_Movements.m_bLeanLeftShoot = LeanOutLeftShoot.Digital();
+        m_Movements.m_bLeanRightShoot = LeanOutRightShoot.Digital();
+        m_Movements.m_bLeanLeft = LeanOutLeft.Digital();
+        m_Movements.m_bLeanRight = LeanOutRight.Digital();
+        m_Movements.m_bCrouchSneak = CrouchSneak.Digital();
+        m_Movements.m_bRun = Run.Digital();
+        m_Movements.m_bMovementIncrease = MovementIncrease.Digital();
+        m_Movements.m_bMovementDecrease = MovementDecrease.Digital();
+    }
+
+    void ZHM3InputControl::UpdateBaseMovementsConsole() // PC 0x617A80
+    {
+        m_Movements.m_bLeanLeftShoot = LeanOutLeftShoot.Digital();
+        m_Movements.m_bLeanRightShoot = LeanOutRightShoot.Digital();
+        m_Movements.m_bLeanLeft = LeanOutLeft.Digital();
+        m_Movements.m_bLeanRight = LeanOutRight.Digital();
+        m_Movements.m_bCrouchSneak = CrouchSneak.Digital();
+        m_Movements.m_bMovementIncrease = false;
+        m_Movements.m_bMovementDecrease = false;
+    }
+
+    void ZHM3InputControl::Update() // PC 0x617CD0, shared tail 0x617B10
+    {
+        m_Camera.m_bToggleCamera = ToggleCamera.Digital();
+        m_Camera.m_bCameraZoomIn = CameraZoomIn.Digital();
+        m_Camera.m_bCameraZoomOut = CameraZoomOut.Digital();
+        m_Camera.m_bCameraZoom = CameraZoom.Digital();
+        if (Glacier::g_pSysInterface->m_bUseGameController)
+            UpdateBaseMovementsConsole();
+        else
+            UpdateBaseMovementsPC();
+
+        const bool wasThrowing = m_bThrowItem;
+        m_Weapons.m_bFire = FireWeapon.Digital();
+        m_Weapons.m_bFire2 = FireWeapon2.Digital();
+        if (!m_Weapons.m_bFire2)
+            m_Weapons.m_bFire2 = FireWeapon2b.Digital();
+        m_Weapons.m_bReload = ReloadWeapon.Digital();
+        m_bDropBody = DropBody.Digital();
+        m_bCancelExit = CancelExit.Digital();
+        m_bDropItem = DropItem.Digital();
+        m_bThrowItem = ThrowItem.Digital();
+        m_bPickupItem = PickupItem.Digital();
+        m_bUseAction = UseAction.Digital();
+
+        if (!Glacier::g_pSysInterface->m_bUseGameController)
+            return;
+
+        auto* hitman = GetHitman();
+        if (hitman)
+        {
+            if (hitman->IsInCutsequence())
+                m_fCutSeqTime = static_cast<float>(Glacier::g_pSysInterface->FrameTime);
+            const int32_t deadline = InputHalfSecondDeadline(m_fCutSeqTime);
+            if (m_fCutSeqTime == 0.0f || Glacier::g_pSysInterface->FrameTime.secs >= deadline)
+                m_fCutSeqTime = 0.0f;
+            else
+            {
+                m_bDropBody = false;
+                m_bDropItem = false;
+            }
+        }
+
+        if (!m_bThrowItem)
+        {
+            m_fThrowTime = 0.0f;
+            return;
+        }
+        if (wasThrowing || m_fThrowTime != 0.0f)
+        {
+            const int32_t deadline = InputHalfSecondDeadline(m_fThrowTime);
+            if (m_fThrowTime != 0.0f && Glacier::g_pSysInterface->FrameTime.secs > deadline)
+            {
+                m_bThrowItem = true;
+                return;
+            }
+        }
+        else
+            m_fThrowTime = static_cast<float>(Glacier::g_pSysInterface->FrameTime);
+        m_bThrowItem = false;
     }
 
     ZHitman3ControlMouseStrafe::ZHitman3ControlMouseStrafe(ZHM3MovementControl* control)

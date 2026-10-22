@@ -136,24 +136,18 @@ namespace Glacier
     {
         const auto lBoneNr = pLnkObj->GetBoneNrFromId(m_lBoneId);
 
-        ZMat3x3 mBoneMat;
-        ZVector3 vBonePos;
-        pLnkObj->GetIKBoneMatPos(lBoneNr, mBoneMat, vBonePos);
-
         ZMat3x3 mMat;
         ZVector3 vPos;
+        pLnkObj->GetIKBoneMatPos(lBoneNr, mMat, vPos);
         pLnkObj->GetRootMatPos(mMat, vPos);
 
         auto* pParentGroup = _pItem->BaseGeom()->ParentGroup();
-
-        ZMat3x3 mParentMat;
-        ZVector3 vParentPos;
-        pParentGroup->GetLocalMatPos(mParentMat, vParentPos);
+        pParentGroup->GetLocalMatPos(mMat, vPos);
 
         ZVector3 vOffset;
-        vmmul(vOffset, m_vItemOffset, mParentMat);
+        vmmul(vOffset, m_vItemOffset, mMat);
         vadd(vPos, vOffset);
 
-        _pItem->Place(mParentMat, vPos);
+        _pItem->Place(mMat, vPos);
     }
 }

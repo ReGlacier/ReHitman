@@ -4,7 +4,7 @@
 
 #include <BloodMoney/Game/ZHM3Actor.h>
 #include <BloodMoney/Game/LevelControls/ZHM3LevelControl.h>
-#include <BloodMoney/Game/SDifficultySettings.h>
+#include <BloodMoney/Game/ZHM3DifficultySettings.h>
 #include <BloodMoney/Game/ZHM3BriefingControl.h>
 #include <BloodMoney/Game/ZClothTracker.h>
 #include <BloodMoney/Game/UI/ZOSD.h>
@@ -31,7 +31,8 @@ namespace Glacier
 
 namespace Hitman
 {
-    class ZHM3CameraEventCameraClass;
+    class ZHM3ActorMovesets;
+        class ZHM3CameraEventCameraClass;
     class ZHM3DialogControl;
     class ZHM3MenuElements;
     class ZHitman3;
@@ -259,11 +260,15 @@ namespace Hitman
     RE_VERIFY_OFFSET(SLevelLinkingProfile, m_aBindings, 0x5C8C);
     RE_VERIFY_OFFSET(SLevelLinkingProfile, m_aOpaque5D8C, 0x5D8C);
 
+    extern bool g_bAddDefaultWeapons; // PC 0x8183FC, process-wide startup seed gate
+
     class ZLevelLinking
     {
     public:
         ZLevelLinking();
-        void Initialize();
+        void Initialize(); // PC 0x6B1AC0, startup restoration
+        void ResetProfile(); // PC 0x6B1980, no COM restoration
+        void AddDefaultAvailableWeapons(); // PC 0x6B15A0
         void ReadGlobals();
         void Init(int iDifficulty, const char* pszProfileName, bool bResetProfile);
         void SetDifficulty(int iDifficulty);
@@ -306,6 +311,7 @@ namespace Hitman
         void GetControlBinding(int iIndex, int& iDevice, int& iControl) const;
         void SetControlBinding(int iIndex, int iDevice, int iControl, bool bSave);
         void ResetControlBindings(bool bResetToDefault);
+        void ApplyControlBindings(); // PC 0x6B13E0, no revert or roster mutation
 
         EBriefingDetailType m_eBriefingDetailType; //0x0000
         void* m_pCom; //0x0004
@@ -337,16 +343,6 @@ namespace Hitman
         eMAX_VALUE = 4
     };
 
-    class ZDifficultySettings
-    {
-    public:
-        bool m_bSettingsLoaded;
-        RE_ADD_PADDING(3);
-        SDifficultySettings aSettings[EDifficulty::eMAX_VALUE];
-    };
-    RE_VERIFY_SIZE(ZDifficultySettings, 0x294);
-    RE_VERIFY_OFFSET(ZDifficultySettings, aSettings, 0x4);
-    using ZHM3DifficultySettings = ZDifficultySettings;
 
     struct sPricesStruct {
         int iObjectivePrices[13][6];
@@ -483,6 +479,7 @@ namespace Hitman
         ZWeaponUpgradeUtils();
         ~ZWeaponUpgradeUtils();
         bool GetNextEnabledUpgrade(EHM3ItemType itemType, EUpgradeType& upgrade, bool first);
+                static const char* UpgradeTypeToName(EUpgradeType upgrade); // PC 0x6B21C0
 
         Glacier::REFTAB* m_pUpgradeList;
         uint32_t m_ALIGN4;
@@ -509,6 +506,9 @@ namespace Hitman
     {
     public:
         // vtbl
+        void Init() override;
+        void PreFrameUpdate() override;
+        void OnLevelChangeBegin() override;
 
         // methods
         ZHM3GameData();
@@ -526,6 +526,7 @@ namespace Hitman
         ZHM3LevelControl* GetLevelControl() const;
         // PC 0x69D880.
         EDifficulty GetDifficulty();
+        SDifficultySettings GetDifficultySettings(); // PC 0x69D930
         // PC 0x69D9E0. Returns the REF of the elevator nearest to rID (Y ignored), or 0.
         Glacier::ZREF FindClosestElevator(Glacier::ZREF rID, float fMaxDist);
         const SFriskGuard* FindFriskGuard(Glacier::ZREF actor) const;
@@ -547,7 +548,7 @@ namespace Hitman
         ZHM3WeaponUpgradeControl* m_pWeaponUgradeControl; //0x6970
         ZHM3CameraEventCameraClass* m_pEventCamera; //0x6974
         ZHM3CameraClass* m_pMainCamera; //0x6978
-        int m_pActorMoveSets;
+        ZHM3ActorMovesets* m_pActorMoveSets; // 0x697C
         ZDifficultySettings* m_pDifficultySettings;
         ZMoneySystem* m_pMoneySystem;
         ZNotorietySystem* m_pNororietySystem;
@@ -596,7 +597,8 @@ namespace Hitman
     RE_VERIFY_OFFSET(ZHM3GameData, m_Hitman3, 0x0A40);
     RE_VERIFY_OFFSET(ZHM3GameData, m_LevelLinking, 0x0A58);
     RE_VERIFY_OFFSET(ZHM3GameData, m_Gui, 0x0A50);
-    RE_VERIFY_OFFSET(ZHM3GameData, m_rActorCommunication, 0x6990);
+    RE_VERIFY_OFFSET(ZHM3GameData, m_pActorMoveSets, 0x697C);
+        RE_VERIFY_OFFSET(ZHM3GameData, m_rActorCommunication, 0x6990);
     RE_VERIFY_OFFSET(ZHM3GameData, m_pClothTracker, 0x699C);
     RE_VERIFY_OFFSET(ZHM3GameData, m_DialogControl, 0x69A8);
     RE_VERIFY_OFFSET(ZHM3GameData, m_pWeaponUpgradeUtils, 0x69C8);

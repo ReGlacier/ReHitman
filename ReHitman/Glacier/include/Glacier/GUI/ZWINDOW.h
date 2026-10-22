@@ -27,6 +27,7 @@ namespace Glacier
         ZGEOMCLASSINFO* GetOldClassInfo() const override;
 
         // ZWINGROUP
+        ZWINDOWS* GetSystem() override;
         bool WndMessage(struct ZWMEVENT* event) override;
 
         // ZWINDOW

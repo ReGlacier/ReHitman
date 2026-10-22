@@ -123,7 +123,7 @@ namespace Glacier
 
             if (m_CallBack.m_pCallback)
             {
-                lId = static_cast<ZLNKWHANDS*>(pLnkObj)->IKCallBackToId(&m_CallBack);
+                lId = static_cast<ZIKLNKOBJ*>(pLnkObj)->IKCallBackToId(m_CallBack);
                 ZASSERT(lId >= 0);
             }
 
@@ -144,11 +144,7 @@ namespace Glacier
             }
             else
             {
-                auto* pCallBack = static_cast<ZLNKWHANDS*>(pLnkObj)->IKCallBackFromId(lId);
-                m_CallBack.m_pCallback = pCallBack->m_pCallback;
-                m_CallBack.m_delta = pCallBack->m_delta;
-                m_CallBack.m_vbtableOffset = pCallBack->m_vbtableOffset;
-                m_CallBack.lCallBackId = pCallBack->lCallBackId;
+                m_CallBack = static_cast<ZIKLNKOBJ*>(pLnkObj)->IKCallBackFromId(lId);
                 ZASSERT(m_CallBack.m_pCallback);
             }
         }

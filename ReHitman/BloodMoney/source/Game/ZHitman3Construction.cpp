@@ -6,6 +6,52 @@
 
 namespace Hitman
 {
+    namespace
+    {
+        // PC 0x745A60: 0x802788 -> 0x793BD0.
+        Glacier::Action::ZStaticBinds HitmanInputBindings(
+            "HMControl={"
+            "ReloadWeapon=tap(kb,r);"
+            "FireWeapon=hold(ms,left);"
+            "FireWeapon2=hold(ms,mb4);"
+            "FireWeapon2b=hold(kb,x);"
+            "CrouchSneak=hold(kb,lctrl);"
+            "MoveLeft=hold(kb,a);"
+            "MoveRight=hold(kb,d);"
+            "MoveUp=hold(kb,w);"
+            "MoveDown=hold(kb,s);"
+            "MoveHor=- get(MoveRight) get(MoveLeft);"
+            "MoveVer=- get(MoveUp) get(MoveDown);"
+            "TurnHor=rel(mouse,x);"
+            "TurnVer=rel(mouse,y);"
+            "Stick1h=ana(gc,leftx);"
+            "Stick1v=ana(gc,lefty);"
+            "Stick2h=ana(gc,rightx);"
+            "Stick2v=ana(gc,righty);"
+            "UseAction=fasttap(kb,e);"
+            "LeanOutLeftShoot=clickhold(kb,z);"
+            "LeanOutRightShoot=clickhold(kb,c);"
+            "LeanOutLeft=& hold(kb,z) ! get(LeanOutLeftShoot);"
+            "LeanOutRight=& hold(kb,c) ! get(LeanOutRightShoot);"
+            "CancelExit=tap(mouse,right);"
+            "MovementIncrease=tap(mouse,wheelup);"
+            "MovementDecrease=tap(mouse,wheeldown);"
+            "DropItem=fasttap(kb,g);"
+            "ThrowItem=holddown(kb,g);"
+            "PickupItem=fasttap(kb,space);"
+            "Run=hold(kb,lshift);"
+            "ToggleCamera=tap(kb,f1);"
+            "ToggleBinoculars=tap(kb,5);"
+            "CameraZoomIn=tap(ms,wheelup);"
+            "CameraZoomOut=tap(ms,wheeldown);"
+            "CameraZoom=tap(kb,v);"
+            "CycleInventory=tap(kb,i);"
+            "BocTest=tap(kb,t);"
+            "Swap=tap(kb,q);"
+            "WeaponStatus=tap(kb,b);"
+            "};");
+    }
+
     // PC 0x617940. Bindings must be installed before clearing the input state.
     ZHM3InputControl::ZHM3InputControl()
     {

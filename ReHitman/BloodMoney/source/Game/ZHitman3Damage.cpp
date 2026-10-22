@@ -1,5 +1,6 @@
 #include <BloodMoney/Game/ZHitman3.h>
 #include <BloodMoney/Game/ZHM3GameData.h>
+#include <BloodMoney/Game/ZHM3Damage.h>
 #include <BloodMoney/Engine/ZGui.h>
 #include <BloodMoney/Engine/ZHM3Camera.h>
 #include <BloodMoney/Engine/ZHM3CameraEventCameraClass.h>
@@ -9,6 +10,7 @@
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/EventBase/PostFilter.h>
 #include <Glacier/Items/ZItemWeapon.h>
+#include <Glacier/Items/ZItemTemplateWeapon.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <BloodMoney/Engine/ZHM3CameraPositional.h>
 #include <BloodMoney/Game/Actions/ZHitmanAction.h>
@@ -69,6 +71,17 @@ namespace Hitman
     RE_VERIFY_OFFSET(ZHitman3, m_pAnimDieSequence, 0xDB4);
     RE_VERIFY_OFFSET(ZHitman3, m_pHitmanDeathSequenceIngame, 0x13FC);
     RE_VERIFY_OFFSET(ZHM3MovementFall, m_bLanding, 0x4E6);
+    RE_VERIFY_OFFSET(ZHitman3, m_ttDamageGraceTime, 0xF8C);
+    RE_VERIFY_OFFSET(ZHitman3, m_bAllowHeadShotsAgainstHitman, 0xFCC);
+    RE_VERIFY_OFFSET(ZHitman3, m_pCurrentSuit, 0xFD0);
+    RE_VERIFY_OFFSET(ZHitman3, m_pHMAsHM, 0xFD4);
+    RE_VERIFY_SIZE(Glacier::SHitInfo, 0x18);
+    RE_VERIFY_OFFSET(ZHM3Damage, HitInfo, 0x00);
+    RE_VERIFY_OFFSET(ZHM3Damage, m_Coli, 0x18);
+    RE_VERIFY_OFFSET(ZHM3Damage, m_eDamageType, 0x80);
+    RE_VERIFY_OFFSET(ZHM3Damage, m_bBigForce, 0x84);
+    RE_VERIFY_OFFSET(ZHM3Damage, m_fBaseDamage, 0x88);
+    RE_VERIFY_OFFSET(ZHM3Damage, m_BodyPart, 0x8C);
 
     namespace
     {
@@ -202,6 +215,11 @@ namespace Hitman
         RE_VERIFY_OFFSET(ZHitmanActionDieIngame, m_pDeathBoneAnim, 0x2C);
         RE_VERIFY_OFFSET(ZHitmanActionDieIngame, m_bUseRagdoll, 0x34);
         RE_VERIFY_OFFSET(ZHitmanActionDieIngame, m_fStartTime, 0x40);
+    }
+
+    Glacier::ZLnkAction* CreateHitmanDeathAction(ZHitman3* hitman)
+    {
+        return ZUniMemory::New<ZHitmanActionDieIngame>(hitman);
     }
 
     // PC 0x5F3960 -> 0x653DB0: drop the current action, then delete unexecuted queue entries.
@@ -452,6 +470,84 @@ namespace Hitman
         return ref;
     }
 
+    uint8_t ZHitman3::TakeDamage(float damage, const Glacier::ZVector3* hitPosition,
+        const Glacier::ZVector3* hitNormal, uint16_t bodyPart, bool bite)
+    {
+        // PC 0x600490. The hit selector at 0x5F6FD0 ignores its bite/type argument.
+        (void)bite;
+        auto* game = static_cast<ZHM3GameData*>(Glacier::g_pGameData);
+        if (game->m_Gui->m_MenuOpenFlags & 8u) game->m_OSD->ShowMap(false);
+        if (m_Actions.m_bSneaking)
+        {
+            m_Actions.m_bSneaking = false;
+            m_CurrentStatus &= ~0x400u;
+        }
+        if (m_CurrentStatus & 0x800u) DragBody(nullptr);
+
+        const auto collision = bodyPart
+            ? Glacier::ZIKLNKOBJ::SIKBoneCollision{static_cast<uint8_t>(bodyPart), true}
+            : GetBoneCollision(*hitPosition, *hitNormal);
+        uint32_t handle = 2; // TorsoBack is also the default for face/hands/unknown parts.
+        if ((m_CurrentStatusExtended & 0x180800u) && !(m_CurrentStatus & 0x1E01Fu)
+            && (collision.cBodyPart == 6 || collision.cBodyPart == 9))
+            handle = 1;
+        else
+        {
+            switch (collision.cBodyPart)
+            {
+            case 0: case 1: handle = collision.bFront ? 1 : 2; break;
+            case 2: handle = collision.bFront ? 0 : 2; break;
+            case 5: handle = collision.bFront ? 3 : 4; break;
+            case 6: handle = collision.bFront ? 7 : 8; break;
+            case 8: handle = collision.bFront ? 5 : 6; break;
+            case 9: handle = collision.bFront ? 9 : 10; break;
+            default: break;
+            }
+        }
+        SetHitAnimHandle(m_HitAnimHandles[handle]);
+        const uint8_t damagePart = !m_bAllowHeadShotsAgainstHitman
+            && (collision.cBodyPart == 2 || collision.cBodyPart == 3) ? 1 : collision.cBodyPart;
+        const float scaledDamage = static_cast<float>(static_cast<double>(GetDamageMultForBone(damagePart)) * damage);
+        return TakeDamageBaseReturnAL(scaledDamage);
+    }
+
+    void ZHitman3::OnProjectileHit(ZHM3Damage* damage)
+    {
+        // PC 0x600B60; rejected hits have no map/sneak/drag or hit-animation side effects.
+        if (m_CurrentStatus & 0x40000u) return;
+        auto* owner = Glacier::ZGEOM::RefToPtr(damage->HitInfo.rWeaponOwner);
+        if (!owner || owner == this || Glacier::g_pSysInterface->FrameTime.secs < m_ttDamageGraceTime.secs)
+            return;
+
+        float amount;
+        if (damage->m_eDamageType == EXPLOSIVE)
+            amount = damage->m_fBaseDamage;
+        else
+        {
+            auto* weapon = static_cast<Glacier::ZItemWeapon*>(Glacier::ZGEOM::RefToPtr(damage->HitInfo.rWeapon));
+            if (!weapon) return;
+            auto* weaponTemplate = weapon->GetWeaponTemplate();
+            if (!weaponTemplate) return;
+            Glacier::ZVector3 ownerPosition{};
+            Glacier::ZVector3 hitmanPosition{};
+            owner->GetRootPoint(ownerPosition);
+            GetRootPoint(hitmanPosition);
+            const float distance = Glacier::vdist(ownerPosition.Get(), hitmanPosition.Get());
+            amount = static_cast<float>(weaponTemplate->CalcDamage(weapon, distance));
+            weaponTemplate->GetWeaponType();
+        }
+        sSuitcaseItem vest;
+        auto* game = static_cast<ZHM3GameData*>(Glacier::g_pGameData);
+        if (game->m_LevelLinking.GetSuitcaseItem(EHM3ItemType::eHM3ItemVestKevlar, vest))
+        {
+            if (vest.m_lUpgradeMask & 0x400u)
+                amount *= 0.64999998f;
+            else if (m_pCurrentSuit == m_pHMAsHM)
+                amount *= (vest.m_lUpgradeMask & 0x80u) ? 0.64999998f : 0.85000002f;
+        }
+        TakeDamage(amount, damage->GetHitLocation(), damage->GetHitNormal(), 0, false);
+    }
+
     void ZHitman3::TakeDamageBase(float damage)
     {
         TakeDamageBaseReturnAL(damage);
@@ -497,6 +593,94 @@ namespace Hitman
         if (level && (m_CurrentStatusExtended & 0x400u))
             return DieReturnAL(true, false);
         return ActivateDeathSequenceReturnAL();
+    }
+
+    void ZHitman3::GiveHealth(float health, bool adrenaline)
+    {
+        // PC 0x5FC0D0: the parity branches let unordered values reach the assert.
+        if (health <= 0.0f) return;
+        if (m_bDeathSequenceActive) AbortDeathSequence();
+        const double missing = static_cast<double>(m_fHitpointsMax) - m_fHitpoints;
+        if (health > missing) health = static_cast<float>(missing);
+        if (health <= 0.0f) return;
+
+        const double hitpoints = static_cast<double>(health) + m_fHitpoints;
+        m_fHitpoints = static_cast<float>(hitpoints);
+        ZASSERT(hitpoints <= m_fHitpointsMax);
+        if (adrenaline)
+        {
+            m_fAdrenalineTimer = 120.0f;
+            m_fAdrenalineHitpoints += health;
+        }
+        auto* game = static_cast<ZHM3GameData*>(Glacier::g_pGameData);
+        if (game->m_OSD)
+            game->m_OSD->SetHitpoints(static_cast<int>(
+                static_cast<double>(m_fHitpoints) / m_fHitpointsMax * 100.0));
+    }
+
+    void ZHitman3::AbortDeathSequence()
+    {
+        // PC 0x5F9AA0.
+        if (!m_bDeathSequenceActive) return;
+        auto* view = static_cast<Glacier::ZRenderViewBase*>(Glacier::IDraw::Instance()->FindView(0));
+        if (view)
+        {
+            ZASSERT(view->m_Cameras.Count() != 0);
+            if (auto* camera = view->m_Cameras.m_Array[0])
+            {
+                if (auto* filter = view->FindPostFilterForCamera(camera->BaseGeom()))
+                {
+                    filter->m_bFirstPersonOnlyInBuffer1 = false;
+                    Glacier::IDraw::Instance()->RemoveBaseGeom(BaseGeom(), true);
+                }
+            }
+        }
+        m_bDeathSequenceActive = false;
+        Glacier::g_pSysInterface->Unlock_TimeMultiplier();
+        Glacier::g_pSysInterface->Set_TimeMultiplier(1.0f);
+        m_fHitpoints = 1.0f;
+        m_ttDamageGraceTime.secs = std::bit_cast<int32_t>(
+            static_cast<uint32_t>(Glacier::g_pSysInterface->FrameTime.secs) + 2048u);
+        if (auto* right = GetRHandWeapon()) right->SetUseBulletsFromMagazine(true);
+        if (auto* left = GetLHandWeapon()) left->SetUseBulletsFromMagazine(true);
+        if (m_pPostFilterAnimDeathSequence) m_pPostFilterAnimDeathSequence->StopPostFilterAnim();
+        m_bDiePostfilterEnabled = false;
+        // PC Audio::StopSound clears the reference before invoking Stop.
+        auto* sound = Glacier::g_pSysInterface->m_pEngineData->SRefToPtr(m_AudioEffect_Dying);
+        m_AudioEffect_Dying = 0;
+        if (sound) sound->Stop();
+        auto* game = static_cast<ZHM3GameData*>(Glacier::g_pGameData);
+        game->m_pEventCamera->ShowEventCamera();
+        game->m_Gui->Enable();
+    }
+
+    void ZHitman3::UpdateDeathSequence()
+    {
+        // PC 0x5F9BD0: FCOMP/TEST AH,1 continues for an unordered kill threshold.
+        if (!m_bDeathSequenceActive) return;
+        if (static_cast<double>(m_iDeathSequenceNrKills) >= m_fDeathSequenceNrKillsAbortSequence)
+        {
+            AbortDeathSequence();
+            return;
+        }
+        if (m_CurrentStatus & 0x40000u)
+        {
+            m_bDeathSequenceActive = false;
+            return;
+        }
+
+        const uint32_t start = static_cast<uint32_t>(m_ttDeathSequenceStartTime.secs);
+        const auto negativeDuration = static_cast<int64_t>(static_cast<double>(m_fDeathSequenceTimeToDie) * -1024.0);
+        const int32_t deadlineTicks = std::bit_cast<int32_t>(start - static_cast<uint32_t>(negativeDuration));
+        // The PC stores this intermediate in a float before converting back to ticks.
+        const float deadline = static_cast<float>(static_cast<double>(deadlineTicks) * 0.0009765625);
+        const int32_t postFilterTicks = std::bit_cast<int32_t>(start + 512u);
+        if (Glacier::g_pSysInterface->FrameTime.secs > postFilterTicks && !m_bDiePostfilterEnabled)
+            ActivateDeathSequencePostFilter();
+        const int32_t deathTicks = std::bit_cast<int32_t>(static_cast<uint32_t>(
+            static_cast<int64_t>(static_cast<double>(deadline) * 1024.0)));
+        if (Glacier::g_pSysInterface->FrameTime.secs > deathTicks)
+            Die(true, false);
     }
 
     void ZHitman3::ActivateDeathSequence()

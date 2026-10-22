@@ -556,14 +556,13 @@ namespace Glacier
         if (!pLinkObject->m_pBoneModify)
             return;
 
-        for (uint32_t i = 0; i < pLinkObject->m_pBoneModify->m_AttachedGeoms.Count(); ++i)
+        // PC 0x4790AD expands attached groups into renderable primitives first.
+        ZBaseGeom* baseGeoms[12];
+        const uint32_t count = pLinkObject->m_pBoneModify->GetAttachedBaseGeoms(baseGeoms, pLinkObject);
+        ZASSERT(count <= 12);
+        for (uint32_t i = 0; i < count; ++i)
         {
-            const auto* pAttached = pLinkObject->m_pBoneModify->m_AttachedGeoms.Get(i);
-            auto* pBaseGeom = ZBaseGeom::RefToPtr(pAttached->m_rBaseGeom);
-            if (!pBaseGeom)
-                continue;
-
-            ZRenderEntry::ZAttachedBaseGeom attached{ pBaseGeom, this };
+            ZRenderEntry::ZAttachedBaseGeom attached{ baseGeoms[i], this };
             pArray->Push(attached);
         }
 

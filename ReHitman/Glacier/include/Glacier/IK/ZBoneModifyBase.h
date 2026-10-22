@@ -50,6 +50,7 @@ namespace Glacier
         bool AttachBaseGeomToBone(const ZBaseGeom* pBaseGeom, uint32_t lBoneId, const float* pMat, const float* pPos);
         void DetachBaseGeomFromBone(const ZBaseGeom* pBaseGeom, uint32_t lBoneId);
         uint32_t GetAttachedBaseGeomBoneId(const ZBaseGeom* pBaseGeom) const;
+        uint32_t GetAttachedBaseGeoms(ZBaseGeom** pBaseGeoms, const ZLNKOBJ* pLnkObj);
         uint32_t GetAttachedBaseGeomsNoGroupTraverse(ZBaseGeom** pBaseGeoms, const ZLNKOBJ* pLnkObj);
         bool GetParticlePos(ZVector3& vPos, int lParticle) const;
         bool GetParticleVel(ZVector3& vVel, int lParticle) const;
@@ -70,6 +71,7 @@ namespace Glacier
         bool ActivateRagdoll(ZLNKOBJ* pLnkObj, bool bActive, bool bEnableTimeout, bool bUseDamping);
         bool CheckPointInside(const ZVector3& vPoint, const ZVector3& vBone, const SBoneDefinition *pBoneDefinition) const;
         static void UpdateFirstPersonBones(ZRender* pRender, bool bEnable);
+        static void AnimDone(); // PC 0x46F080, prepares the freshly animated player skeleton
 
         // members
         bool m_bIsPlayer;

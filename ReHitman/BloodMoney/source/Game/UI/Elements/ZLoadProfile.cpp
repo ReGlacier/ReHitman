@@ -44,10 +44,11 @@ namespace Hitman
 
     void ZLoadProfile::Complete()
     {
+        // PC 0x688E20: settings can replace the saved binding pairs.
+        auto& linking = static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_LevelLinking;
+        linking.ResetControlBindings(false);
         m_pSaveInterface->LoadSettings();
-
-        auto* pGameData = static_cast<ZHM3GameData*>(Glacier::g_pGameData);
-        pGameData->m_LevelLinking.WriteGlobals();
+        linking.ApplyControlBindings();
 
         int monitorRef = 0;
         Glacier::g_pEngineData->GetSceneCom()->GetVal("rLoadProfileMonitor", &monitorRef);
@@ -58,6 +59,7 @@ namespace Hitman
             pMonitor->SendCommand(message, nullptr, nullptr);
         }
 
+        linking.WriteGlobals();
         RollBackIfOnStack(m_sWindow.c_str(), true, false);
     }
 }

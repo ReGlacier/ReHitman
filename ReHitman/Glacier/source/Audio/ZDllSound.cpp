@@ -379,9 +379,10 @@ namespace Glacier
     }
     void ZDllSound::PopScene()
     {
-        // PC Reset (0x4C9E90) clears event records at this scene boundary.
-        SoundObject::ZUpdaterRegistry::Instance().Clear();
         m_ObjectManager.PopScene();
+        // PC 0x4C7F90 dispatches Reset after pool teardown, before the synth gate.
+        Reset();
+        m_pCameraListener = nullptr;
 
         if (!m_bSoundInitialized)
             return;
@@ -694,7 +695,18 @@ namespace Glacier
         return nullptr;
     }
     void ZDllSound::Reset()
-    { /* TODO: Finish me */
+    {
+        // PC 0x4C9E90: SREFs are scene-local and can be reused by the next pool.
+        m_eListenerMode = LISTENER_MODE_DEFAULT;
+        m_RefTabB.Clear();
+        m_RefTabA.Clear();
+        SoundObject::ZUpdaterRegistry::Instance().Clear();
+        EnableMultiListeners(false);
+        for (auto& listener : m_Listeners)
+            listener.m_bActive = false;
+        SetDefaultCameraListener();
+        m_pPlayerListener = nullptr;
+        m_bPaused = false;
     }
     void ZDllSound::SetAllVolumes(float)
     { /* TODO: Finish me */

@@ -63,7 +63,7 @@ namespace Glacier
         constexpr uint32_t kGray_Channel_Mask = 0x010101u;
         constexpr float kColor_Channel_Scale = 255.0f;
 
-        // Progress() fallback progress-bar color (orange, ARGB).
+        // Progress() fallback progress-bar color (dark red, ARGB).
         constexpr uint32_t kProgress_Bar_Color = 0xFF7F0000u;
 
         // Thread handshake timing.
@@ -656,8 +656,8 @@ namespace Glacier
     }
 
     // PC 0x4AE930. Rewrites the sprite's triangle-strip quad so the position
-    // and size follow the time-interpolated script values. The Get_PosX/Y calls
-    // mutate the script's time adjustment, so the PC call order is preserved.
+    // and size use the script's design resolution and animated picture position.
+    // PC 0x467980/0x467990 are screen-size getters, not picture-position getters.
     void ZLoader_Sequence_Wintel_D3D::InitGeometry(int iObject_Index, int iSubObject_Index)
     {
         if (!pReader)
@@ -677,11 +677,11 @@ namespace Glacier
         ZRender* pWindow = g_pSysInterface->WindowFirst;
 
         const int iSize_X = pWindow->GetSizeX();
-        const float fBase_X = pReader->Get_PosX(iObject_Index, m_fCurrentTime);
+        const float fBase_X = pReader->Get_Screen_Size_X();
         const float fScale_X = static_cast<float>(static_cast<double>(iSize_X) / fBase_X);
 
         const int iSize_Y = pWindow->GetSizeY();
-        const float fBase_Y = pReader->Get_PosY(iObject_Index, m_fCurrentTime);
+        const float fBase_Y = pReader->Get_Screen_Size_Y();
         const float fScale_Y = static_cast<float>(static_cast<double>(iSize_Y) / fBase_Y);
 
         // PC multiplies size and custom offset in double precision and rounds

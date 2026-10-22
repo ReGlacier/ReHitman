@@ -335,65 +335,73 @@ namespace Hitman
         };
 
         // Guarded PC CInventory::AddItem (0x5C5400) template path. Never admit world instances.
-        void GiveTemplate(CInventory& inventory, ZREF ref)
+        // False means native constructor-table admission failed: stop the debug batch only.
+        bool GiveTemplate(CInventory& inventory, ZREF ref)
         {
             auto* itemTemplate = geom_cast<ZItemTemplate>(Resolve(ref));
             if (!itemTemplate || FindTemplate(inventory, ref))
-                return;
+                return true;
             if (_stricmp(itemTemplate->Name(), "KevlarVest") == 0)
             {
                 // Preserve the inventory API's armor special case, which does not create an item.
                 inventory.AddItem(ref);
-                return;
+                return true;
             }
             // Capture the target before callbacks can replace/delete it.
             PendingItem pending(inventory, 0, ref);
             if (ZGeomBuffer::m_Instance->GeomCreationLocked())
-                return;
+                return true;
             const uint32_t classId = itemTemplate->GetItemClassId();
             if (!pending.TargetReady())
-                return;
+                return true;
             const auto* classInfo = g_pEngineData->GetGeomClassInfo(classId);
             if (!classInfo || (classInfo->GetClassId() & ZItem::m_Mask) != ZItem::m_Id)
-                return;
+                return true;
             itemTemplate = geom_cast<ZItemTemplate>(Resolve(ref));
+            if (!ZItem::CanAllocateItemTables())
+            {
+                printf("Give/GiveAll stopped before '%s': cannot admit four native item table allocations; "
+                    "previously added items retained. Initialization/callback storage is not reserved.\n",
+                    itemTemplate->Name());
+                return false;
+            }
             printf("Adding item %s\n", itemTemplate->Name());
             auto* result = itemTemplate->CreateItem(g_pEngineData->m_pRoot, ZItemTemplate::kItemGroupId, false, false);
             const ZREF itemRef = LiveItemRef(result);
             pending.SetItem(itemRef);
             if (!pending.Ready() || FindTemplate(inventory, ref))
-                return;
+                return true;
             pending.Item()->SetState(IS_HIDE, nullptr);
             if (!pending.Ready())
-                return;
+                return true;
             if (auto* ammoTemplate = geom_cast<ZItemTemplateAmmo>(Resolve(ref)))
             {
                 const int projectiles = ammoTemplate->GetDefaultProjectilesPerMagazine();
                 if (!pending.Ready())
-                    return;
+                    return true;
                 auto* ammo = geom_cast<ZItemAmmo>(pending.Item());
                 if (!ammo)
-                    return;
+                    return true;
                 ammo->AddNrProjectiles(projectiles);
                 if (!pending.Ready())
-                    return;
+                    return true;
             }
             const bool ammo = geom_cast<ZItemAmmo>(pending.Item()) != nullptr;
             if (!ammo)
             {
                 pending.AssignOwner(inventory.m_pBaseGeom->BaseGeom()->ParentGroup());
                 if (!pending.Ready(true))
-                    return;
+                    return true;
             }
             // No callback-bearing operation between this duplicate check and insertion.
             if (FindTemplate(inventory, ref))
-                return;
+                return true;
             pending.Insert();
             if (ammo)
             {
                 pending.AssignOwner(nullptr);
                 if (!pending.Ready(true) || FindTemplate(inventory, ref, itemRef))
-                    return;
+                    return true;
             }
             pending.Commit();
             if (!ammo)
@@ -402,9 +410,10 @@ namespace Hitman
                     const ZMSGID message = g_pEngineData->RegisterZMsg("MSG_ADDTOINVENTORYSELECTION", 0, __FILE__, __LINE__);
                     cui->SendCommand(message, reinterpret_cast<void*>(static_cast<uintptr_t>(itemRef)), nullptr);
                 }
+            return true;
         }
 
-        void GiveSnapshot(CInventory* inventory, REFTAB& templates)
+        bool GiveSnapshot(CInventory* inventory, REFTAB& templates)
         {
             const ZREF inventoryRef = inventory->m_Ref;
             for (int i = 0; i < templates.Count(); ++i)
@@ -412,8 +421,10 @@ namespace Hitman
                 auto* current = Inventory();
                 if (current != inventory || current->m_Ref != inventoryRef)
                     break;
-                GiveTemplate(*inventory, templates.GetRefNr(i));
+                if (!GiveTemplate(*inventory, templates.GetRefNr(i)))
+                    return false;
             }
+            return true;
         }
 
         void Usage()
@@ -492,7 +503,8 @@ namespace Hitman
         const char* groups[] = {"ItemsGroup", "WeaponsGroup"};
         REFTAB templates(16, 0);
         CollectScene(groups, 2, nullptr, true, templates);
-        GiveSnapshot(inventory, templates);
+        if (!GiveSnapshot(inventory, templates))
+            return;
         if (Inventory() != inventory || inventory->m_Ref != inventoryRef)
             return;
         REFTAB items(16, 0);

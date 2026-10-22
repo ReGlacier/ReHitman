@@ -187,7 +187,7 @@ namespace Glacier
             if (pSoundObject)
             {
                 pSoundObject->Stop();
-                ZUniMemory::Delete(pSoundObject);
+                ZSoundObject::DestroyAndRelease(pSoundObject);
             }
         }
 

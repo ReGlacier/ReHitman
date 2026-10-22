@@ -128,9 +128,9 @@ namespace Hitman
 
     DEFINE_ROUT_CLASS(
         CRigidBody,    // Class
-        ZBaseConRout,  // BaseClass
-        CRigidBody,    // FactoryName
-        0,             // RoutCases
+        ZGEOM,        // Native owning geometry / factory prefix
+        QRigidBody,   // Native event name
+        0x30,          // Frame update and command cases (PC 0x740FF0)
         0,             // Prio
         0x00815514,    // PropertiesAddr (CRigidBody::Info)
         cProperties::Property_QMat, // FirstProperty
@@ -351,8 +351,15 @@ namespace Hitman
     // Setup
     // ---------------------------------------------------------------------------------------------
 
+    // PC 0x5758D0, inherited PostInit2 slot at native vtable 0x781D68.
+    void CRigidBody::PostInit2()
+    {
+        Setup();
+    }
+
     void CRigidBody::Setup()
     {
+        UpdateElevatorState();
         Setup2();
     }
 
@@ -521,7 +528,7 @@ namespace Hitman
                     // Glacier::ZItemContainer: walk its linked base-geom list (backwards, like the PC).
                     for (Glacier::ZBaseGeom* i = m_pBaseGeom->m_baseGeom; i && Glacier::ForNotGroupsCheck(i); i = i->GetPrev())
                     {
-                        if (i->IsDerivedFromStdObj(Glacier::ZSTDOBJ::m_Id) && !AddVertices(i, pVertices, lCount))
+                        if (i->IsDerivedFrom<Glacier::ZSTDOBJ>() && !AddVertices(i, pVertices, lCount))
                         {
                             lCount = 0;
                             break;
@@ -534,7 +541,7 @@ namespace Hitman
                     Glacier::ZBaseGeom* i = m_pBaseGeom->m_baseGeom;
                     while (i)
                     {
-                        if (i->IsDerivedFromStdObj(Glacier::ZSTDOBJ::m_Id) && !AddVertices(i, pVertices, lCount))
+                        if (i->IsDerivedFrom<Glacier::ZSTDOBJ>() && !AddVertices(i, pVertices, lCount))
                         {
                             lCount = 0;
                             break;
@@ -553,17 +560,17 @@ namespace Hitman
 
             if ((Glacier::ZGROUP::m_Mask & m_pBaseGeom->GetObjectId()) == Glacier::ZGROUP::m_Id)
             {
-                for (Glacier::ZBaseGeom* j = m_pBaseGeom->m_baseGeom; j; j = j->Next())
+                for (Glacier::ZBaseGeom* j = static_cast<Glacier::ZGROUP*>(m_pBaseGeom)->m_pGroupFirst; j; j = j->Next())
                 {
                     Glacier::ZVector3 vCen, vSize;
 
-                    if (j->IsDerivedFromStdObj(Glacier::ZLNKOBJ::m_Id))
+                    if (j->IsDerivedFrom<Glacier::ZLNKOBJ>())
                     {
                         // Glacier::ZLNKOBJ children report the bone-extended (skeleton) bounds instead of
                         // the cached base-geom box.
                         geom_cast<Glacier::ZLNKOBJ>(j->GetGeom())->GetBonesCenSize(vCen.Get(), vSize.Get());
                     }
-                    else if (j->IsDerivedFromStdObj(Glacier::ZSTDOBJ::m_Id))
+                    else if (j->IsDerivedFrom<Glacier::ZSTDOBJ>())
                     {
                         j->GetCen(vCen);
                         j->GetSize(vSize);
@@ -1020,7 +1027,7 @@ namespace Hitman
             {
                 const uint32_t materialId = m_iColiMaterialDescId ? m_iColiMaterialDescId : 1u;
                 const int soundMaterial = Glacier::BS_Runtime::ZMaterialDescriptionDB::Instance().GetAudioResourceProperty(
-                    Glacier::TMaterialDescID{ static_cast<int>(materialId) }, m_MaterialProperty_SoundMaterial, Glacier::TEnumID{ 0 });
+                    Glacier::TMaterialDescID{ static_cast<int>(materialId) }, m_MaterialProperty_SoundMaterial);
 
                 soundIndex = static_cast<int>(pSoundDll->GetMapping(m_rMaterial, soundMaterial));
             }
@@ -1409,7 +1416,7 @@ namespace Hitman
 
         Glacier::ZMat3x3 mat;
         mat.Reset();
-        pCollisionBox->SetBox(mat.data, vSize.Get(), vCen.Get());
+        pCollisionBox->SetBox(mat.data, vCen.Get(), vSize.Get());
         pCollisionBox->GetStrips(HasStatus(m_Status, 0x20) ? 2 : 32);
 
         for (int iter = 0; iter < 4; ++iter)

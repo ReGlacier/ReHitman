@@ -81,6 +81,57 @@ namespace Glacier
         }
     }
 
+    SWaterPatchInst* ZWaterManager::CheckInside(float fX, float fZ)
+    {
+        for (int i = 0; i < m_iNumPatches; ++i)
+        {
+            SWaterPatchInst* pPatch = m_pPatches[i];
+            if (pPatch->fXPos <= fX
+                && static_cast<double>(pPatch->iXsegs) * pPatch->fSegSizeX + pPatch->fXPos >= fX
+                && pPatch->fZPos <= fZ
+                && static_cast<double>(pPatch->iZsegs) * pPatch->fSegSizeZ + pPatch->fZPos >= fZ)
+            {
+                return pPatch;
+            }
+        }
+
+        return nullptr;
+    }
+
+    int ZWaterManager::AddRipple(float fX, float fY, float fZ, float fAmplitude, float fRadius,
+        float fWaveLength, float fSpeed, unsigned int lGroupID, float fRadiusSpeed, float fDamping)
+    {
+        if (m_iNumRipples >= 8)
+        {
+            return m_iNumRipples;
+        }
+
+        SWaterRippleInst* pRipple = &m_pRipples[m_iNumRipples];
+        pRipple->fXCenter = fX;
+        pRipple->fYCenter = fY;
+        pRipple->fZCenter = fZ;
+        pRipple->fAmplitude = fAmplitude;
+        pRipple->fRadius = fRadius;
+        pRipple->fWaveLength = fWaveLength;
+        pRipple->fSpeed = fSpeed;
+        pRipple->lGroupID = lGroupID;
+        pRipple->fDamping = fDamping;
+        pRipple->fPhase = 0.0f;
+        pRipple->fRadiusSpeed = fRadiusSpeed;
+        pRipple->fOneOverRadius = static_cast<float>(1.0 / fRadius);
+        pRipple->fFrequency = static_cast<float>(static_cast<double>(6.2831855f) / fWaveLength);
+        ++m_iNumRipples;
+
+        // Preserve the PC EAX result: an instance address, or the count when full.
+        return reinterpret_cast<int>(pRipple);
+    }
+
+    int ZWaterManager::AddDefaultRipple(float fX, float fY, float fZ, unsigned int lGroupID, bool bRunning)
+    {
+        return g_pWaterManager->AddRipple(fX, fY, fZ, bRunning ? 8.0f : 6.0f,
+            100.0f, 110.0f, -1.0f, lGroupID, 5.0f, 0.1f);
+    }
+
     int ZWaterManager::UpdateRippleInfo(SWaterPatchInst* p)
     {
         const float fXPos = p->fXPos;

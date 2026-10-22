@@ -21,6 +21,8 @@ namespace Glacier
         , m_pColorTable(nullptr)
         , m_lControllerIndex(0)
     {
+        // PC 0x4F0710 publishes templates before emitter name properties are loaded.
+        g_pGameData->m_pParticleTemplates->Add(GetRef());
     }
 
     ZParticleTemplate::~ZParticleTemplate()

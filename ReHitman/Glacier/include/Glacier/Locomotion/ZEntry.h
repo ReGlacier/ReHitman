@@ -15,7 +15,7 @@ namespace Glacier::Locomotion
     {
         ZEntry();
 
-        ZEntry* Init(ZAnimTemplatesNames& names, float fMinSpeed, float fMaxSpeed,
+        ZEntry* Init(ZAnimTemplatesNames& names, float fDirectionX, float fDirectionY,
             float fMinDistance, float fMaxDistance, const char* pszAnimation);
         ZEntry* SetFlags(int8_t flags);
         ZEntry* SetCompanionEntryTo(int8_t entry);

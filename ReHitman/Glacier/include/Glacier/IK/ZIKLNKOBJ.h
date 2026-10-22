@@ -83,8 +83,8 @@ namespace Glacier
         virtual int32_t RHandBoneIndex() const;
         virtual int32_t LToeBoneIndex() const;
         virtual int32_t RToeBoneIndex() const;
-        virtual int32_t IKCallBackToId(ZIKCALLBACK* pCallBack);
-        virtual ZIKCALLBACK* IKCallBackFromId(int);
+        virtual int32_t IKCallBackToId(ZIKCALLBACK callback);
+        virtual ZIKCALLBACK IKCallBackFromId(int);
         virtual void SetFacingTarget(ZREF rGeom, float fTime, ZIKCALLBACK cb);
         virtual void RemoveFacingTarget(float fTime, ZIKCALLBACK callback);
         virtual void DisableFacing();

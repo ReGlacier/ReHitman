@@ -420,6 +420,13 @@ namespace
         {
             ++m_SendSynthCmdCalls;
             m_LastSynthCmd = command;
+            if (command == 0x81)
+            {
+                EXPECT_EQ(m_ObjectManager.GetNumAllocated(), 0);
+                EXPECT_EQ(m_RefTabB.Count(), 0);
+                EXPECT_EQ(m_RefTabA.Count(), 0);
+                EXPECT_FALSE(IsPaused());
+            }
             ZDllSound::SendSynthCmd(command);
         }
 
@@ -4045,6 +4052,141 @@ TEST_F(AudioSoundObjectTest, PackedGroupPreInitHonorsPlayingTargetChannelCapacit
 class AudioSoundPoolTest : public Tests::EngineFixture
 {
 };
+
+TEST_F(AudioSoundPoolTest, ResetClearsSceneTablesAndListenerStateWithoutReleasingPoolObjects)
+{
+    ZDllSoundWintel soundDll;
+    ScopedSoundDllBinding binding(SysInterface(), &soundDll);
+    soundDll.m_ObjectManager.Initialize();
+    auto* object = soundDll.AllocateObject();
+    ASSERT_NE(object, nullptr);
+    const ZREF reference = object->m_lKey;
+    ScopedPoolSoundCleanup cleanup(soundDll, reference);
+    // Cross the inline REFTAB32 block boundary as in the 48-entry restart dump.
+    for (ZREF ref = 1; ref <= 48; ++ref)
+    {
+        soundDll.m_RefTabB.Add(ref);
+        soundDll.m_RefTabA.Add(ref);
+    }
+    soundDll.m_eListenerMode = static_cast<EListenerMode>(3);
+    soundDll.EnableMultiListeners(true);
+    for (int i = 0; i < 4; ++i)
+        ASSERT_TRUE(soundDll.ListenerEnable(i, 100 + i, 200 + i));
+    soundDll.m_bPaused = true;
+
+    int destroyed = 0;
+    CountedSoundUpdater updater(&destroyed);
+    auto& registry = SoundObject::ZUpdaterRegistry::Instance();
+    ASSERT_TRUE(registry.Contains(&updater));
+
+    soundDll.Reset();
+
+    EXPECT_EQ(soundDll.m_RefTabB.Count(), 0);
+    EXPECT_EQ(soundDll.m_RefTabA.Count(), 0);
+    EXPECT_EQ(registry.m_Calls.Count(), 0u);
+    EXPECT_EQ(destroyed, 0);
+    EXPECT_EQ(soundDll.m_eListenerMode, LISTENER_MODE_DEFAULT);
+    EXPECT_FALSE(soundDll.m_bMultiListeners);
+    EXPECT_FALSE(soundDll.IsPaused());
+    EXPECT_EQ(soundDll.m_pPlayerListener, nullptr);
+    for (int i = 0; i < 4; ++i)
+    {
+        EXPECT_FALSE(soundDll.m_Listeners[i].m_bActive);
+        EXPECT_EQ(soundDll.m_Listeners[i].m_rDirObj, 100u + i);
+        EXPECT_EQ(soundDll.m_Listeners[i].m_rPosObj, 200u + i);
+    }
+    EXPECT_EQ(soundDll.SRefToPtr(reference), object);
+    EXPECT_EQ(soundDll.m_ObjectManager.GetNumAllocated(), 1);
+    soundDll.Reset();
+    EXPECT_EQ(soundDll.SRefToPtr(reference), object);
+}
+
+TEST_F(AudioSoundPoolTest, PopSceneClearsOldReferencesBeforeRestartAndNewSoundEmitsStart)
+{
+    for (const bool initialized : {false, true})
+    {
+        SCOPED_TRACE(initialized);
+        ScopedAudioEvents events;
+        PackedPlaybackBank bank;
+        ObservedBankSubmitDll soundDll;
+        ScopedSoundDllBinding binding(SysInterface(), &soundDll);
+        soundDll.m_bSoundInitialized = initialized;
+        ASSERT_TRUE(soundDll.InstallSounds(reinterpret_cast<char*>(&bank), sizeof(bank)));
+        ZREF previousReference = 0;
+        int destroyed = 0;
+        for (int scene = 0; scene < 3; ++scene)
+        {
+            SCOPED_TRACE(scene);
+            soundDll.PushScene("audio-restart-test");
+            const ZREF reference = soundDll.AddSound2d(bank.Offset(&bank.m_Sounds[0]));
+            ASSERT_NE(reference, 0u);
+            ScopedPoolSoundCleanup cleanup(soundDll, reference);
+            auto* object = soundDll.SRefToPtr(reference);
+            ASSERT_NE(object, nullptr);
+            if (previousReference)
+                EXPECT_EQ(reference, previousReference);
+            previousReference = reference;
+            EXPECT_TRUE(object->IsPlaying());
+            EXPECT_EQ(object->m_eState, STATE_PENDING);
+            EXPECT_EQ(soundDll.m_RefTabB.Count(), 1);
+            AddCountedSoundController(object, &destroyed);
+
+            // A restarted sound must still take the real source-command path.
+            if (initialized)
+            {
+                ASSERT_TRUE(soundDll.RenderFrame());
+                int starts = 0;
+                const char* cursor = soundDll.m_Submitted;
+                const char* end = cursor + soundDll.m_SubmittedSize;
+                while (cursor + sizeof(SSynthCmdBase) <= end)
+                {
+                    const auto* command = reinterpret_cast<const SSynthCmdBase*>(cursor);
+                    ASSERT_GE(command->m_lSize, sizeof(SSynthCmdBase));
+                    ASSERT_LE(command->m_lSize, static_cast<size_t>(end - cursor));
+                    if (command->m_lType == 0x10000)
+                        break;
+                    if (command->m_lType == 1)
+                    {
+                        ASSERT_GE(command->m_lSize, sizeof(SStartSound2D));
+                        const auto* start = reinterpret_cast<const SStartSound2D*>(cursor);
+                        ++starts;
+                        EXPECT_EQ(start->m_lSndRef, reference);
+                        EXPECT_EQ(start->m_lFlags & 1u, 1u);
+                        EXPECT_EQ(start->m_lHeaderOffset, bank.m_Waves[0].m_lHeaderOffset & ~1u);
+                        EXPECT_FLOAT_EQ(start->m_fVolume, 100.0f);
+                    }
+                    cursor += command->m_lSize;
+                }
+                EXPECT_EQ(starts, 1);
+            }
+
+            const ZREF queued = soundDll.AddSound2d(bank.Offset(&bank.m_Sounds[1]));
+            ASSERT_NE(queued, 0u);
+            ScopedPoolSoundCleanup queuedCleanup(soundDll, queued);
+            soundDll.RemovePlayBuffer(queued);
+            ASSERT_TRUE(soundDll.m_RefTabB.Exists(reference));
+            ASSERT_TRUE(soundDll.m_RefTabB.Exists(queued));
+            ASSERT_TRUE(soundDll.m_RefTabA.Exists(queued));
+            soundDll.m_bPaused = true;
+            const int sends = soundDll.m_SendCalls;
+
+            soundDll.PopScene();
+
+            EXPECT_EQ(destroyed, scene + 1);
+            EXPECT_EQ(soundDll.m_ObjectManager.GetNumAllocated(), 0);
+            EXPECT_EQ(soundDll.SRefToPtr(reference), nullptr);
+            EXPECT_EQ(soundDll.SRefToPtr(queued), nullptr);
+            ASSERT_EQ(soundDll.m_RefTabB.Count(), 0);
+            ASSERT_EQ(soundDll.m_RefTabA.Count(), 0);
+            EXPECT_EQ(SoundObject::ZUpdaterRegistry::Instance().m_Calls.Count(), 0u);
+            EXPECT_FALSE(soundDll.IsPaused());
+            EXPECT_EQ(soundDll.m_pCameraListener, nullptr);
+            EXPECT_EQ(soundDll.m_SendCalls, sends + (initialized ? 1 : 0));
+            if (initialized)
+                EXPECT_EQ(soundDll.m_LastSynthCmd, 0x81);
+        }
+    }
+}
 
 TEST_F(AudioSoundPoolTest, RemovePlayBufferQueuesOnceAndCleanupDrainsBeforeActiveSources)
 {

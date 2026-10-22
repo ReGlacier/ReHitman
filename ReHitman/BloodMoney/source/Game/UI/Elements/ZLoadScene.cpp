@@ -1,4 +1,6 @@
 #include <BloodMoney/Game/UI/Elements/ZLoadScene.h>
+#include <BloodMoney/Game/UI/Elements/ZQuitLevel.h>
+#include <BloodMoney/Game/ZHM3GameData.h>
 #include <BloodMoney/Game/UI/Elements/ZLoadSaveStateMachine.h>
 #include <Glacier/Audio/ZSoundDllBase.h>
 #include <Glacier/Data/ZGameData.h>
@@ -8,6 +10,15 @@
 
 namespace Hitman
 {
+    void ZQuitLevel::Click(Glacier::eZWUserEvents eEvent, int iSubId, Glacier::ZXMLGUISystem* pGUI)
+    {
+        if (eEvent == static_cast<Glacier::eZWUserEvents>(m_iActivateButton))
+        {
+            static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_LevelLinking.ClearSuitcase();
+            ZLoadScene::Click(eEvent, iSubId, pGUI);
+        }
+    }
+
     ZLoadScene::ZLoadScene() = default;
 
     void ZLoadScene::readParams(const char** ppParams, Glacier::ZMenuElements* pElems)

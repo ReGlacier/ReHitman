@@ -116,7 +116,7 @@ namespace Glacier
         {
             CameraListPri = windowListPri;
             if (m_SubWindow)
-                m_SubWindow->SetCameraPrio(this, static_cast<float>(windowListPri));
+                m_SubWindow->AddCamera(this, 0, static_cast<float>(windowListPri));
         }
 
         void ZCAMERA::GetAspect(ZCamAspectParms& aspect)

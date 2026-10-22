@@ -1187,7 +1187,7 @@ namespace Hitman
         else if (IsMessage(s_msgUnregisterUser, command))
         {
             ZASSERT(data);
-            UnregisterNearbyUser(*static_cast<Glacier::ZGEOM**>(data));
+            UnregisterNearbyUser(static_cast<Glacier::ZGEOM*>(data));
         }
         else if (IsMessage(s_msgUserInFront, command))
         {

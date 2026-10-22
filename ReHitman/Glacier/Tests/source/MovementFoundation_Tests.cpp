@@ -11,6 +11,12 @@
 #include <Glacier/GameBase/Movement/ZMovementAnimation.h>
 #include <Glacier/GameBase/Movement/ZMovementGuide.h>
 #include <Glacier/Animation/Header.h>
+#include <Glacier/Data/ZGameData.h>
+#include <Glacier/Debug/ZMemReadOut.h>
+#include <Glacier/System/ZSysMem.h>
+#include <Glacier/GameBase/Boid/ZBoid.h>
+#include <Glacier/GameBase/Boid/ZBoidSystem.h>
+#include <Tests/EngineFixture.h>
 #include <gtest/gtest.h>
 #include <cmath>
 #include <type_traits>
@@ -42,6 +48,95 @@ static_assert(std::is_same_v<decltype(&Glacier::ZMovementGuide::WantControl),
     bool (Glacier::ZMovementGuide::*)(const float*, const float*, const float*)>);
 static_assert(std::is_same_v<decltype(&Glacier::ZMovementAnimation::WantControl),
     bool (Glacier::ZMovementAnimation::*)(const float*, const float*, const float*)>);
+
+namespace
+{
+    class ActorRuntimeGame final : public Glacier::ZGameData
+    {
+    public:
+        Glacier::TEnumID GetAmmoEnumId(const char*) override { return 0; }
+    };
+
+    class ActorRuntimeBoid final : public Glacier::ZBoid
+    {
+    public:
+        ActorRuntimeBoid(int id, int* steps, unsigned& count)
+            : ZBoid(id, {}), Steps(steps), Count(count) {}
+        void FrameUpdate(const stlp::vector<Glacier::ZBoid*>& boids, float delta) override
+        {
+            EXPECT_EQ(boids.size(), 2u);
+            EXPECT_FLOAT_EQ(delta, 0.25f);
+            Steps[Count++] = m_iID + 1;
+        }
+        void Move(const stlp::vector<Glacier::ZBoid*>& boids, float delta) override
+        {
+            EXPECT_EQ(boids.size(), 2u);
+            EXPECT_FLOAT_EQ(delta, 0.25f);
+            Steps[Count++] = m_iID + 3;
+        }
+        int* Steps;
+        unsigned& Count;
+    };
+
+    struct ActorFrameMemory
+    {
+        Glacier::ZSysMem SysMem;
+        // ZMemReadOut's constructor does not initialize its bookkeeping fields.
+        alignas(Glacier::ZMemReadOut) unsigned char ReadoutStorage[sizeof(Glacier::ZMemReadOut)]{};
+        Glacier::ZMemReadOut* Readout{znew_placement(reinterpret_cast<Glacier::ZMemReadOut*>(ReadoutStorage))};
+        ~ActorFrameMemory()
+        {
+            SysMem.RemoveDebugHandler(Readout);
+            Readout->~ZMemReadOut();
+        }
+    };
+
+    class ActorRuntimeTest : public Tests::EngineFixture {};
+}
+
+TEST_F(ActorRuntimeTest, GameDataOwnsTheExistingBoidSystemBeforeActorsRegister)
+{
+    ActorRuntimeGame game;
+    ASSERT_NE(game.m_pkBoidSystem, nullptr);
+    EXPECT_EQ(game.m_pkBoidSystem->m_pPF4Interface, EngineData().m_pPathfinder4Data);
+    EXPECT_TRUE(game.m_pkBoidSystem->m_BoidsPool.empty());
+    EXPECT_EQ(game.m_pkBoidSystem->GetNextBoidID(), 0);
+    EXPECT_EQ(game.m_pkBoidSystem->GetNextBoidID(), 1);
+}
+
+TEST_F(ActorRuntimeTest, EngineFrameDispatchUpdatesAllBoidsBeforeMovingAny)
+{
+    ASSERT_FALSE(Glacier::ISysMem::Exists());
+    ASSERT_FALSE(Glacier::ZMemReadOut::Exists());
+    ActorFrameMemory memory;
+    ActorRuntimeGame game;
+    ASSERT_NE(game.m_pkBoidSystem, nullptr);
+    int steps[8]{};
+    unsigned count = 0;
+    ActorRuntimeBoid first(game.m_pkBoidSystem->GetNextBoidID(), steps, count);
+    ActorRuntimeBoid second(game.m_pkBoidSystem->GetNextBoidID(), steps, count);
+    EXPECT_EQ(game.m_pkBoidSystem->AddBoid(&first), &first);
+    EXPECT_EQ(game.m_pkBoidSystem->AddBoid(&second), &second);
+    struct RestoreGame
+    {
+        Glacier::ZGameData* Previous{Glacier::g_pGameData};
+        ~RestoreGame() { Glacier::g_pGameData = Previous; }
+    } restore;
+    Glacier::g_pGameData = &game;
+    SysInterface().DeltaFrameTime = 0.25f;
+    EngineData().FrameUpdate();
+    ASSERT_EQ(count, 4u);
+    for (unsigned i = 0; i < count; ++i)
+        EXPECT_EQ(steps[i], static_cast<int>(i + 1));
+    SysInterface().DeltaFrameTime = 0.0f;
+    EngineData().FrameUpdate();
+    EXPECT_EQ(count, 4u);
+    SysInterface().DeltaFrameTime = 0.25f;
+    EngineData().FrameUpdate();
+    ASSERT_EQ(count, 8u);
+    for (unsigned i = 4; i < count; ++i)
+        EXPECT_EQ(steps[i], static_cast<int>(i - 3));
+}
 
 TEST(MovementFoundation, SavedGamePropertyChainsMatchPC)
 {

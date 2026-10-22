@@ -41,6 +41,7 @@
 #include <Glacier/IK/ZLNKOBJ.h>
 #include <Glacier/IK/ZLNKWHANDS.h>
 #include <Glacier/IK/ZBoneModifyBase.h>
+#include <Glacier/GameBase/ZPlayer.h>
 #include <Glacier/Animation/Model.h>
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/System/ZSysInterface.h>
@@ -982,12 +983,11 @@ namespace Glacier
             ZVector3 bonePos;
             pLinkObject->m_pBoneModify->GetIKBone(pBones, pConvBones, lBoneIndex, boneMat, bonePos);
 
-            ZMat3x3 ownerMat;
-            ZVector3 ownerPos;
-            pOwnerGeom->GetRootTM(ownerMat, ownerPos);
-            vmmul(bonePos, ownerMat);
-            bonePos += ownerPos;
-            mmmul(boneMat, ownerMat);
+            // PC 0x474530 composes through the rendered owner, including render-only transforms.
+            const ZMatrix& ownerTM = pOwnerEntry->m_ObjectToWorldMatrix;
+            vmmul(bonePos, ownerTM.m0);
+            bonePos += ownerTM.p0;
+            mmmul(boneMat, ownerTM.m0);
 
             ZVector3 offset;
             vmmul(offset, pAttached->m_vOffset, boneMat);
@@ -1349,6 +1349,9 @@ namespace Glacier
             pBones[0]._Pos.Reset();
             pModel->ModelSpaceBones();
             pModifier->UpdateGlobalIK(pBones, lPrim, pLinkObject);
+            // PC 0x475450: only the completed animation branch, only players.
+            if (pLinkObject->IsDerivedFrom<ZPlayer>())
+                ZBoneModifyBase::AnimDone();
         }
         else
         {

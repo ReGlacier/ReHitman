@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -318,6 +319,161 @@ TEST(BS_Runtime_GetProperty_, MapReturnsEntryByStrideAndEnumId)
     EXPECT_EQ(desc.GetProperty_(1, 0, 0), dataBase + 4 + 4 * 0);
     EXPECT_EQ(desc.GetProperty_(1, 0, 1), dataBase + 4 + 4 * 1);
     EXPECT_EQ(desc.GetProperty_(1, 0, 2), dataBase + 4 + 4 * 2);
+}
+
+TEST(BS_Runtime_SceneResource, ScalarContactDustReadsSelectedMaterialWithoutEnumTable)
+{
+    auto db = BuildMaterialDB(
+        { { "Ground", 1 }, { "Other", 2 } },
+        { { "ContactDust", PT_ResID_Scene, 4, -1 } },
+        {},
+        BytesOf({ 111, 301, 222, 709 }),
+        8);
+
+    ZMaterialDescriptionDB desc;
+    desc.Init(db.Buffer.data());
+    const auto dust = desc.GetScenePropertyId("ContactDust");
+    ASSERT_EQ(dust.m_Value, 0);
+    ASSERT_EQ(desc.m_EnumDefinition->GetSize(), 0u);
+    EXPECT_EQ(desc.GetSceneResourceProperty(TMaterialDescID{1}, dust), 301u);
+    EXPECT_EQ(desc.GetSceneResourceProperty(TMaterialDescID{2}, dust), 709u);
+}
+
+TEST(BS_Runtime_SceneResource, ZeroMaterialBypassesUninitializedDatabaseForBothOverloads)
+{
+    ZMaterialDescriptionDB desc;
+    EXPECT_EQ(desc.GetSceneResourceProperty(TMaterialDescID{0}, TScenePropertyID{-1}), 0u);
+    EXPECT_EQ(desc.GetSceneResourceProperty(
+        TMaterialDescID{0}, TScenePropertyID{-1}, TEnumID{-1}), 0u);
+}
+
+TEST(BS_Runtime_SceneResource, MappedOverloadKeepsEnumAndMaterialSelectionDistinct)
+{
+    auto db = BuildMaterialDB(
+        { { "Ground", 1 }, { "Other", 2 } },
+        { { "MapScene", PT_ResID_Scene, 0, 0 } },
+        { { "Surface", { "A", "B" } } },
+        BytesOf({ 4, 301, 709, 4, 811, 919 }),
+        12);
+
+    ZMaterialDescriptionDB desc;
+    desc.Init(db.Buffer.data());
+    const auto property = desc.GetScenePropertyId("MapScene");
+    EXPECT_EQ(desc.GetSceneResourceProperty(TMaterialDescID{1}, property, TEnumID{0}), 301u);
+    EXPECT_EQ(desc.GetSceneResourceProperty(TMaterialDescID{1}, property, TEnumID{1}), 709u);
+    EXPECT_EQ(desc.GetSceneResourceProperty(TMaterialDescID{2}, property, TEnumID{0}), 811u);
+    EXPECT_EQ(desc.GetSceneResourceProperty(TMaterialDescID{2}, property, TEnumID{1}), 919u);
+    EXPECT_THROW(desc.GetSceneResourceProperty(TMaterialDescID{1}, property), std::runtime_error);
+}
+
+TEST(BS_Runtime_SceneResource, ScalarContactDustStillRejectsMappedOverload)
+{
+    auto db = BuildMaterialDB(
+        { { "Ground", 1 } },
+        { { "ContactDust", PT_ResID_Scene, 0, -1 } },
+        {}, BytesOf({ 301 }), 4);
+
+    ZMaterialDescriptionDB desc;
+    desc.Init(db.Buffer.data());
+    EXPECT_THROW(desc.GetSceneResourceProperty(
+        TMaterialDescID{1}, desc.GetScenePropertyId("ContactDust"), TEnumID{0}), std::runtime_error);
+}
+
+TEST(BS_Runtime_SceneResource, ScalarSceneLookupStillRejectsAudioProperty)
+{
+    auto db = BuildMaterialDB(
+        { { "Ground", 1 } },
+        { { "SoundMaterial", PT_ResID_Audio, 0, -1 } },
+        {}, BytesOf({ 301 }), 4);
+
+    ZMaterialDescriptionDB desc;
+    desc.Init(db.Buffer.data());
+    EXPECT_THROW(desc.GetSceneResourceProperty(
+        TMaterialDescID{1}, TScenePropertyID{0}), std::runtime_error);
+}
+
+TEST(BS_Runtime_AudioResource, ScalarSoundMaterialReadsSelectedRowWithoutEnumTable)
+{
+    auto db = BuildMaterialDB(
+        { { "Ground", 1 }, { "Other", 2 } },
+        { { "SoundMaterial", PT_ResID_Audio, 4, -1 } },
+        {}, BytesOf({ 111, 301, 222, 709 }), 8);
+
+    ZMaterialDescriptionDB desc;
+    desc.Init(db.Buffer.data());
+    const auto property = desc.GetAudioPropertyId("SoundMaterial");
+    ASSERT_EQ(property.m_Value, 0);
+    ASSERT_EQ(desc.m_EnumDefinition->GetSize(), 0u);
+    EXPECT_EQ(desc.GetAudioResourceProperty(TMaterialDescID{1}, property), 301);
+    EXPECT_EQ(desc.GetAudioResourceProperty(TMaterialDescID{2}, property), 709);
+}
+
+TEST(BS_Runtime_AudioResource, ZeroMaterialBypassesUninitializedDatabaseForBothOverloads)
+{
+    ZMaterialDescriptionDB desc;
+    EXPECT_EQ(desc.GetAudioResourceProperty(TMaterialDescID{0}, TAudioPropertyID{-1}), 0);
+    EXPECT_EQ(desc.GetAudioResourceProperty(
+        TMaterialDescID{0}, TAudioPropertyID{-1}, TEnumID{-1}), 0);
+}
+
+TEST(BS_Runtime_AudioResource, ScalarAudioPreservesZeroAndSignedResourceValues)
+{
+    auto db = BuildMaterialDB(
+        { { "Ground", 1 }, { "Other", 2 } },
+        { { "SoundMaterial", PT_ResID_Audio, 0, -1 } },
+        {}, BytesOf({ 0, -17 }), 4);
+
+    ZMaterialDescriptionDB desc;
+    desc.Init(db.Buffer.data());
+    const auto property = desc.GetAudioPropertyId("SoundMaterial");
+    EXPECT_EQ(desc.GetAudioResourceProperty(TMaterialDescID{1}, property), 0);
+    EXPECT_EQ(desc.GetAudioResourceProperty(TMaterialDescID{2}, property), -17);
+}
+
+TEST(BS_Runtime_AudioResource, MappedOverloadKeepsEnumAndMaterialSelectionDistinct)
+{
+    auto db = BuildMaterialDB(
+        { { "Ground", 1 }, { "Other", 2 } },
+        { { "MapAudio", PT_ResID_Audio, 0, 0 } },
+        { { "Surface", { "A", "B" } } },
+        BytesOf({ 4, 301, 709, 4, 811, 919 }), 12);
+
+    ZMaterialDescriptionDB desc;
+    desc.Init(db.Buffer.data());
+    const auto property = desc.GetAudioPropertyId("MapAudio");
+    EXPECT_EQ(desc.GetAudioResourceProperty(TMaterialDescID{1}, property, TEnumID{0}), 301);
+    EXPECT_EQ(desc.GetAudioResourceProperty(TMaterialDescID{1}, property, TEnumID{1}), 709);
+    EXPECT_EQ(desc.GetAudioResourceProperty(TMaterialDescID{2}, property, TEnumID{0}), 811);
+    EXPECT_EQ(desc.GetAudioResourceProperty(TMaterialDescID{2}, property, TEnumID{1}), 919);
+    EXPECT_THROW(desc.GetAudioResourceProperty(TMaterialDescID{1}, property), std::runtime_error);
+}
+
+TEST(BS_Runtime_AudioResource, ScalarSoundMaterialStillRejectsMappedOverload)
+{
+    auto db = BuildMaterialDB(
+        { { "Ground", 1 } },
+        { { "SoundMaterial", PT_ResID_Audio, 0, -1 } },
+        {}, BytesOf({ 301 }), 4);
+
+    ZMaterialDescriptionDB desc;
+    desc.Init(db.Buffer.data());
+    EXPECT_THROW(desc.GetAudioResourceProperty(
+        TMaterialDescID{1}, desc.GetAudioPropertyId("SoundMaterial"), TEnumID{0}), std::runtime_error);
+}
+
+TEST(BS_Runtime_AudioResource, ScalarAudioLookupStillRejectsSceneAndIntegerProperties)
+{
+    auto db = BuildMaterialDB(
+        { { "Ground", 1 } },
+        { { "ContactDust", PT_ResID_Scene, 0, -1 }, { "Integer", PT_Int, 4, -1 } },
+        {}, BytesOf({ 301, 709 }), 8);
+
+    ZMaterialDescriptionDB desc;
+    desc.Init(db.Buffer.data());
+    EXPECT_THROW(desc.GetAudioResourceProperty(
+        TMaterialDescID{1}, TAudioPropertyID{0}), std::runtime_error);
+    EXPECT_THROW(desc.GetAudioResourceProperty(
+        TMaterialDescID{1}, TAudioPropertyID{1}), std::runtime_error);
 }
 
 TEST(BS_Runtime_NameLookup, PropertyMaterialAndEnumByName)

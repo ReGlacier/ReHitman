@@ -12,6 +12,7 @@
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/ZSTL/ZMath.h>
 #include <numbers>
+#include <bit>
 #include <cstring>
 #include <cstdio>
 
@@ -172,7 +173,7 @@ namespace Glacier::Animation
     ZHumanState g_StateScratch2;
 
     // dword_9ACC08 aliases g_StateScratch.m_Floats; each arm stores
-    // {pos.x, pos.y, pos.z, factor} at its corresponding state offset.
+    // {pos.x, pos.z, pos.y, factor} at its corresponding state offset.
     const int g_AimArmBaseOffsets[2] = { 16, 20 }; // dword_7832E0
 
     Model::Model()
@@ -612,7 +613,7 @@ namespace Glacier::Animation
                     g_StateScratch.Blend(&g_StateScratch2, lBlendPrc, lHeader->m_States);
                 };
 
-                if (m_Targets[1].m_Data[3] == 2.0f)
+                if (std::bit_cast<uint32_t>(m_Targets[1].m_Data[3]) == 2u)
                 {
                     if (lHeader->m_Frames > 50)
                         lDepackAim(3.1415927f, 1.5707964f);
@@ -795,15 +796,21 @@ namespace Glacier::Animation
 
                                 const int lOff = g_AimArmBaseOffsets[j];
 
-                                ZVector3 lPos;
-                                vcpy(&lPos.x, &g_StateScratch.m_Floats[lOff]);
+                                // PC AnimateState (0x58CFE0): human-state arm channels are X, Z, Y.
+                                ZVector3 lPos{
+                                    g_StateScratch.m_Floats[lOff],
+                                    g_StateScratch.m_Floats[lOff + 2],
+                                    g_StateScratch.m_Floats[lOff + 1]
+                                };
                                 vsub(&lPos.x, &lPivot.x);
 
                                 ZVector3 lRotated;
                                 qtran(&lRotated.x, &lPivotQuat.i, &lPos.x);
                                 vadd(&lRotated.x, &lPivot.x);
 
-                                vcpy(&g_StateScratch.m_Floats[lOff], &lRotated.x);
+                                g_StateScratch.m_Floats[lOff] = lRotated.x;
+                                g_StateScratch.m_Floats[lOff + 1] = lRotated.z;
+                                g_StateScratch.m_Floats[lOff + 2] = lRotated.y;
                                 g_StateScratch.m_Floats[lOff + 3] -= lArmFac * _g_AimArmFac;
                             }
                         }

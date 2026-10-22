@@ -32,6 +32,8 @@
 #include <Glacier/Render/Draw/ZRenderDraw.h>
 #include <Glacier/Render/Prim/ZPrimControlBase.h>
 #include <Glacier/Render/ZRender.h>
+#include <BloodMoney/Game/ZTie.h>
+#include <BloodMoney/Game/ZHM3Actor.h>
 #include <cstring>
 
 
@@ -344,7 +346,7 @@ namespace Glacier
         {
             lGeomType = m_pExtraGeom->GetGeomType();
 
-            if (m_lControl >= 0)
+            if ((m_lControl & 0x80000000u) == 0)
             {
                 SetControl(0x80000000u, 0u); // NOTE: Find this mask
                 m_pExtraGeom->Delete();
@@ -1677,8 +1679,7 @@ namespace Glacier
     {
         if (auto* pGeom = GetGeom())
         {
-            // Yep, in same in game
-            pGeom->SendCommandRecursive(Msg, pData, pTarget);
+            pGeom->SendCommand(Msg, pData, pTarget);
         }
     }
 
@@ -2023,26 +2024,20 @@ void ZBaseGeom::RemoveDynamicParent()
     {
         ZASSERT(Control() & ZCDYNAMIC);
 
-        if (Control() & ZCINACTIVE)
+        if (Control() & ZCROOMASSIGN)
         {
             AutoAssignToRooms();
         }
         else
         {
-            // NOTE: Need think about next code, maybe we should wrap it into func like `ZROOM* GetOwnerRoom() const` ?
-            auto* pRoot = Parent();
-            for (; pRoot && pRoot->IsDerivedFrom<ZROOM>(); pRoot = pRoot->Parent())
+            auto* pRoom = Parent();
+            for (; pRoom && !pRoom->IsDerivedFrom<ZROOM>(); pRoom = pRoom->Parent())
             {
             }
 
-            if (pRoot)
+            if (pRoom)
             {
-                AddToRoomList(static_cast<ZROOM*>(pRoot->GetGeom()));
-            }
-            else
-            {
-                MYSTR sName = CalcTotalName(true);
-                printf("WARNING: Geom %s will never be drawn as it is not attached under a room!", sName.String);
+                AddToRoomList(static_cast<ZROOM*>(pRoom->GetGeom()));
             }
         }
     }
@@ -2821,4 +2816,6 @@ void ZBaseGeom::RemoveDynamicParent()
     template bool ZBaseGeom::IsDerivedFrom<ZCHAROBJ>() const;
     template bool ZBaseGeom::IsDerivedFrom<ZWINGROUP>() const;
     template bool ZBaseGeom::IsDerivedFrom<ZParticleEmitter>() const;
+    template bool ZBaseGeom::IsDerivedFrom<Hitman::ZTie>() const;
+    template bool ZBaseGeom::IsDerivedFrom<Hitman::ZHM3Actor>() const;
 }

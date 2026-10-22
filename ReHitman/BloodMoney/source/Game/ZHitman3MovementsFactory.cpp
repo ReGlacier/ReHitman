@@ -1,5 +1,7 @@
 #include <BloodMoney/Game/ZHitman3.h>
 #include <BloodMoney/Game/ZHM3Movement.h>
+#include <BloodMoney/Game/ZHM3MovementPrimaryMove.h>
+#include <BloodMoney/Game/ZHM3MovementGuide.h>
 #include <BloodMoney/Game/ZHM3MovementFall.h>
 #include <BloodMoney/Game/ZHM3MovementStates.h>
 #include <BloodMoney/Game/ZHM3MovementClimbWall.h>
@@ -15,6 +17,18 @@
 
 namespace Hitman
 {
+    // PC slot 390, 0x7914A4 -> 0x5F1D80. ZPlayer::CreateMovements calls this virtually.
+    Glacier::ZMovementBase* ZHitman3::CreateMovementBaseMove()
+    {
+        return ZUniMemory::New<ZHM3MovementPrimaryMove>(this, 3);
+    }
+
+    // PC slot 392, 0x7914AC -> 0x5F1DF0: native 0x534-byte type-5 guide.
+    Glacier::ZMovementBase* ZHitman3::CreateMovementGuide()
+    {
+        return ZUniMemory::New<ZHM3MovementGuide>(this, 5);
+    }
+
     // PC 0x5F18C0. Preserve registration order; VerticalLine is never allocated.
     void ZHitman3::CreateMovements()
     {

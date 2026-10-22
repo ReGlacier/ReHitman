@@ -71,6 +71,7 @@ namespace Glacier
         // The original code only creates instances through Produce(); the ctor
         // stays public because ZUniMemory::New<T>() cannot reach a private one.
         ZLoader_Sequence_Wintel_D3D(); // rev @ 0x4AE2C0
+        void InitGeometry(int iObject_Index, int iSubObject_Index); // rev @ 0x4AE930
 
     private:
         // methods
@@ -86,7 +87,6 @@ namespace Glacier
         bool Create_Render_Thread();                                                                                                // rev @ 0x4AF010
         static uint32_t __stdcall Render_Thread(void* pParam);                                                                      // rev @ 0x4AEF50 (CreateThread entry, never returns)
         void Render();                                                                                                              // rev @ 0x4AEBD0
-        void InitGeometry(int iObject_Index, int iSubObject_Index);                                                                 // rev @ 0x4AE930
         MYSTR Calc_Total_Name(const char* pFile_Name) const;                                                                        // rev @ 0x4ADE60 (reconstructed)
 
     public:

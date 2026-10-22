@@ -231,7 +231,7 @@ namespace Glacier
         const auto* translation = reinterpret_cast<const int8_t*>(&m_pMotions2[0].m_PackedQuat);
         pBones[pelvis]._Pos = { translation[0] * 2.0f, translation[1] * 2.0f, translation[2] * 2.0f };
         const auto* packed = reinterpret_cast<const int8_t*>(&m_pMotions2[pelvis].m_PackedQuat);
-        ZQuat quat { packed[0] / 112.0f, packed[1] / 112.0f, packed[2] / 112.0f, packed[3] / 112.0f };
+        ZQuat quat { packed[1] / 112.0f, packed[2] / 112.0f, packed[3] / 112.0f, packed[0] / 112.0f };
         qnorm(quat);
         quattomat(pBones[pelvis]._Mat, quat);
         if (m_Model->m_BlendBones)
@@ -452,22 +452,23 @@ namespace Glacier
         return GetBoneNrFromId(16);
     }
 
-    int32_t ZIKLNKOBJ::IKCallBackToId(ZIKCALLBACK* pCallBack)
+    int32_t ZIKLNKOBJ::IKCallBackToId(ZIKCALLBACK callback)
     {
-        const ZIKCALLBACK* expected = IKCallBackFromId(1);
-        return pCallBack && std::memcmp(pCallBack, expected, sizeof(*pCallBack)) == 0 ? 1 : -1;
+        const auto expected = ZIKLNKOBJ::IKCallBackFromId(1);
+        return std::memcmp(&callback, &expected, sizeof(callback)) == 0 ? 1 : -1;
     }
 
-    ZIKCALLBACK* ZIKLNKOBJ::IKCallBackFromId(int lCallBack)
+    ZIKCALLBACK ZIKLNKOBJ::IKCallBackFromId(int lCallBack)
     {
-        static ZIKCALLBACK callback = [] {
+        static const ZIKCALLBACK callback = [] {
             ZIKCALLBACK value{};
             const auto member = &ZIKLNKOBJ::CallBackLnkActionTarget;
+            static_assert(sizeof(member) <= sizeof(value));
             std::memcpy(&value, &member, sizeof(member));
             return value;
         }();
-        static ZIKCALLBACK invalid = [] { ZIKCALLBACK value{}; value.lCallBackId = -1; return value; }();
-        return lCallBack == 1 ? &callback : &invalid;
+        static const ZIKCALLBACK invalid = [] { ZIKCALLBACK value{}; value.lCallBackId = -1; return value; }();
+        return lCallBack == 1 ? callback : invalid;
     }
 
     void ZIKLNKOBJ::SetFacingTarget(ZREF rGeom, float fTime, ZIKCALLBACK cb)

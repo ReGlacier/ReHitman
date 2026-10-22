@@ -341,7 +341,7 @@ TEST(CQuadtree, MoveToDifferentNodeReattachesObjectAndLeavesOldNodeEmpty)
     EXPECT_TRUE(Contains(context.Values, 42));
 }
 
-TEST(CQuadtree, CheckLinesegmentReportsIntersectedObjectInfoPointers)
+TEST(CQuadtree, CheckLinesegmentReportsObjectIdsAndPreservesImpactLimit)
 {
     CQuadtree tree(128);
     tree.SetScale(1.0f);
@@ -354,8 +354,11 @@ TEST(CQuadtree, CheckLinesegmentReportsIntersectedObjectInfoPointers)
 
     QueryContext context;
     auto info = MakeQueryInfo(context);
+    info.fResT = 0.625f;
     bool hit = tree.CheckLinesegment(&info, ZVector3(-20.0f, 0.0f, -20.0f), ZVector3(20.0f, 0.0f, 20.0f));
 
     EXPECT_TRUE(hit);
-    EXPECT_TRUE(Contains(context.Values, reinterpret_cast<unsigned int>(&first->m_tInfo)));
+    ASSERT_EQ(context.Values.size(), 1u);
+    EXPECT_EQ(context.Values[0], 1u);
+    EXPECT_FLOAT_EQ(info.fResT, 0.625f);
 }

@@ -71,6 +71,9 @@ namespace Glacier
         virtual void UpdateDeactivate();
 
         // methods
+        // Debug admission for the four constructor table objects only, not initialization/callbacks.
+        // Nonmutating and nonreserving; use immediately before creation on the engine thread.
+        static bool CanAllocateItemTables();
         bool SetVisibleToNPCs(bool isVisible);
 
         bool IsNew() const { return m_NewItem; }

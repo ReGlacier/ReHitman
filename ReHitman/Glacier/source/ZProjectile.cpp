@@ -7,6 +7,9 @@
 #include <Glacier/Geom/ZGROUP.h>
 #include <Glacier/Geom/ZROOM.h>
 #include <Glacier/Items/ZItemTemplateWeapon.h>
+#include <Glacier/Items/ZItemWeapon.h>
+#include <Glacier/Physics/SHitInfo.h>
+#include <BloodMoney/Game/Items/ZHM3ItemBomb.h>
 #include <Glacier/RTP/VirtualTables.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/ZSTL/TIMETYPE.h>
@@ -129,6 +132,62 @@ namespace Glacier
         m_pBaseGeom->GetRootPoint(m_vOrigin);
     }
 
+    // PC 0x53ED80: the pool reuses both the event and its previous shot state.
+    void ZProjectile::Reset()
+    {
+        ZProjectileBase::Reset();
+        m_fMetersPerSecond = 1.0f;
+        m_fTravelDistance = 0.0f;
+        m_fMaxTravelDistance = 20000.0f;
+        m_rLastRefHit = 0;
+        m_rFlyBySound = 0;
+        m_nHitCount = 0;
+        m_fRemFrameTime = static_cast<float>(g_pSysInterface->PreFrameTime.secs) * TIMETYPE::kInvTPS;
+    }
+
+    // PC 0x53F790: collision is in root space, movement remains in parent space.
+    static float CheckProjectilePath(ZProjectile& projectile, float fDistance)
+    {
+        if (fDistance <= 0.0f)
+            return 0.0f;
+
+        ZGEOM* pGeom = projectile.m_pBaseGeom;
+        ZASSERT(pGeom);
+        ZBaseGeom* pBase = pGeom->BaseGeom();
+        ZVector3 vStart = pBase->m_vPos;
+        ZVector3 vEnd;
+        vaddscalar(vEnd.Get(), vStart.Get(), &pBase->m_mMat.data[6], -fDistance);
+        ZGROUP* pParent = pBase->ParentGroup();
+        ZASSERT(pParent);
+        pParent->GetRootPoint(vStart);
+        pParent->GetRootPoint(vEnd);
+
+        ZGEOM* pLastHit = ZGEOM::RefToPtr(projectile.m_rLastRefHit);
+        ZBaseGeom* pLastHitBase = pLastHit ? pLastHit->BaseGeom() : nullptr;
+        const uint32_t lLastHitControl = pLastHitBase ? (pLastHitBase->m_lControl & 6u) : 0;
+        if (pLastHitBase)
+            pLastHitBase->SetControl(0, 6);
+
+        COLI* pColi = projectile.m_pColi;
+        ZASSERT(pColi);
+        pColi->lp = vStart;
+        pColi->ln = vEnd - vStart;
+        pColi->t = 1.0f;
+        pColi->m_bBothSides = true;
+
+        ZGEOM* pCrowd = ZGEOM::RefToPtr(ZProjectileBase::m_rCrowd);
+        if (pCrowd && (projectile.m_bOwnerIsPlayer
+                || g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__) > 0.6f)
+            && pCrowd->ChkLineColi(pColi, true))
+            return fDistance * pColi->t;
+
+        const bool bHit = g_pEngineData->m_pRoot->ChkLineColi(pColi, GT_StdObjs, 6, -1, true, true);
+        if (pLastHitBase)
+            pLastHitBase->SetControl(lLastHitControl, 0);
+        projectile.m_rLastRefHit = 0;
+        return bHit ? fDistance * pColi->t : fDistance;
+    }
+
     // vtbl slot 27  PC 0x540C10
     void ZProjectile::FrameUpdate()
     {
@@ -147,35 +206,24 @@ namespace Glacier
         float fDistance = static_cast<float>(lFrameTime - lElapsedTicks) * TIMETYPE::kInvTPS
             * (m_fMetersPerSecond * 100.0f);
 
-        ZGEOM* pLastHit = ZGEOM::RefToPtr(m_rLastRefHit);
-        ZBaseGeom* pLastHitBase = pLastHit ? pLastHit->BaseGeom() : nullptr;
-        const uint32_t lLastHitControl = pLastHitBase ? (pLastHitBase->m_lControl & 6u) : 0;
-        if (pLastHitBase)
-            pLastHitBase->SetControl(0, 6);
+        ZGEOM* pOwner = ZGEOM::RefToPtr(m_rWeaponOwner);
+        ZBaseGeom* pOwnerBase = pOwner ? pOwner->BaseGeom() : nullptr;
+        const uint32_t lOwnerControl = pOwnerBase ? (pOwnerBase->m_lControl & 6u) : 0;
+        if (pOwnerBase)
+            pOwnerBase->SetControl(0, 6);
 
         while (fDistance > 0.0f)
         {
             ZASSERT(m_pBaseGeom);
             ZASSERT(m_pColi);
 
-            ZVector3 vStart;
-            m_pBaseGeom->GetRootPoint(vStart);
-            ZVector3 vEnd = vStart + m_pBaseGeom->BaseGeom()->m_vCen * -fDistance;
-
-            m_pColi->lp = vStart;
-            m_pColi->ln = vEnd - vStart;
-            m_pColi->t = 1.0f;
-            m_pColi->m_bBothSides = true;
-
-            const bool bHit = m_pBaseGeom->ChkLineColi(m_pColi, true);
-            float fStep = fDistance;
-
-            if (bHit)
+            float fStep = CheckProjectilePath(*this, fDistance);
+            if (fStep != fDistance)
             {
                 const ZREF rHit = m_pColi->ColiRef;
                 ZGEOM* pHit = ZGEOM::RefToPtr(rHit);
 
-                if (rHit == m_rLastRefHit)
+                if (rHit == m_rWeaponOwner)
                 {
                     m_rLastRefHit = rHit;
                 }
@@ -189,42 +237,52 @@ namespace Glacier
                     {
                         struct SProjectileHit
                         {
-                            ZREF m_rWeaponTemplate;
+                            ZItemTemplateWeapon* m_pWeaponTemplate;
                             ZProjectile* m_pProjectile;
+                            bool m_bContinue;
                             int32_t m_lHitCount;
-                            ZREF m_rWeapon;
+                            ZGEOM* m_pWeapon;
                         } hit {};
+                        static_assert(sizeof(SProjectileHit) == 0x14);
 
-                        hit.m_rWeaponTemplate = m_pWeaponTemplate ? m_pWeaponTemplate->GetRef() : 0;
+                        hit.m_pWeaponTemplate = m_pWeaponTemplate;
                         hit.m_pProjectile = this;
                         hit.m_lHitCount = ++m_nHitCount;
-                        hit.m_rWeapon = m_rWeapon;
+                        hit.m_pWeapon = ZGEOM::RefToPtr(m_rWeapon);
 
                         ZGEOM* pDoorGeom = GetDoorGeom(pHit);
                         if (pDoorGeom)
-                            m_pBaseGeom->SendCommand(pDoorGeom, m_msgProjectileHit, &hit);
+                            m_pBaseGeom->SendCommand(pDoorGeom, m_msgCanPenetrate, &hit);
                         else
-                            m_pBaseGeom->SendCommand(pHit, m_msgProjectileHit, &hit);
+                            m_pBaseGeom->SendCommand(pHit, m_msgCanPenetrate, &hit);
 
-                        if (hit.m_lHitCount)
+                        m_nHitCount = hit.m_lHitCount;
+                        if (hit.m_bContinue)
                             m_rLastRefHit = rHit;
                         else
+                        {
                             m_lStatusFlag |= 8u;
+                            fDistance = fStep;
+                        }
                     }
+                    ShotImpact(m_pColi);
                 }
 
-                fStep = fDistance * m_pColi->t;
+                fStep += 1.0f;
             }
 
             ZASSERT(m_pBaseGeom);
-            m_pBaseGeom->SetPos(vStart + m_pBaseGeom->BaseGeom()->m_vCen * -fStep);
+            ZBaseGeom* pBase = m_pBaseGeom->BaseGeom();
+            ZVector3 vPosition;
+            vaddscalar(vPosition.Get(), pBase->m_vPos.Get(), &pBase->m_mMat.data[6], -fStep);
+            m_pBaseGeom->SetPos(vPosition);
 
             fDistance -= fStep;
             m_fTravelDistance += fStep;
         }
 
-        if (pLastHitBase)
-            pLastHitBase->SetControl(lLastHitControl, 0);
+        if (pOwnerBase)
+            pOwnerBase->SetControl(lOwnerControl, 0);
 
         if (m_fTravelDistance > m_fMaxTravelDistance || (m_lStatusFlag & 8u) != 0)
         {
@@ -236,6 +294,54 @@ namespace Glacier
 
             SendUnderFireWarning(m_fWarningStartRadius, m_fWarningAngle);
         }
+    }
+
+    // PC 0x5409F0: CanPenetrate negotiates flight; ProjectileHit delivers damage.
+    void ZProjectile::ShotImpact(COLI* pColi)
+    {
+        ZASSERT(pColi);
+        ZGEOM* pHit = ZGEOM::RefToPtr(pColi->ColiRef);
+        if (!pHit)
+            return;
+
+        ZProjectileBase::ShotImpact(pColi);
+        ZASSERT(m_pBaseGeom);
+        SHitInfo hit{};
+        hit.pColi = pColi;
+        hit.rShot = m_pBaseGeom->GetRef();
+        hit.rWeaponOwner = m_rWeaponOwner;
+        if (ZGEOM* pWeapon = ZGEOM::RefToPtr(m_rWeapon))
+        {
+            hit.rWeapon = m_rWeapon;
+            hit.rWeaponTemplate = static_cast<ZItemWeapon*>(pWeapon)->GetItemTemplate()->GetRef();
+        }
+        hit.fRange = m_fTravelDistance;
+
+        if (ZGEOM* pDoor = GetDoorGeom(pHit))
+            m_pBaseGeom->SendCommand(pDoor, m_msgProjectileHit, &hit);
+
+        ZGROUP* pParent = pHit->BaseGeom()->ParentGroup();
+        if (pParent && (pParent->FindEvent("ExplosionController")
+                || pParent->IsDerivedFrom<Hitman::ZHM3ItemBomb>()))
+            m_pBaseGeom->SendCommand(pParent, m_msgProjectileHit, &hit);
+        else
+            m_pBaseGeom->SendCommand(pHit, m_msgProjectileHit, &hit);
+
+        if (ZGEOM* pOwner = ZGEOM::RefToPtr(m_rWeaponOwner))
+            pOwner->SendCommand(static_cast<ZMSGID>(2375), &pColi->ColiRef, nullptr);
+        SendUnderFireWarning(m_fWarningStartRadius, m_fWarningAngle);
+
+        // PC stack payload: root impact point, two zero vectors, owner ref (+0x24).
+        struct ImpactInfo
+        {
+            ZVector3 Position;
+            ZVector3 Direction;
+            ZVector3 Velocity;
+            ZREF Owner;
+        } impact{pColi->cp, {}, {}, m_rWeaponOwner};
+        static_assert(sizeof(ImpactInfo) == 0x28);
+        const ZMSGID message = g_pEngineData->RegisterZMsg("EXPLODE_Explode_Impact", 0, __FILE__, __LINE__);
+        m_pBaseGeom->SendCommand(message, &impact, m_pBaseGeom);
     }
 
     // PC 0x53EDC0

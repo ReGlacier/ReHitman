@@ -63,6 +63,10 @@ namespace Glacier
         void InitManager(int iTotalPatches);
         SWaterPatchInst* AllocWaterPatch(void* pKey);
         void FreeWaterPatch(void* pKey);
+        SWaterPatchInst* CheckInside(float fX, float fZ);
+        int AddRipple(float fX, float fY, float fZ, float fAmplitude, float fRadius,
+            float fWaveLength, float fSpeed, unsigned int lGroupID, float fRadiusSpeed, float fDamping);
+        int AddDefaultRipple(float fX, float fY, float fZ, unsigned int lGroupID, bool bRunning);
         int UpdateRippleInfo(SWaterPatchInst* p);
         void FrameUpdate(float fTime);
 

@@ -1,6 +1,7 @@
 #include <Glacier/GUI/ZWINOBJ.h>
 #include <Glacier/GUI/ZWINOBJSPRITEHOLDER.h>
 #include <Glacier/GUI/ZWINGROUP.h>
+#include <Glacier/Com/CComRead.h>
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/Render/Draw/ZDrawBuffer.h>
 #include <Glacier/Render/Prim/ZPrimControlBase.h>
@@ -421,24 +422,31 @@ namespace Glacier
     void ZWINOBJ::RemoveGeometry()
     {
         m_bModified = false;
-        if (!m_bStaticSprites)
+        if (m_pSprites && !m_bStaticSprites)
         {
-            if (m_pSprites)
-                g_pRenderDll->m_pPrimControl->FreeSpriteArrayUV(m_pSprites, m_iNumSprites);
-            if (m_pPrims)
-            {
-                for (uint32_t i = 0; i < m_iNumSpriteArrays; ++i)
-                    FreeSpriteArray(m_pPrims[i]);
-                g_pRenderDll->m_pPrimControl->FreePrimList(m_pPrims, m_iNumSpriteArrays);
-            }
-            if (m_pSpriteArrays)
-                g_pRenderDll->m_pPrimControl->FreeSpriteArrays(m_pSpriteArrays, m_iNumSpriteArrays);
-
+            g_pRenderDll->m_pPrimControl->FreeSpriteArrayUV(m_pSprites, m_iNumSprites);
             m_pSprites = nullptr;
             m_iNumSprites = 0;
-            m_iNumSpriteArrays = 0;
+        }
+        if (m_pPrims && !m_bStaticSprites)
+        {
+            for (uint32_t i = 0; i < m_iNumSpriteArrays; ++i)
+            {
+                const ZREF rHolder = CComRead(g_pEngineData->GetSceneCom(), "rWINOBJSPRITEHOLDER");
+                ZGEOM* pHolder = ZGEOM::RefToPtr(rHolder);
+                ZASSERT(rHolder != 0);
+                // PC 0x54FD60: the scene REF can outlive its holder during teardown.
+                if (pHolder)
+                    FreeSpriteArray(m_pPrims[i]);
+            }
+            g_pRenderDll->m_pPrimControl->FreePrimList(m_pPrims, m_iNumSpriteArrays);
             m_pPrims = nullptr;
+        }
+        if (m_pSpriteArrays && !m_bStaticSprites)
+        {
+            g_pRenderDll->m_pPrimControl->FreeSpriteArrays(m_pSpriteArrays, m_iNumSpriteArrays);
             m_pSpriteArrays = nullptr;
+            m_iNumSpriteArrays = 0;
         }
     }
 

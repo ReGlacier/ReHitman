@@ -1,5 +1,7 @@
 #include <Glacier/Input/ZInputDevice.h>
+#include <Glacier/Input/ZKeyboardWintel.h>
 #include <Glacier/Input/ZSysInput.h>
+#include <Tests/EngineFixture.h>
 #include <Glacier/ZUniMemory.h>
 #include <gtest/gtest.h>
 
@@ -9,6 +11,71 @@ using namespace Glacier;
 
 namespace
 {
+    class BufferedKeyboardDevice final : public IDirectInputDevice8A
+    {
+    public:
+        HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void** object) noexcept override
+        {
+            *object = nullptr;
+            return E_NOINTERFACE;
+        }
+        ULONG STDMETHODCALLTYPE AddRef() noexcept override { return 1; }
+        ULONG STDMETHODCALLTYPE Release() noexcept override { return 1; }
+        HRESULT STDMETHODCALLTYPE GetCapabilities(LPDIDEVCAPS) noexcept override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE EnumObjects(LPDIENUMDEVICEOBJECTSCALLBACKA, void*, DWORD) noexcept override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE GetProperty(REFGUID, LPDIPROPHEADER) noexcept override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE SetProperty(REFGUID, LPCDIPROPHEADER) noexcept override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE Acquire() noexcept override { return DI_OK; }
+        HRESULT STDMETHODCALLTYPE Unacquire() noexcept override { return DI_OK; }
+        HRESULT STDMETHODCALLTYPE GetDeviceState(DWORD, void*) noexcept override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE GetDeviceData(DWORD size, LPDIDEVICEOBJECTDATA events, DWORD* count, DWORD flags) noexcept override
+        {
+            EXPECT_EQ(size, sizeof(DIDEVICEOBJECTDATA));
+            EXPECT_EQ(flags, 0u);
+            EXPECT_GE(*count, PendingCount);
+            if (*count < PendingCount)
+                return DIERR_INVALIDPARAM;
+            std::memcpy(events, Pending, PendingCount * sizeof(Pending[0]));
+            *count = PendingCount;
+            PendingCount = 0;
+            ++Reads;
+            return DI_OK;
+        }
+        HRESULT STDMETHODCALLTYPE SetDataFormat(LPCDIDATAFORMAT) noexcept override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE SetEventNotification(HANDLE) noexcept override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE SetCooperativeLevel(HWND, DWORD) noexcept override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE GetObjectInfo(LPDIDEVICEOBJECTINSTANCEA, DWORD, DWORD) noexcept override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE GetDeviceInfo(LPDIDEVICEINSTANCEA) noexcept override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE RunControlPanel(HWND, DWORD) noexcept override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE Initialize(HINSTANCE, DWORD, REFGUID) noexcept override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE CreateEffect(REFGUID, LPCDIEFFECT, LPDIRECTINPUTEFFECT*, LPUNKNOWN) noexcept override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE EnumEffects(LPDIENUMEFFECTSCALLBACKA, void*, DWORD) noexcept override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE GetEffectInfo(LPDIEFFECTINFOA, REFGUID) noexcept override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE GetForceFeedbackState(DWORD*) noexcept override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE SendForceFeedbackCommand(DWORD) noexcept override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE EnumCreatedEffectObjects(LPDIENUMCREATEDEFFECTOBJECTSCALLBACK, void*, DWORD) noexcept override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE Escape(LPDIEFFESCAPE) noexcept override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE Poll() noexcept override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE SendDeviceData(DWORD, LPCDIDEVICEOBJECTDATA, DWORD*, DWORD) noexcept override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE EnumEffectsInFile(LPCSTR, LPDIENUMEFFECTSINFILECALLBACK, void*, DWORD) noexcept override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE WriteEffectToFile(LPCSTR, DWORD, LPDIFILEEFFECT, DWORD) noexcept override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE BuildActionMap(LPDIACTIONFORMATA, LPCSTR, DWORD) noexcept override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE SetActionMap(LPDIACTIONFORMATA, LPCSTR, DWORD) noexcept override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE GetImageInfo(LPDIDEVICEIMAGEINFOHEADERA) noexcept override { return E_NOTIMPL; }
+
+        void Queue(DWORD key, bool down)
+        {
+            ASSERT_LT(PendingCount, 2u);
+            Pending[PendingCount++] = {key, down ? 0x80u : 0u, 0, 0, 0};
+        }
+
+        DIDEVICEOBJECTDATA Pending[2]{};
+        DWORD PendingCount = 0;
+        unsigned Reads = 0;
+    };
+
+    class KeyboardBufferedInputTest : public Tests::EngineFixture {};
+
     class TestInputDevice : public ZInputDevice
     {
     public:
@@ -61,6 +128,55 @@ namespace
             return false;
         }
     };
+}
+
+TEST_F(KeyboardBufferedInputTest, HeldKeySurvivesEmptyAndUnrelatedBufferedUpdatesUntilKeyUp)
+{
+    BufferedKeyboardDevice device;
+    ZKeyboardWintel keyboard(nullptr, GUID{}, "Test keyboard", "Buffered keyboard");
+    keyboard.m_pDevice = &device;
+    keyboard.m_bAcquired = true;
+    keyboard.m_active = true;
+
+    SysInterface().m_fRealTime = TIMETYPE(1);
+    device.Queue(DIK_A, true);
+    keyboard.Update();
+    EXPECT_EQ(keyboard.DigitalState(DIK_A), 1);
+    EXPECT_EQ(keyboard.DigitalHist(DIK_A, 0).secs, TIMETYPE(1).secs);
+
+    SysInterface().m_fRealTime = TIMETYPE(2);
+    keyboard.Update();
+    EXPECT_EQ(keyboard.DigitalState(DIK_A), 1);
+    EXPECT_EQ(keyboard.DigitalHist(DIK_A, 0).secs, TIMETYPE(1).secs);
+
+    SysInterface().m_fRealTime = TIMETYPE(3);
+    device.Queue(DIK_B, true);
+    keyboard.Update();
+    EXPECT_EQ(keyboard.DigitalState(DIK_A), 1);
+    EXPECT_EQ(keyboard.DigitalState(DIK_B), 1);
+    EXPECT_EQ(keyboard.DigitalHist(DIK_A, 0).secs, TIMETYPE(1).secs);
+
+    SysInterface().m_fRealTime = TIMETYPE(4);
+    device.Queue(DIK_B, false);
+    keyboard.Update();
+    EXPECT_EQ(keyboard.DigitalState(DIK_A), 1);
+    EXPECT_EQ(keyboard.DigitalState(DIK_B), 0);
+    EXPECT_EQ(keyboard.DigitalHist(DIK_B, 0).secs, TIMETYPE(4).secs);
+    EXPECT_EQ(keyboard.DigitalHist(DIK_B, 1).secs, TIMETYPE(3).secs);
+
+    SysInterface().m_fRealTime = TIMETYPE(5);
+    device.Queue(DIK_A, true);
+    keyboard.Update();
+    EXPECT_EQ(keyboard.DigitalHist(DIK_A, 0).secs, TIMETYPE(1).secs);
+    EXPECT_EQ(keyboard.DigitalHist(DIK_A, 1).secs, 0);
+
+    SysInterface().m_fRealTime = TIMETYPE(6);
+    device.Queue(DIK_A, false);
+    keyboard.Update();
+    EXPECT_EQ(keyboard.DigitalState(DIK_A), 0);
+    EXPECT_EQ(keyboard.DigitalHist(DIK_A, 0).secs, TIMETYPE(6).secs);
+    EXPECT_EQ(keyboard.DigitalHist(DIK_A, 1).secs, TIMETYPE(1).secs);
+    EXPECT_EQ(device.Reads, 6u);
 }
 
 TEST(InputDevice, ControlNamesUseSentinelTerminatedTables)

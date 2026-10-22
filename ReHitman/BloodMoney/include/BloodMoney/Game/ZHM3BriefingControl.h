@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Glacier/GlacierFWD.h>
+#include <Glacier/ReGlacier.h>
 
 namespace Hitman
 {
@@ -29,12 +30,19 @@ namespace Hitman
         bool ObjectiveExists(int objectiveId, bool includeHidden);
         bool ObjectiveExists(int objectiveId, int level, bool includeHidden);
         bool IsObjectiveCompleted(int objectiveId);
+        bool HintExists(int hintId);
+        int8_t GetNumberOfTargetObjectives(int level);
+        void HideInitialObjectives();
         void ChangeObjectiveText(int objectiveId, const char* text);
         void ClearChangedObjectiveText(int objectiveId);
+        const char* GetChangedObjectiveText(int objectiveId);
         void ChangeObjectivePath(int objectiveId, const char* path);
         void ClearChangedObjectivePath(int objectiveId);
+        const char* GetChangedObjectivePath(int objectiveId);
         void PlaySpeech(bool bRegisterSpeechAsSpoken);
         void StopSpeech();
+        void Update();
+        const char* GetBriefingSpeechText(int8_t speechId);
 
     public: // members
         char* m_aszChangedObjectiveTexts[6]; //0x0004
@@ -52,5 +60,16 @@ namespace Hitman
         uint8_t m_PAD73; //0x0073
     };
 
-    static_assert(sizeof(ZHM3BriefingControl) == 116, "Bad size of ZHM3BriefingControl");
+    RE_VERIFY_SIZE(ZHM3BriefingControl, 0x74);
+    RE_VERIFY_OFFSET(ZHM3BriefingControl, m_aszChangedObjectiveTexts, 0x04);
+    RE_VERIFY_OFFSET(ZHM3BriefingControl, m_aszChangedObjectivePaths, 0x1C);
+    RE_VERIFY_OFFSET(ZHM3BriefingControl, m_aiSoundRefs, 0x34);
+    RE_VERIFY_OFFSET(ZHM3BriefingControl, m_iSpeaking, 0x64);
+    RE_VERIFY_OFFSET(ZHM3BriefingControl, m_iCurrentSpeechIdx, 0x65);
+    RE_VERIFY_OFFSET(ZHM3BriefingControl, m_iCurrentHint, 0x66);
+    RE_VERIFY_OFFSET(ZHM3BriefingControl, m_fCurrentLength, 0x68);
+    RE_VERIFY_OFFSET(ZHM3BriefingControl, m_fStartTime, 0x6C);
+    RE_VERIFY_OFFSET(ZHM3BriefingControl, m_bSpoken, 0x70);
+    RE_VERIFY_OFFSET(ZHM3BriefingControl, m_lObjectiveHiddenFlags, 0x71);
+    RE_VERIFY_OFFSET(ZHM3BriefingControl, m_lObjectiveCompletedFlags, 0x72);
 }

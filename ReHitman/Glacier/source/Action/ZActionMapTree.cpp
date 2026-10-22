@@ -648,9 +648,18 @@ namespace Glacier
                     return false;
 
                 const auto controlId = static_cast<int16_t>(m_iControlId);
-                bResult = pDevice->DigitalState(controlId) == 0 &&
-                    fLastFiredThreshold < DigitalHistSeconds(pDevice, controlId, 0) &&
-                    fLastFiredThreshold < DigitalHistSeconds(pDevice, controlId, 1);
+                const int32_t released = pDevice->DigitalHist(controlId, 0).secs;
+                const int32_t pressed = pDevice->DigitalHist(controlId, 1).secs;
+                // PC 0x44A770, case 7: duration is release minus press;
+                // only the release must be newer than the event horizon.
+                const int32_t recent = static_cast<int32_t>(
+                    static_cast<uint32_t>(g_pSysInterface->m_fRealTime.secs) - 204u);
+                const int32_t threshold = std::max(std::max(recent,
+                    Action::instance->GetDisableInputTimes().secs), TIMETYPE(m_fLastFired).secs);
+                const int32_t duration = static_cast<int32_t>(
+                    static_cast<uint32_t>(released) - static_cast<uint32_t>(pressed));
+                bResult = pDevice->DigitalState(controlId) == 0
+                    && duration < 204 && released > threshold;
                 break;
             }
 

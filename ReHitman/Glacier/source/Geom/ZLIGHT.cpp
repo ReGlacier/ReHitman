@@ -68,7 +68,7 @@ namespace Glacier
 
     void ZLIGHT::Activate(bool bActive)
     {
-        ZGEOM::Active();
+        ZGEOM::Activate(bActive);
         SetLightAttributeChanged(true);
 
         if (BaseGeom()->m_uListID != 0u)

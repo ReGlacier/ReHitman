@@ -5,6 +5,12 @@
 #include <BloodMoney/Game/Actions/ZHitmanActionChangeClothesFromBody.h>
 #include <BloodMoney/Game/Actions/ZHitmanActionBalconyJump.h>
 #include <BloodMoney/Game/Actions/ZHitmanActionDestroyDualWeapons.h>
+#include <BloodMoney/Game/Actions/ZHitmanActionPackUnpackSuitcase.h>
+#include <BloodMoney/Game/Actions/ZHitmanActionPackUnpackRifle.h>
+#include <BloodMoney/Game/Actions/ZHitmanItemPickupActions.h>
+#include <BloodMoney/Game/Actions/ZHitmanActionThrowItem.h>
+#include <BloodMoney/Game/Actions/ZHitmanFactoryNativeActions.h>
+#include <BloodMoney/Game/Actions/ZHitmanNativeItemActions.h>
 #include <BloodMoney/Game/Actions/ZHitmanActionPutItem.h>
 #include <BloodMoney/Game/Actions/ZHitmanActionUseKeyCard.h>
 #include <BloodMoney/Game/Actions/ZHitmanActionStealTape.h>
@@ -32,6 +38,11 @@ namespace Hitman
 
     Glacier::ZLnkAction* ZHitman3::CreateLnkAction(uint32_t actionId)
     {
+        const auto resolveNative = [this](Glacier::ZAnimVariationHandle handle)
+        {
+            return GetAnimHeaderFromVariation(handle, static_cast<uint8_t>(m_iAnimVariationFlags),
+                Glacier::g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__));
+        };
         switch (actionId)
         {
         case ZHitmanActionChangeClothesFromBundle::ActionId:
@@ -41,7 +52,9 @@ namespace Hitman
         case ZHitmanActionBalconyJump::ActionId:
             return ZUniMemory::New<ZHitmanActionBalconyJump>(actionId);
         case 0x10000003u: return ZUniMemory::New<ZHitmanActionPushActor>(this);
+        case ZHitmanActionThrowItem::ActionId: return ZUniMemory::New<ZHitmanActionThrowItem>(this);
         case 0x10000005u: return ZUniMemory::New<ZHitmanActionPickLock>(this);
+        case 0x10000007u: case 0x1000000Cu: case 0x1000000Eu: return nullptr;
         case 0x10000009u: return ZUniMemory::New<ZHitmanActionDropDeadBody>(this);
         case 0x10000010u: case 0x10000011u: case 0x10000015u: case 0x10000016u:
         case 0x10000017u: case 0x10000018u: case 0x10000029u: case 0x1000002Bu:
@@ -51,7 +64,16 @@ namespace Hitman
         case 0x1000000Du: return ZUniMemory::New<ZHitmanActionHideWeapon>(this);
         case 0x1000000Fu: return ZUniMemory::New<ZHitmanActionUseKeyCard>(actionId, this);
         case 0x10000012u: return ZUniMemory::New<ZHitmanActionHumanShieldRelease>(this);
+        case ZHitmanActionPackUnpackSuitcase::ActionId:
+            return ZUniMemory::New<ZHitmanActionPackUnpackSuitcase>(actionId);
+        case ZHitmanActionPackUnpackRifle::ActionId:
+            return ZUniMemory::New<ZHitmanActionPackUnpackRifle>(actionId);
+        case 0x1000001Cu: return ZUniMemory::New<ZHitmanActionPlaceBomb>(actionId);
+        case 0x1000001Du: return ZUniMemory::New<ZHitmanSedateCIAAgent>(actionId);
         case 0x10000022u: return ZUniMemory::New<ZHitmanPutDownSuitcase>(actionId);
+        case 0x10000023u: return ZUniMemory::New<ZHitmanReviveCIAAgent>(actionId);
+        case 0x10000025u: return ZUniMemory::New<ZHitmanDropWeight>(actionId);
+        case 0x1000002Eu: return ZUniMemory::New<ZHitmanActionPourFluidOverDevice>(actionId);
         case 0x10000024u: return ZUniMemory::New<ZHitmanActionUseSwitch>(actionId, this);
         case 0x10000026u: return ZUniMemory::New<ZHitmanActionPlaceItemToPos>(actionId);
         case 0x10000027u: return ZUniMemory::New<ZHitmanBreakUtilBox>(actionId);
@@ -60,10 +82,40 @@ namespace Hitman
         case 0x10000031u: return ZUniMemory::New<ZHitmanActionCloseCombatDisarmTarget>(this);
         case 0x10000032u: return ZUniMemory::New<ZHitmanStartStrangleInElev>(actionId);
         case 0x10000033u: return ZUniMemory::New<ZHitmanActionStartDragBody>(this);
+        case 0x10000034u: return ZUniMemory::New<ZHitmanUsePhone>(this);
+        case 0x10000035u: return ZUniMemory::New<ZHitmanOpenGas>(actionId);
         case 0x10000036u: return ZUniMemory::New<ZHitmanUseComputer>(actionId);
+        case 0x10000039u: return ZUniMemory::New<ZHitmanPhoning>(actionId);
         case 0x10000037u: return ZUniMemory::New<ZHitmanActionDestroyDualWeapons>(this);
+        case ZHitmanPickupSuitcase::ActionId: return ZUniMemory::New<ZHitmanPickupSuitcase>(actionId);
+        case ZHitmanPickupBox::ActionId: return ZUniMemory::New<ZHitmanPickupBox>(actionId);
+        case ZHitmanPutDownBox::ActionId: return ZUniMemory::New<ZHitmanPutDownBox>(actionId);
+        case ZHitmanBoxFromElevator::ActionId: return ZUniMemory::New<ZHitmanBoxFromElevator>(actionId);
+        case ZHitmanPickupBurgers::ActionId: return ZUniMemory::New<ZHitmanPickupBurgers>(actionId);
         case 0x1000003Du: return ZUniMemory::New<ZHitmanBoxToElevator>(actionId);
+        case 0x1000003Eu: return CreateHitmanDeathAction(this);
         case ZHitmanActionStealTape::ActionId: return ZUniMemory::New<ZHitmanActionStealTape>(actionId);
+        case 0x10000042u: return ZUniMemory::New<ZHitmanPutDownBurgers>(actionId);
+        case 0x10000043u: return ZUniMemory::New<ZHitmanActionKnockOnDoor>(actionId);
+        case 0x10000046u: return ZUniMemory::New<ZHitmanActionPoisonBottle>(actionId);
+        case 3: case 4:
+            return ZUniMemory::New<ZHitmanActionPickupItem>(actionId, this, actionId == 3 ? GetLHand() : GetRHand(),
+                resolveNative(actionId == 3 ? m_pPickupItemLeft : m_pPickupItemRight));
+        case 7:
+            return ZUniMemory::New<ZHitmanActionGetItem>(7, this, GetLHand(), m_pPullItemRight, m_pPullItemRight, true);
+        case 8:
+            if (IsItemSuitcase(GetLHandItem(), false) || GetLHandWeapon() || (m_CurrentStatus & 0x800u))
+                return ZUniMemory::New<ZHitmanActionGetItem>(8, this, GetRHand(), m_pAnimPullItemRightSuitcase, m_pAnimPullItemRightSuitcase, false);
+            return ZUniMemory::New<ZHitmanActionGetItem>(8, this, GetRHand(), m_pPullItemRight, m_pPullItemRight, true);
+        case 9: case 10:
+            return ZUniMemory::New<ZHitmanActionDropItem>(actionId, this, actionId == 9 ? GetLHand() : GetRHand(),
+                resolveNative(actionId == 9 ? Glacier::ZLNKWHANDS::m_pDropItemLeft : Glacier::ZLNKWHANDS::m_pDropItemRight));
+        case 11:
+        {
+            Glacier::Animation::Header* animation = nullptr;
+            if (GetLHandItem() && !GetRHandItem()) animation = resolveNative(m_pSwapItems);
+            return ZUniMemory::New<ZHitmanActionSwapItems>(11, this, GetRHand(), GetLHand(), animation);
+        }
         default: break;
         }
         if (actionId == 12)

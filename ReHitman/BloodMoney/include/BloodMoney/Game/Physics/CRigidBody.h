@@ -76,6 +76,7 @@ namespace Hitman
         static const Glacier::RTP::ZPropertyInfo& Properties();
         // ZEventBase
         void Init() override;
+        void PostInit2() override;
         void End() override;
         void CopyData(const Glacier::ZEventBase* source) override;
         void FrameUpdate() override;

@@ -66,6 +66,7 @@ namespace Hitman
     uint32_t ZOSD::GetObjectId() const { return m_Id; }
     void ZOSD::GetObjectIdAndMask(uint32_t& id, uint32_t& mask) const { id = m_Id; mask = m_Mask; }
     Glacier::ZGEOMCLASSINFO* ZOSD::GetOldClassInfo() const { return m_OldClassInfo; }
+    bool ZOSD::WantDrawBufferControl() const { return true; } // PC slot 53: shared 0x580400.
 
     void ZOSD::ClassInit()
     {

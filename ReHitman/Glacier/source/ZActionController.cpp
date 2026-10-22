@@ -12,6 +12,7 @@
 #include <Glacier/ZSTL/REFTAB32.h>
 #include <Glacier/ZUniMemory.h>
 
+#include <cmath>
 #include <cstdio>
 
 namespace Glacier
@@ -190,7 +191,7 @@ namespace Glacier
             return nullptr;
 
         ZActionController* pController = static_cast<ZActionController*>(static_cast<ZEventBase*>(pRout));
-        pController->DoInit();
+        pGeom->DoInit();
         return pController;
     }
 
@@ -216,45 +217,66 @@ namespace Glacier
             m_pDeleteActions = nullptr;
         }
 
+        // PC 0x52D290: each evaluator refreshes ceil(total * 0.2) entries per frame,
+        // wrapping the cursor and processing the wrapped head in the same frame.
         for (int i = 0; i < m_iEvaluators; ++i)
         {
             ZDistCheck* pCheck = m_apDistCheck[i];
             const int lTotal = pCheck->Count(7);
+            if (lTotal <= 0)
+                continue;
 
-            int lStep = lTotal / 5;
-            if (lStep < 1)
-                lStep = 1;
+            int lStep = static_cast<int>(std::ceil(static_cast<double>(lTotal) * 0.2));
+            if (lStep > lTotal)
+                lStep = lTotal;
 
-            m_alNextAction[i] %= lTotal > 0 ? lTotal : 1;
-            ZASSERT(m_alNextAction[i] >= 0);
+            int& lCursor = m_alNextAction[i];
+            lCursor %= lTotal;
+            ZASSERT(lCursor >= 0);
 
-            // Walk a contiguous block of this evaluator's table this frame so the
-            // whole set is refreshed within a few frames.
-            int lEnd = m_alNextAction[i] + lStep;
-            if (lEnd > lTotal)
+            int lEnd = lCursor + lStep;
+            if (lEnd >= lTotal)
                 lEnd = lTotal;
+            int lOverflow = lStep + lCursor - lTotal;
+            if (lOverflow < 0)
+                lOverflow = 0;
 
             ZGEOM* pOther = ZGEOM::RefToPtr(pCheck->GetOtherObj());
-            for (int k = m_alNextAction[i]; k < lEnd; ++k)
+
+            int lIndex = 0;
+            while (lIndex < lOverflow)
             {
-                ZEventBase* pEvent = ZEventBase::RefToPtr(pCheck->Get(k));
+                ZEventBase* pEvent = ZEventBase::RefToPtr(pCheck->Get(lIndex));
                 if (!pEvent)
                 {
-                    pCheck->Remove(k);
-                    --k;
-                    --lEnd;
-                    continue;
+                    pCheck->Remove(lIndex--);
+                    --lOverflow;
                 }
-                // PS2 vtable slot +196 = ZAction::FrameUpdate(ZGEOM*) (the action's
-                // own per-range update, given the target geom it is evaluated against).
-                static_cast<ZAction*>(pEvent)->ActionFrameUpdate(pOther);
+                else
+                    static_cast<ZAction*>(pEvent)->ActionFrameUpdate(pOther);
+                ++lIndex;
             }
 
-            m_alNextAction[i] += lStep;
+            int lCurrent = lCursor;
+            while (lCurrent < lEnd)
+            {
+                ZEventBase* pEvent = ZEventBase::RefToPtr(pCheck->Get(lCurrent));
+                if (!pEvent)
+                {
+                    pCheck->Remove(lCurrent--);
+                    --lEnd;
+                }
+                else
+                    static_cast<ZAction*>(pEvent)->ActionFrameUpdate(pOther);
+                ++lCurrent;
+            }
+
+            lCursor += lStep;
         }
     }
 
 #pragma region " --- RTTI --- "
-    DEFINE_ROUT_CLASS_NAMED(ZActionController, ZLIST, ActionController, 0, 0, 0x811DE8, nullptr, ZEventBase, nullptr);
+    // PC 0x73DD60: frame updates (0x10) drive discovery; 0x20 accepts commands.
+    DEFINE_ROUT_CLASS_NAMED(ZActionController, ZLIST, ActionController, 0x30, 0, 0x811DE8, nullptr, ZEventBase, nullptr);
 #pragma endregion
 }

@@ -143,6 +143,9 @@ namespace Glacier
                 int radius);
 
     private:
+        // ZDistCheck lives in the same original translation unit and drives the
+        // range notifications directly (PC 0x52BDC0).
+        friend class ZDistCheck;
         void ReleaseMem();
         void SendActionChange(void* pData);
         void UpdateObjectsInRange(ZGEOM* pGeom);

@@ -306,11 +306,6 @@ namespace Glacier
             return;
         }
 
-        if (m_digcount > 0)
-        {
-            std::memset(m_pbDigital, 0, m_digcount);
-        }
-
         if (eventCount)
         {
             m_repeatNextTime = 0;

@@ -24,6 +24,7 @@ namespace Hitman
     class CInventory;
     class ZHitman3;
     class ZHM3Actor;
+    struct ZHM3Damage;
     class ZHM3ItemContainer;
     class ZHM3ItemTemplateWeapon;
     class ZHM3ItemWeapon;
@@ -119,21 +120,23 @@ namespace Hitman
     RE_VERIFY_SIZE(ZStackArrayPlantedBombs, 0x10);
 
 	struct ZHM3Inventory
-		{
-	        ZHM3Inventory(); // PC 0x617DB0
+	{
+	    ZHM3Inventory(); // PC 0x617DB0
 
-	        // methods
+	    // methods
+        void InitInventory(); // PC 0x618910
+        void CycleInventoryToHands(); // PC 0x618620
         // PC 0x6186E0. Resolves the HM3 item type of a geom that belongs to the HM3 item
         // family by testing it against each concrete HM3 class (templates first, then the
         // runtime items). Returns eHM3NoType for a null or unrecognised geom.
         EHM3ItemType GetItemType(Glacier::ZGEOM* pItem);
         int32_t GetWeaponAmmoCount(Glacier::ZItemWeapon* weapon); // PC 0x618130
-                Glacier::ZREF IsItemInInventory(const char* itemName, bool templateName) const;
-                Glacier::ZItem* GetItemInInventory(EHM3ItemType type);
-                Glacier::ZItem* AddItemToInventory(Glacier::ZREF item); // PC 0x618550
-                Glacier::ZItem* AddItemToInventory(const char* itemName, bool allowDuplicate);
-                Glacier::ZItem* AddItemToInventory(EHM3ItemType type, bool allowDuplicate);
-                ZHM3ItemTemplateWeapon* GetWeaponTemplateInWeaponsGroup(EHM3ItemType type);
+        Glacier::ZREF IsItemInInventory(const char* itemName, bool templateName) const;
+        Glacier::ZItem* GetItemInInventory(EHM3ItemType type);
+        Glacier::ZItem* AddItemToInventory(Glacier::ZREF item); // PC 0x618550
+        Glacier::ZItem* AddItemToInventory(const char* itemName, bool allowDuplicate);
+        Glacier::ZItem* AddItemToInventory(EHM3ItemType type, bool allowDuplicate);
+        ZHM3ItemTemplateWeapon* GetWeaponTemplateInWeaponsGroup(EHM3ItemType type);
         void RemoveWeaponsFromInventory(Glacier::REFTAB* keep); // PC 0x618290
 
         // members
@@ -144,9 +147,13 @@ namespace Hitman
 	RE_VERIFY_SIZE(ZHM3Inventory, 0xC);
 
 	class ZHM3InputControl
-		{
-	    public:
-	        ZHM3InputControl(); // PC 0x617940
+	{
+	public:
+	    ZHM3InputControl(); // PC 0x617940
+
+        void Update(); // PC 0x617CD0
+        void UpdateBaseMovementsPC(); // PC 0x6179B0
+        void UpdateBaseMovementsConsole(); // PC 0x617A80
 
 	        // types
         struct MoveFlags
@@ -677,6 +684,44 @@ namespace Hitman
                 bool IsInElevator() const override; // PC 0x600EF0; typed bool adapter, native ref also stored in m_rContainingElevator.
                 float GetElevatorDeltaY() const override; // PC 0x5F27E0
 
+        // Native overrides reuse existing inherited slots; no Hitman slots are appended.
+        bool WantViewPrimHideUnhideRequest() const override;
+        bool WantViewPrimHide(uint8_t lodControl, bool firstPersonCamera) const override;
+        bool WantViewPrimHideMirrors(uint8_t lodControl) const override;
+        bool Use2Skeletons() override;
+        uint8_t GetLODMaskOverride() const override;
+        uint8_t GetSortPriority() const override;
+        void PostClassInit() override;
+        int32_t ClassCommand(Glacier::ZMSGID message, void* data) override;
+        void LocalStateIK() override;
+        bool GetAttachedGeomMatPos(const Glacier::ZBaseGeom*, float*, float*) const override;
+        void AnimEnd(Glacier::Animation::ActiveAnimation*, int) override;
+        bool WantBloodOnHit() const override;
+        void CalcAnimRemapNames() override;
+        int32_t IKCallBackToId(Glacier::ZIKCALLBACK callback) override;
+        Glacier::ZIKCALLBACK IKCallBackFromId(int) override;
+        bool IsRunning() const override;
+        bool IsSneaking() const override;
+        void GetVisionPos(Glacier::ZVector3& position) override;
+        Glacier::HANDSPICKUP ControlPickup(Glacier::ZItem* item) override;
+        void ControlUseOneAlone(Glacier::ZREF reference) override;
+        void ControlDrop(Glacier::ZItem* item) override;
+        Glacier::Animation::Header* GetAimAnim(Glacier::Animation::Header**, uint32_t&) const override;
+        int DontAnimateAttachers() override;
+        void EmptyHands() override;
+        Glacier::SREF PlayFootStep(Glacier::ZLNKWHANDS::EFootSide side) override;
+        bool IsFirstPersonCamera() const override;
+        float GetCombatStrength() override;
+        void DragBody(Glacier::ZGEOM* body) override;
+        bool IsWalking() override;
+        bool HumanShieldLockSpineToHero() override;
+        void CalcBonesFromMotion(const float*, const float*, const float*, const float*) override;
+        void MovementControl(float* matrix, float* position, float* newMatrix, float* newPosition) override;
+        bool IsValidEnemy(Glacier::ZGEOM* geom) override;
+        Glacier::ZMovementBase* CreateMovementBaseMove() override;
+        Glacier::ZMovementBase* CreateMovementGuide() override;
+        void GetCameraOrientation(float*, float*) override;
+
         // Existing inherited PC slots 243/244 (0x791258/0x79125C).
         bool CanOperateObject(Glacier::ZAction* action, Glacier::ZMat3x3& matrix,
             Glacier::ZVector3& position, bool useValues) override;
@@ -709,6 +754,45 @@ namespace Hitman
 
         // methods
         STATIC_CLASS_VAR_ARRAY(ZHitman3, Glacier::ZAnimVariationHandle, m_HitAnimHandles, 11);
+        void InitializeLevelLinking();
+        void OnRoomChange(Glacier::ZROOM* room);
+        void RegisterCombineItemInstance(EHM3ItemType first, EHM3ItemType second, Glacier::ZGROUP* group);
+        void SendCommandToSpectators(Glacier::ZMSGID message, void* data);
+        void GiveHealth(float health, bool adrenaline);
+        void AbortDeathSequence();
+        void UpdateDeathSequence();
+        void OnProjectileHit(ZHM3Damage* damage);
+        uint8_t TakeDamage(float damage, const Glacier::ZVector3* hitPosition,
+            const Glacier::ZVector3* hitNormal, uint16_t bodyPart, bool bite);
+        void UpdateElevatorState();
+        void ControlActions();
+        void UpdateNearEnemiesList();
+        void UpdateAdrenaline();
+        void UpdateHitmanSounds();
+        void UpdateVisionRangeMultiplier();
+        void UpdateObjectVisibleFlags();
+        void UpdateClearance();
+        void UpdatePackUnpackSuitcase();
+        void UpdateHumanShield();
+        void UpdateDragBody();
+        void UpdateBloodTrails();
+        void HandleTieState();
+        void StartDragBodyBloodTrail();
+        int DualWeaponsUnfillMasterUpdateAmmo(ZHM3ItemWeapon* pickup,
+            ZHM3ItemWeapon* right, int& rightAmmo, ZHM3ItemWeapon* left, int& leftAmmo);
+        bool DualWeaponsEquipCarryingSuitcase(ZHM3ItemWeapon* pickup, bool immediate);
+        bool DualWeaponsFreeHands();
+        bool DualWeaponsEquip(uint32_t reference, bool immediate, bool ignoreSuitcase);
+        bool StartActionPackUnpackSuitcase(ZHM3ItemContainer* suitcase, Glacier::ZItem* item, bool pack);
+        bool CanPackUnpackSuitcase(bool customSniper, bool worldAligned);
+        bool DualWeaponsDropCarryingSuitcase();
+        uint32_t StartActionPickupSuitcase(Glacier::ZItem* item);
+        uint32_t StartActionPickupBox(Glacier::ZItem* item);
+        uint32_t StartActionPutDownBox();
+        uint32_t StartActionPickupBurgers(Glacier::ZItem* item);
+        uint32_t StartActionBoxFromElevator(Glacier::ZItem* item, Glacier::ZGEOM* elevator);
+        void StartActionThrowItem(Glacier::ZItem* item);
+        bool DualWeaponsThrowCarryingSuitcase();
         bool CanEnterFirstPerson() const; // PC 0x5ED340
         bool IsAutoAimEnabled() const; // PC 0x5ED6E0
         void UpdateActorAimOffset(); // PC 0x5EBF80
@@ -739,6 +823,8 @@ namespace Hitman
         bool DisableDualWeaponAttachAnimation(); // PC 0x5F15F0
         bool RestoreDualWeaponAttachAnimation(); // PC 0x5F1610
         ZHM3MovementHugWall* GetMovementHugWall(); // PC 0x5F1E80
+        Glacier::ZMovementBase* GetMovementOnTable(); // PC 0x5F1E90
+        bool IsFiberwireTightened(); // PC 0x5ECF90
 
         ZHM3ItemTemplateWeapon* DualWeaponsGetMasterWeaponTemplate(ZHM3ItemTemplateWeapon* pickupTemplate);
         void DualWeaponsCreateWeapons(ZHM3ItemTemplateWeapon* weaponTemplate,

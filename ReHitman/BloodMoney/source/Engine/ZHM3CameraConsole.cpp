@@ -218,11 +218,11 @@ namespace Hitman
 			}
 		}
 
-		// PC 0x5E5210: modes 2/3/9 reuse the current look-at point as the pose offset.
+		// PC 0x5E5210: modes 2/3/9 restore the saved local pose offset (+0x80).
 		if (eMode == eCameraMode_1stPerson || eMode == eCameraMode_Scope || eMode == eCameraMode_Binocular)
 		{
 			if (pMainCamera)
-				m_vPoseOffset = pMainCamera->m_vCurrentLookAtPoint;
+				m_vPoseOffset = pMainCamera->m_vPoseOffset;
 
 			ZHitman3* pHitman = GetHitman();
 			if (pHitman && pHitman->IsCrouching(true) && fabsf(m_vPoseOffset.y + 55.0f) < 3.0f)

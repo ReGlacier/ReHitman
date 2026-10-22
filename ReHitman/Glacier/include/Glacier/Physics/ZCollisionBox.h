@@ -52,7 +52,6 @@ namespace Glacier
         void CalcOutFromImpact(float* pfSpeed, const ZSphereImpact* pSphereImpact, uint32_t uiImpactNr1, uint32_t uiImpactNr2) const;
         bool CheckSpeedAllowed(const float* pfSpeed, const ZSphereImpact* pSphereImpact, uint32_t uiImpactNr) const;
         void CalcAllowedOutSpeed(float* pfSpeed, ZSphereImpact* pSphereImpact, uint32_t uiImpactNr1, uint32_t uiImpactNr2) const;
-        // TODO: Implement after CheckCutInside1 will be reversed
         void CleanupActiveImpacts(const float* pfSpherePos, const float* pfSphereRadius, ZSphereImpact* pSphereImpact) const;
         void CalcSpeedAndActiveImpacts(float* pfSpeed, const float* pfSpherePos, const float* pfSphereRadius, ZSphereImpact* pSphereImpact) const;
         bool PushSphereOutOfMesh(ZSphereImpact* pSphereImpact, float* pfSpherePos, const float* pfSphereRadius, SPushWork* pPushWork) const;

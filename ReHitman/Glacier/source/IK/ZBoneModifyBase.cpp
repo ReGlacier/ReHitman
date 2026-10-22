@@ -23,6 +23,9 @@
 #include <Glacier/EventBase/ZPhysicsLinkage.h>
 #include <Glacier/IK/ZLNKOBJ.h>
 #include <Glacier/Geom/ZGeomBuffer.h>
+#include <Glacier/Geom/ZGROUP.h>
+#include <Glacier/Geom/GeomControlMasks.h>
+#include <BloodMoney/Game/ZHitman3.h>
 #include <cstring>
 
 
@@ -44,10 +47,23 @@ namespace Glacier
                 const ZBone& parent = pModel->m_Bones[pModel->m_Parent[i]];
                 bone._Pos -= parent._Pos;
                 vmtmul(bone._Pos, parent._Mat);
+                // PC 0x436D20 inverse-transforms each matrix axis through the parent.
                 ZMat3x3 localMat = bone._Mat;
-                mmmul(localMat, parent._Mat.TransposedAntidiagonal());
+                TransformLocalMatrix(localMat, parent._Mat);
                 mattoquat(bone._Quat, localMat);
             }
+        }
+    }
+
+    // PC 0x46F080: a new animation result invalidates the previous frame's cache.
+    void ZBoneModifyBase::AnimDone()
+    {
+        s_FirstPersonBonesState = -1;
+        auto* pPlayer = g_pGameData ? g_pGameData->GetPlayer(0) : nullptr;
+        if (pPlayer && pPlayer->IsFirstPersonCamera())
+        {
+            s_FirstPersonBonesState = 1;
+            UpdateFirstPersonBones(nullptr, false);
         }
     }
 
@@ -56,7 +72,7 @@ namespace Glacier
     void ZBoneModifyBase::UpdateFirstPersonBones(ZRender*, bool bEnable)
     {
         const int32_t lState = bEnable ? 1 : 0;
-        if (s_FirstPersonBonesState == lState || !g_pGameData)
+        if (s_FirstPersonBonesState == -1 || s_FirstPersonBonesState == lState || !g_pGameData)
             return;
         s_FirstPersonBonesState = lState;
 
@@ -73,7 +89,8 @@ namespace Glacier
         if (lPelvis == 0xFF || lSpine0 == 0xFF || lSpine1 == 0xFF || lSpine2 == 0xFF)
             return;
 
-        ZVector3 oldSpine2Pos = pModel->m_Bones[lSpine2]._Pos;
+        const ZVector3 oldSpine2Pos = pModel->m_Bones[lSpine2]._Pos;
+        ZVector3 anchor;
         if (bEnable)
         {
             ConvertModelBonesToLocal(pModel);
@@ -81,6 +98,7 @@ namespace Glacier
             pModel->ModelSpaceBones();
             pModel->m_Bones[lSpine0]._Pos = s_FirstPersonSpine0Pos;
             pModel->m_Bones[lSpine1]._Pos = s_FirstPersonSpine1Pos;
+            anchor = pModel->m_PelvisPlacement.m_Pos;
         }
         else
         {
@@ -96,9 +114,21 @@ namespace Glacier
             else
                 qpul(pModel->m_Bones[lSpine2]._Quat, identity, s_FirstPersonRootQuat, fBlend);
             pModel->ModelSpaceBones();
+
+            // PC state +0xAC..+0xB4 is a pelvis-local anchor, not a model-space point.
+            ZASSERT(pModel->m_State != nullptr);
+            anchor = ZVector3(pModel->m_State->m_Floats + 3);
+            TransformRootVector(anchor, pModel->m_Bones[lPelvis]._Mat);
+            anchor += pModel->m_Bones[lPelvis]._Pos;
+            vmuls(pModel->m_Bones[lSpine0]._Pos, pModel->m_Bones[lPelvis]._Pos, 0.8f);
+            vaddscalar(pModel->m_Bones[lSpine0]._Pos, pModel->m_Bones[lSpine0]._Pos,
+                pModel->m_Bones[lSpine2]._Pos, 0.2f);
+            // Preserve both native half-weight operations (the same anchor in each).
+            vmuls(pModel->m_Bones[lSpine1]._Pos, anchor, 0.5f);
+            vaddscalar(pModel->m_Bones[lSpine1]._Pos, pModel->m_Bones[lSpine1]._Pos, anchor, 0.5f);
         }
 
-        const ZVector3 offset = oldSpine2Pos - pModel->m_Bones[lSpine2]._Pos;
+        const ZVector3 offset = anchor - oldSpine2Pos;
         for (int i = 1; i < pModel->m_BoneCount; ++i)
         {
             uint8_t parent = static_cast<uint8_t>(i);
@@ -108,14 +138,53 @@ namespace Glacier
                 pModel->m_Bones[i]._Pos += offset;
         }
 
+        ZMat3x3 rootMat;
+        ZVector3 rootPos;
+        pLinkObject->GetRootTM(rootMat, rootPos);
+        ZVector3 worldOffset = offset;
+        TransformRootVector(worldOffset, rootMat);
+
         auto* pBaseGeom = pLinkObject->BaseGeom();
         auto* pDraw = IDraw::Instance<ZRenderDraw>();
         if (pBaseGeom && pDraw && pBaseGeom->m_lDrawId)
         {
             auto* pEntry = dynamic_cast<ZRenderEntryBones*>(
-                pDraw->m_apRenderEntryLookup[pBaseGeom->m_lDrawId & 0x7FFFu]);
-            if (pEntry)
-                pDraw->UpdateAttachedBaseGeomsPositions(pEntry, true);
+                pDraw->m_apRenderEntryLookup[pBaseGeom->m_lDrawId]);
+            if (!pEntry)
+                return;
+
+            // PC 0x477C80 / 0x477000: render skeleton and its 3x4 deformation packet.
+            const uint32_t prim = pEntry->GetBaseGeom()->Prim();
+            auto* pPrimControl = ZPrimControlBase::Instance();
+            const auto* pBindBones = reinterpret_cast<const ZBone*>(pPrimControl->GetGlobalPrimBones(prim));
+            const ZBone* pRenderBones = pEntry->GetBones();
+            auto* pDeformBones = reinterpret_cast<float*>(pEntry->m_pBoneData + 144);
+            const uint32_t activeBones = pLinkObject->NumActiveBones();
+            ZASSERT(activeBones <= pEntry->m_lNumAllocatedBones);
+            for (uint32_t i = 0; i < activeBones; ++i)
+            {
+                ZMat3x3 deform;
+                tmat(deform, pRenderBones[i]._Mat);
+                mmmul(deform, pBindBones[i]._Mat);
+                ZVector3 bindPosition;
+                vmtmul(bindPosition, pBindBones[i]._Pos, deform);
+                const ZVector3 translation = pRenderBones[i]._Pos - bindPosition;
+                float* output = pDeformBones + 12 * i;
+                output[0] = deform.data[6];
+                output[1] = deform.data[7];
+                output[2] = deform.data[8];
+                output[3] = translation.x;
+                output[4] = deform.data[3];
+                output[5] = deform.data[4];
+                output[6] = deform.data[5];
+                output[7] = translation.y;
+                output[8] = deform.data[0];
+                output[9] = deform.data[1];
+                output[10] = deform.data[2];
+                output[11] = translation.z;
+            }
+            pPrimControl->GetBoneIdToIndexLookup(prim);
+            pDraw->UpdateAttachedBaseGeomsPositions(pEntry, true);
         }
     }
 
@@ -412,6 +481,55 @@ namespace Glacier
         return 0;
     }
 
+    // PC 0x470510. The output holds drawable leaves, not the attached group roots.
+    uint32_t ZBoneModifyBase::GetAttachedBaseGeoms(ZBaseGeom** pBaseGeoms, const ZLNKOBJ* pLnkObj)
+    {
+        ZPrimControlBase::Instance()->GetConvBones(pLnkObj->Prim());
+        ZPrimControlBase::Instance()->GetBoneIdToIndexLookup(pLnkObj->Prim());
+
+        constexpr uint32_t groupRejectMask = ZCHIDDEN | ZCINACTIVE | ZCINVISIBLE;
+        uint32_t count = 0;
+        for (uint32_t i = 0; i < m_AttachedGeoms.Count();)
+        {
+            auto* base = ZGeomBuffer::Instance().GeomRefToBasePtr(m_AttachedGeoms.Get(i)->m_rBaseGeom);
+            if (!base)
+            {
+                m_AttachedGeoms.Remove(i);
+                continue;
+            }
+
+            if (base->IsDerivedFrom<ZGROUP>())
+            {
+                auto* group = static_cast<ZGROUP*>(base->GetGeom());
+                if ((base->m_lControl & groupRejectMask) == 0)
+                {
+                    for (auto* child = base; child; group->RecurGetNext(&child))
+                    {
+                        if (child->IsDerivedFrom<ZGROUP>() || !child->m_lPrim
+                            || (child->m_lControl & groupRejectMask) != 0
+                            || (child->m_pParent->m_lControl & groupRejectMask) != 0)
+                            continue;
+
+                        // PC stops this group's scan; later attachment slots still run.
+                        if ((child->m_lControl & ZCOWNERDRAW) == 0
+                            || count >= m_AttachedGeoms.TotalNrEntries())
+                            break;
+                        pBaseGeoms[count++] = child;
+                    }
+                }
+            }
+            else if (base->m_lPrim && (base->m_lControl & (ZCHIDDEN | ZCINVISIBLE)) == 0)
+            {
+                ZASSERT((base->m_lControl & ZCOWNERDRAW) != 0);
+                if (count >= m_AttachedGeoms.TotalNrEntries())
+                    return count;
+                pBaseGeoms[count++] = base;
+            }
+            ++i;
+        }
+        return count;
+    }
+
     uint32_t ZBoneModifyBase::GetAttachedBaseGeomsNoGroupTraverse(ZBaseGeom** pBaseGeoms, const ZLNKOBJ* pLnkObj)
     {
         ZPrimControlBase::Instance()->GetConvBones(pLnkObj->Prim());
@@ -513,6 +631,13 @@ namespace Glacier
         if (!pAttached)
             return false;
 
+        // PC 0x470847 restores the FPS skeleton before an attached-bone query.
+        if ((m_fAimTimePrc == 0.0f || pLnkObj->BaseGeom()->m_lDrawId || pAttached->m_lBoneId != RForeTwist1)
+            && pLnkObj->IsDerivedFrom<Hitman::ZHitman3>()
+            && static_cast<const Hitman::ZHitman3*>(pLnkObj)->IsFirstPersonCamera())
+        {
+            UpdateFirstPersonBones(nullptr, true);
+        }
         GetBoneMatPos(mMat, vPos, pAttached->m_lBoneId, pLnkObj);
         ZVector3 offset;
         vmmul(offset, pAttached->m_vOffset, mMat);

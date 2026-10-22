@@ -754,6 +754,7 @@ namespace Glacier
                 return false;
             }
 
+
             SetGameName(nullptr);
             m_bRestartEngineFlag = false;
             g_pSysFile->Restart();

@@ -31,7 +31,7 @@ namespace Hitman
     void ZHM3LevelControl::Init2()
     {
         auto* gameData = static_cast<ZHM3GameData*>(Glacier::g_pGameData);
-        const auto settings = gameData->m_pDifficultySettings->aSettings[gameData->GetDifficulty()];
+        const auto settings = gameData->GetDifficultySettings();
         Events[1].fAudiableDistance = settings.fshothearingrange;
         Events[5].fAudiableDistance = settings.fscreamhearingrange;
         Events[4].fAudiableDistance = settings.fscreamhearingrange;

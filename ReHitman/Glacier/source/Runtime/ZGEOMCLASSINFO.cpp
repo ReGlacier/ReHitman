@@ -22,10 +22,7 @@ namespace Glacier
     {
         if (!pOther) return false;
 
-        const auto iSelfClassId = GetClassId();
-        const auto iSelfMaskId = GetMaskId();
-
-        return iSelfMaskId == pOther->GetClassId();
+        return (GetClassId() & pOther->GetMaskId()) == pOther->GetClassId();
     }
 
     uint32_t ZGEOMCLASSINFO::GetClassId() const

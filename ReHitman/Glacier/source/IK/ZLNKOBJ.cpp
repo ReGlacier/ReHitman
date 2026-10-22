@@ -24,6 +24,9 @@
 #include <Glacier/Geom/ZGROUP.h>
 #include <Glacier/Geom/ZEngineGeomControl.h>
 #include <Glacier/ZSTL/ZFilePath.h>
+#include <BloodMoney/Game/Items/ZHM3ItemTool.h>
+#include <BloodMoney/Game/Items/ZHM3ItemWeapon.h>
+#include <BloodMoney/Game/Items/ZHM3ItemTemplateWeapon.h>
 #include <cmath>
 #include <cstdio>
 #include <cstdint>
@@ -528,16 +531,19 @@ namespace Glacier
 
     bool ZLNKOBJ::WantViewPrimHideUnhideRequest() const
     {
-        // TODO: Finish this place after ZHM3ItemWeapon will be reversed
-        // return Parent()->IsDerivedFrom<ZHM3ItemWeapon>() && Parent()->WantViewPrimHideUnhideRequest();
-        return false;
+        auto* parent = BaseGeom()->ParentGroup();
+        if (!parent || !parent->IsDerivedFrom<Hitman::ZHM3ItemWeapon>())
+            return false;
+        auto* weaponTemplate = Hitman::ZHM3ItemTool::GetHM3ItemTemplateWeapon(
+            static_cast<Hitman::ZHM3ItemWeapon*>(parent));
+        return weaponTemplate && weaponTemplate->FindEvent("ZHM3WeaponScope") != nullptr;
     }
 
     bool ZLNKOBJ::WantViewPrimHide(uint8_t lLODControl, bool bFirstPersonCamera) const
     {
-        // TODO: Finish this place after ZHM3ItemWeapon will be reversed
-        // return Parent()->IsDerivedFrom<ZHM3ItemWeapon>() && Parent()->WantViewPrimHide(lLODControl, bFirstPersonCamera);
-        return false;
+        auto* parent = BaseGeom()->ParentGroup();
+        return parent && parent->IsDerivedFrom<Hitman::ZHM3ItemWeapon>()
+            && parent->WantViewPrimHide(lLODControl, bFirstPersonCamera);
     }
 
     bool ZLNKOBJ::WantViewPrimHideMirrors(uint8_t lLODControl) const
@@ -862,12 +868,10 @@ namespace Glacier
         ZDeltaBone rootTransform;
         *reinterpret_cast<ZQuat*>(rootTransform.m_OffsetQuat) = currentRootQuat;
         *reinterpret_cast<ZVector3*>(rootTransform.m_OffsetPos) = currentRootPos;
-        const ZDeltaBone currentGroundWorld = ComposeTransform(rootTransform, m_QGroundAnimCurrent);
         m_QGroundAnimDest = RelativeTransform(
-            RelativeTransform(currentGroundWorld, animationTransform),
+            RelativeTransform(m_QGroundAnimCurrent, animationTransform),
             RelativeTransform(rootTransform, destinationTransform));
         m_QGroundAnimDestOld = {};
-        m_QGroundAnimCurrent = {};
         pAnimation->mode |= 0x200;
         return true;
     }
@@ -1042,7 +1046,7 @@ namespace Glacier
 
                 if ((pSound->m_lSoundFlags & 0x800) != 0)
                 {
-                    ZUniMemory::Delete(pSound);
+                    ZSoundObject::DestroyAndRelease(pSound);
 
                     m_AnimSound[upperBody].m_rAnimationSound = 0u;
                     m_AnimSound[upperBody].m_lSequenceID = 0;
@@ -1076,7 +1080,7 @@ namespace Glacier
                 }
                 else
                 {
-                    ZUniMemory::Delete(pSound);
+                    ZSoundObject::DestroyAndRelease(pSound);
                 }
             }
 
@@ -1619,20 +1623,22 @@ namespace Glacier
     {
         if (fDeltaTime < 0.0f)
             fDeltaTime = g_pSysInterface->DeltaFrameTime;
-        if (m_Model && !m_FramesReset)
-            m_Model->PostAnim(fDeltaTime);
-        m_FramesReset = false;
-
         Animation::ActiveAnimation* pFinishedGroundAnimation = nullptr;
         if (m_Model)
         {
+            if (!m_FramesReset)
+                m_Model->PostAnim(fDeltaTime);
+            m_FramesReset = false;
             for (auto& animation : m_Model->m_ActiveAnims)
             {
                 const int mode = animation.mode & 7;
                 if (!mode || mode == 2 || (animation.mode & 0x100000))
                     continue;
 
+                const bool wasBeforeEnd = animation.frame < animation.endFrame;
                 animation.frame += fDeltaTime * animation.deltaframe;
+                if (wasBeforeEnd && animation.frame > animation.endFrame)
+                    animation.frame = animation.endFrame;
                 animation.UpdateCallBacks();
                 if (animation.frame <= animation.endFrame)
                     continue;
@@ -1644,16 +1650,23 @@ namespace Glacier
                         pFinishedGroundAnimation = &animation;
                     animation.mode &= ~3;
                     if (m_eStatus == STATUS_PostInit2)
-                        ClassCommand(2051, &animation.sequenceId);
+                        SendCommand(2051, &animation.sequenceId, nullptr);
                     AnimEnd(&animation, Control());
                     animation.Destroy(false);
                 }
+                else if (mode == 1)
+                {
+                    StartAnimSound(animation.header->GetSoundIndex(), (animation.header->m_Mask & 8) == 0,
+                        &animation, 0.0f, false, animation.sequenceId);
+                    animation.frame = std::fmod(animation.frame - animation.startFrame,
+                        animation.endFrame - animation.startFrame) + animation.startFrame;
+                    m_QGroundAnimCurrent = {};
+                    ZASSERT(!(animation.frame < 0.0f
+                        || animation.frame > static_cast<float>(animation.header->m_Frames - 1)));
+                }
                 else
                 {
-                    const float length = animation.endFrame - animation.startFrame;
-                    if (length > 0.0f)
-                        animation.frame = std::fmod(animation.frame - animation.startFrame, length) + animation.startFrame;
-                    m_QGroundAnimCurrent = {};
+                    ZASSERT(false);
                 }
             }
         }
@@ -1679,18 +1692,30 @@ namespace Glacier
         ZDeltaBone delta;
         if (pGroundAnimation->mode & 0x200)
         {
-            float t = 1.0f;
-            if (frame < m_GroundAnimDestEndFrame && m_GroundAnimDestEndFrame != m_GroundAnimDestStartFrame)
+            float t;
+            if (frame < m_GroundAnimDestEndFrame)
+            {
                 t = (frame - m_GroundAnimDestStartFrame) / (m_GroundAnimDestEndFrame - m_GroundAnimDestStartFrame);
+            }
+            else
+            {
+                m_GroundAnimDestStartFrame = m_GroundAnimDestEndFrame;
+                m_GroundAnimDestEndFrame = pGroundAnimation->endFrame;
+                t = 1.0f;
+            }
             ZDeltaBone destinationPart;
             const ZQuat identity;
             qpul(destinationPart.m_OffsetQuat, &identity.i, m_QGroundAnimDest.m_OffsetQuat, t);
             vscalar(destinationPart.m_OffsetPos, m_QGroundAnimDest.m_OffsetPos, t);
-            const ZDeltaBone correctedOld = ComposeTransform(m_QGroundAnimDestOld, destinationPart);
-            delta = RelativeTransform(correctedOld, ground);
+            const ZDeltaBone previous = ComposeTransform(m_QGroundAnimCurrent, m_QGroundAnimDestOld);
+            const ZDeltaBone current = ComposeTransform(ground, destinationPart);
+            delta = RelativeTransform(previous, current);
             m_QGroundAnimDestOld = destinationPart;
             if (t == 1.0f)
+            {
                 m_QGroundAnimDest = {};
+                m_QGroundAnimDestOld = m_QGroundAnimDest;
+            }
         }
         else
         {

@@ -1,6 +1,9 @@
 #pragma once
 
 #include <Glacier/Render/Material/ZRenderMaterialSubClassD3D.h>
+#include <Glacier/Render/Prim/ZPrimAccessOldMeshD3D.h>
+#include <Glacier/Render/Prim/ZPrimAccessStandardMeshD3D.h>
+#include <Glacier/Render/Prim/ZPrimAccessStandardWeightedMeshD3D.h>
 #include <Glacier/Render/Object/ZRenderObjectOldMeshD3D.h>
 #include <Glacier/Render/Object/ZRenderObjectOldMeshRigidD3D.h>
 #include <Glacier/Render/Object/ZRenderObjectOldMeshWeightedD3D.h>
@@ -37,6 +40,12 @@ namespace Glacier
         using ZRenderMaterialSubClassD3D::ZRenderMaterialSubClassD3D;
 
         GLACIER_MATERIAL_SUB_CLASS_CREATOR(ZRenderObjectOldMeshD3D)
+
+        // PC 0x498140, vtable slot 11.
+        ZPrimAccess* CreatePrimAccess(const ZPrimHandle& hPrim) override
+        {
+            return ZUniMemory::New<ZPrimAccessOldMeshD3D>(hPrim);
+        }
     };
 
     class ZRenderMaterialSubClassOldMeshRigidD3D : public ZRenderMaterialSubClassOldMeshD3D
@@ -45,6 +54,12 @@ namespace Glacier
         using ZRenderMaterialSubClassOldMeshD3D::ZRenderMaterialSubClassOldMeshD3D;
 
         GLACIER_MATERIAL_SUB_CLASS_CREATOR(ZRenderObjectOldMeshRigidD3D)
+
+        // PC 0x498320, vtable slot 11.
+        ZPrimAccess* CreatePrimAccess(const ZPrimHandle& hPrim) override
+        {
+            return ZUniMemory::New<ZPrimAccessOldMeshD3D>(hPrim);
+        }
     };
 
     class ZRenderMaterialSubClassOldMeshWeightedD3D : public ZRenderMaterialSubClassOldMeshD3D
@@ -56,6 +71,12 @@ namespace Glacier
         uint32_t Begin(uint32_t lLayerIndex, const ZRenderContext* pCtx) override;
 
         GLACIER_MATERIAL_SUB_CLASS_CREATOR(ZRenderObjectOldMeshWeightedD3D)
+
+        // PC 0x764C68 retains the null factory, not OldMesh's vertex format.
+        ZPrimAccess* CreatePrimAccess(const ZPrimHandle& hPrim) override
+        {
+            return ZRenderMaterialSubClass::CreatePrimAccess(hPrim);
+        }
 
         IDirect3DVertexDeclaration9* m_pVertexDeclaration;
     };
@@ -107,6 +128,12 @@ namespace Glacier
 
         GLACIER_MATERIAL_SUB_CLASS_CREATOR(ZRenderObjectStandardMeshD3D)
 
+        // PC 0x49C910, vtable slot 11.
+        ZPrimAccess* CreatePrimAccess(const ZPrimHandle& hPrim) override
+        {
+            return ZUniMemory::New<ZPrimAccessStandardMeshD3D>(hPrim.m_lHandleValue);
+        }
+
         bool m_bVertexDeclarationSet;
         RE_ADD_PADDING(3);
     };
@@ -121,6 +148,12 @@ namespace Glacier
         uint32_t Begin(uint32_t lLayerIndex, const ZRenderContext* pCtx) override;
 
         GLACIER_MATERIAL_SUB_CLASS_CREATOR(ZRenderObjectStandardMeshRigidD3D)
+
+        // PC 0x49CAC0, vtable slot 11.
+        ZPrimAccess* CreatePrimAccess(const ZPrimHandle& hPrim) override
+        {
+            return ZUniMemory::New<ZPrimAccessStandardMeshD3D>(hPrim.m_lHandleValue);
+        }
     };
     RE_VERIFY_SIZE(ZRenderMaterialSubClassStandardMeshRigidD3D, 0xE4);
 
@@ -132,6 +165,12 @@ namespace Glacier
         uint32_t Begin(uint32_t lLayerIndex, const ZRenderContext* pCtx) override;
 
         GLACIER_MATERIAL_SUB_CLASS_CREATOR(ZRenderObjectStandardMeshWeightedD3D)
+
+        // PC 0x49CC60, vtable slot 11.
+        ZPrimAccess* CreatePrimAccess(const ZPrimHandle& hPrim) override
+        {
+            return ZUniMemory::New<ZPrimAccessStandardWeightedMeshD3D>(hPrim.m_lHandleValue);
+        }
     };
     RE_VERIFY_SIZE(ZRenderMaterialSubClassStandardMeshWeightedD3D, 0xE4);
 

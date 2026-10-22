@@ -39,6 +39,8 @@ namespace Glacier
 {
     namespace
     {
+        constexpr float kPlayerStrideLength = 200.0f; // PC 0x7FCD08
+        constexpr float kPlayerPelvisBob = 0.003f; // PC 0x7FCD0C
 
         void Identity(ZMat3x3& m)
         {
@@ -470,8 +472,8 @@ namespace Glacier
             const float dx = oldPos.x - newPos.x;
             const float dz = oldPos.z - newPos.z;
             const float speed = std::min(std::sqrt(dx * dx + dz * dz) / dt, 600.0f);
-            m_fPelvisBob = 0.0070000002f;
-            m_fStrideLength = 120.0f;
+            m_fPelvisBob = kPlayerPelvisBob;
+            m_fStrideLength = kPlayerStrideLength;
             if (m_fPelvisBob > 0.0f && m_fStrideLength > 0.0f)
             {
                 m_fPelvisBobAmplitude = speed * (m_fPelvisBob * 0.1f) + m_fPelvisBobAmplitude * 0.9f;
@@ -481,24 +483,14 @@ namespace Glacier
             {
                 m_fPelvisBobAmplitude *= 0.9f;
             }
+            ZASSERT(!(m_fPelvisBobAmplitude < 0.0f || m_fPelvisBobAmplitude >= 10.0f));
         }
 
+        // PC 0x528FA0 rebuilds the horizontal basis with createmat. The opposite
+        // cross-product sign mirrors the entire character, reversing triangle winding.
         ZVector3 forward(newMat.data[0], 0.0f, newMat.data[2]);
-        const float forwardLength = std::sqrt(forward.x * forward.x + forward.z * forward.z);
-        if (forwardLength > 0.00001f)
-        {
-            forward.x /= forwardLength;
-            forward.z /= forwardLength;
-        }
-        newMat.data[0] = forward.x;
-        newMat.data[1] = 0.0f;
-        newMat.data[2] = forward.z;
-        newMat.data[3] = 0.0f;
-        newMat.data[4] = 1.0f;
-        newMat.data[5] = 0.0f;
-        newMat.data[6] = -forward.z;
-        newMat.data[7] = 0.0f;
-        newMat.data[8] = forward.x;
+        vnorm(forward);
+        createmat(newMat.data, forward.Get(), nullptr);
         SetGroupPos(newMat.data, newPos.Get());
         UpdateBreathing();
     }
@@ -533,7 +525,9 @@ namespace Glacier
             ZVector3 centerPos;
             ZVector3 centerSize;
             GetCenterSphere(centerMat.data, centerPos.Get(), centerSize.Get());
-            if (pNotify->m_t <= 1.0f)
+            // PC 0x529AD0 tests the payload weight at +0x08; m_t at +0x78 is only
+            // the destination for the accepted torso fraction.
+            if (pNotify->m_fWeight <= 1.0f)
             {
                 pNotify->m_t = CheckMoveObjectTorso(
                     pNotify->m_p1, pNotify->m_m1, pNotify->m_pBaseGeom ? pNotify->m_pBaseGeom->GetGeom() : nullptr,
@@ -903,7 +897,7 @@ namespace Glacier
                 g_pEngineData->RegisterZMsg("MSG_UPDATEITEMINFO", 0, __FILE__, __LINE__), nullptr);
     }
 
-    void ZPlayer::HumanShieldLockSpineToHero() {}
+    bool ZPlayer::HumanShieldLockSpineToHero() { return false; }
     void ZPlayer::UpdateBreathing() {}
 
     void ZPlayer::SetGroupPos(const float* pMat, const float* pPos)
@@ -979,7 +973,8 @@ namespace Glacier
                     SetActiveUpperBody(frame);
             }
         }
-        UpdateTargets();
+        // PC 0x52846C calls slot 225 (+0x384), not UpdateTargets.
+        UpdateCurrentLnkAction();
     }
 
     void ZPlayer::GetSpeedModifier(float* pModifier)
@@ -1069,7 +1064,7 @@ namespace Glacier
                 InterpolateMatrix(pushMat, m_mPushBoxMatrixFrom, m_mPushBoxMatrixTo, t);
                 pBox->SetPushBox(pushMat.data, pushPos.Get(), m_vPushBoxSize.Get());
             }
-            if (m_bDisplayCollisionsBounds)
+            if (m_bCollisionEnabled)
                 pBox->GetStrips(32);
             pBox->OverrideFrameTime(g_pSysInterface->FrameTime, step);
             pMovement->m_fFrameTime = totalTime;

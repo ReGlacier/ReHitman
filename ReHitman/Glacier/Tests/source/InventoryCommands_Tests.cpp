@@ -16,6 +16,7 @@
 #include <Glacier/Materials/BS_Runtime.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/ZSTL/ZCompletionList.h>
+#include <Glacier/ZSTL/ZPoolAllocLinkSortRefTab.h>
 #include <Tests/EngineFixture.h>
 
 #include <gtest/gtest.h>
@@ -201,6 +202,7 @@ namespace
         bool OverrideVisibility = true;
         bool Visible = true;
         void (*OnCreate)(InventoryTemplate&) = nullptr;
+        void* FactoryContext = nullptr;
         ZGROUP* MutatedGroup = nullptr;
         ZBaseGeom* MutatedChild = nullptr;
 
@@ -209,6 +211,47 @@ namespace
     using ItemTemplate = InventoryTemplate<ZItemTemplate>;
     using WeaponTemplate = InventoryTemplate<ZItemTemplateWeapon>;
     using AmmoTemplate = InventoryTemplate<ZItemTemplateAmmo>;
+
+    class NativeItemPoolPressure
+    {
+    public:
+        explicit NativeItemPoolPressure(ZPoolAllocator& pool) : Pool(pool), Held(16, 0) {}
+        ~NativeItemPoolPressure() { Release(); }
+
+        bool DenyNextItem()
+        {
+            const unsigned int constructorBytes =
+                2 * (sizeof(ZPoolAllocLinkSortRefTab) + sizeof(ZPoolAllocator::ZAllocHeader))
+                + 2 * (sizeof(ZPoolAllocRefTab) + sizeof(ZPoolAllocator::ZAllocHeader));
+            while (ZItem::CanAllocateItemTables())
+            {
+                unsigned int largest = 0;
+                const auto* end = reinterpret_cast<const ZPoolAllocator::ZBlockHeader*>(
+                    Pool.m_pBuffer + Pool.m_iSize);
+                for (auto* block = Pool.m_pBlockDataBegin; block < end; ++block)
+                    if (block->size > largest)
+                        largest = block->size;
+                const unsigned int payload = largest > constructorBytes + sizeof(ZPoolAllocator::ZAllocHeader)
+                    ? largest - constructorBytes - sizeof(ZPoolAllocator::ZAllocHeader) : 0;
+                void* allocation = Pool.Alloc(payload);
+                if (!allocation)
+                    return false;
+                Held.Add(static_cast<uint32_t>(reinterpret_cast<uintptr_t>(allocation)));
+            }
+            return true;
+        }
+
+        void Release()
+        {
+            for (int i = Held.Count() - 1; i >= 0; --i)
+                Pool.Free(reinterpret_cast<void*>(static_cast<uintptr_t>(Held.GetRefNr(i))));
+            Held.Clear();
+        }
+
+    private:
+        ZPoolAllocator& Pool;
+        REFTAB Held;
+    };
 
     class InventoryCommandsTest : public Tests::EngineFixture
     {
@@ -330,6 +373,76 @@ namespace
             return inventory;
         }
 
+        ItemTemplate* DeferredTemplate(ZGROUP* group, const char* name)
+        {
+            auto* itemTemplate = Make<ItemTemplate>(name);
+            itemTemplate->FactoryContext = this;
+            itemTemplate->OnCreate = &CreateNativeItem;
+            Append(group, itemTemplate);
+            return itemTemplate;
+        }
+
+        static void CreateNativeItem(ItemTemplate& itemTemplate)
+        {
+            auto& fixture = *static_cast<InventoryCommandsTest*>(itemTemplate.FactoryContext);
+            auto* item = fixture.Make<InventoryItem>(itemTemplate.Name());
+            item->m_rItemTemplate = itemTemplate.GetRef();
+            itemTemplate.Result = item;
+            if (fixture.CreationPressure)
+                EXPECT_TRUE(fixture.CreationPressure->DenyNextItem());
+        }
+
+        void ExercisePartialCapacityBatch(bool locked)
+        {
+            auto* existing = AddTemplate(Items, "Existing");
+            const ZREF existingRef = existing->Result->GetRef();
+            Inventory->m_Inventory.Add(existingRef);
+            auto* ammo = Make<InventoryAmmo>("PriorAmmo");
+            ammo->SetNrProjectiles(7);
+            const ZREF ammoRef = ammo->GetRef();
+            Inventory->m_Inventory.Add(ammoRef);
+            auto* first = DeferredTemplate(Items, "First");
+            auto* rejected = DeferredTemplate(Items, "Rejected");
+            auto* later = DeferredTemplate(Items, "Later");
+            auto& pool = *existing->Result->m_pStateRemove->m_pAllocator;
+            const unsigned int allocatedBefore = pool.m_iAllocated;
+            const auto basesBefore = EngineData().m_pGeomBuffer->m_BaseGeomMemoryManager->Count();
+            NativeItemPoolPressure pressure(pool);
+            CreationPressure = &pressure;
+            SysInterface().m_bRefsLocked = locked;
+            CGiveAllCommand all;
+            all.Execute(0, nullptr);
+            EXPECT_EQ(first->CreateCalls, 1);
+            EXPECT_EQ(rejected->CreateCalls, 0);
+            EXPECT_EQ(later->CreateCalls, 0);
+            ASSERT_NE(first->Result, nullptr);
+            EXPECT_TRUE(Inventory->m_Inventory.Exists(first->Result->GetRef()));
+            EXPECT_TRUE(Inventory->m_Inventory.Exists(existingRef));
+            EXPECT_TRUE(Inventory->m_Inventory.Exists(ammoRef));
+            EXPECT_EQ(ZGEOM::RefToPtr(existingRef), existing->Result);
+            EXPECT_EQ(Inventory->m_Inventory.Count(), 3);
+            EXPECT_EQ(ammo->GetNrProjectiles(), 7); // No post-batch refill on a capacity stop.
+            EXPECT_EQ(SysInterface().m_bRefsLocked, locked);
+            EXPECT_EQ(EngineData().m_pGeomBuffer->m_BaseGeomMemoryManager->Count(), basesBefore + 1);
+            EXPECT_FALSE(ZItem::CanAllocateItemTables());
+
+            CreationPressure = nullptr;
+            pressure.Release();
+            const unsigned int constructorBytes =
+                2 * (sizeof(ZPoolAllocLinkSortRefTab) + sizeof(ZPoolAllocator::ZAllocHeader))
+                + 2 * (sizeof(ZPoolAllocRefTab) + sizeof(ZPoolAllocator::ZAllocHeader));
+            EXPECT_EQ(pool.m_iAllocated, allocatedBefore + constructorBytes);
+            ASSERT_TRUE(ZItem::CanAllocateItemTables());
+            all.Execute(0, nullptr);
+            EXPECT_EQ(first->CreateCalls, 1);
+            EXPECT_EQ(rejected->CreateCalls, 1);
+            EXPECT_EQ(later->CreateCalls, 1);
+            EXPECT_EQ(Inventory->m_Inventory.Count(), 5);
+            EXPECT_EQ(pool.m_iAllocated, allocatedBefore + 3 * constructorBytes);
+            EXPECT_EQ(ammo->GetNrProjectiles(), 999);
+            EXPECT_EQ(SysInterface().m_bRefsLocked, locked);
+        }
+
         void Give(const char* substring)
         {
             CGiveCommand command;
@@ -337,6 +450,7 @@ namespace
             command.Execute(2, args);
         }
 
+        NativeItemPoolPressure* CreationPressure = nullptr;
         ZGeomBuffer* PreviousBuffer = nullptr;
         ZEventBuffer* PreviousEventBuffer = nullptr;
         uint32_t PreviousDeleteType = 0;
@@ -390,6 +504,53 @@ TEST(InventoryCommands, ConstructorsPreserveNamesDescriptionsAndInheritedComplet
     all.GetTabCompletionList(0, nullptr, &completion);
     EXPECT_EQ(completion.Count(), 1);
     EXPECT_STREQ(completion.Get(0), "existing");
+}
+
+TEST_F(InventoryCommandsTest, GiveRejectsConstructorCapacityWithoutAllocatingAndRetriesAfterRelease)
+{
+    auto* existing = AddTemplate(Items, "Existing");
+    const ZREF existingRef = existing->Result->GetRef();
+    Inventory->m_Inventory.Add(existingRef);
+    auto* target = DeferredTemplate(Items, "CapacityTarget");
+    auto& pool = *existing->Result->m_pStateRemove->m_pAllocator;
+    NativeItemPoolPressure pressure(pool);
+    ASSERT_TRUE(pressure.DenyNextItem());
+    ASSERT_FALSE(ZItem::CanAllocateItemTables());
+    const unsigned int allocated = pool.m_iAllocated;
+    const unsigned int highWater = pool.m_iHighWaterMark;
+    const auto bases = EngineData().m_pGeomBuffer->m_BaseGeomMemoryManager->Count();
+    for (bool locked : {false, true})
+    {
+        SysInterface().m_bRefsLocked = locked;
+        Give("CapacityTarget");
+        EXPECT_EQ(target->CreateCalls, 0);
+        EXPECT_EQ(target->Result, nullptr);
+        EXPECT_EQ(pool.m_iAllocated, allocated);
+        EXPECT_EQ(pool.m_iHighWaterMark, highWater);
+        EXPECT_EQ(EngineData().m_pGeomBuffer->m_BaseGeomMemoryManager->Count(), bases);
+        EXPECT_EQ(Inventory->m_Inventory.Count(), 1);
+        EXPECT_TRUE(Inventory->m_Inventory.Exists(existingRef));
+        EXPECT_EQ(ZGEOM::RefToPtr(existingRef), existing->Result);
+        EXPECT_EQ(SysInterface().m_bRefsLocked, locked);
+    }
+    pressure.Release();
+    ASSERT_TRUE(ZItem::CanAllocateItemTables());
+    Give("CapacityTarget");
+    EXPECT_EQ(target->CreateCalls, 1);
+    ASSERT_NE(target->Result, nullptr);
+    EXPECT_TRUE(Inventory->m_Inventory.Exists(target->Result->GetRef()));
+    EXPECT_EQ(Inventory->m_Inventory.Count(), 2);
+    EXPECT_TRUE(SysInterface().m_bRefsLocked);
+}
+
+TEST_F(InventoryCommandsTest, GiveAllCapacityStopKeepsPartialBatchAndRestoresLockedRefs)
+{
+    ExercisePartialCapacityBatch(true);
+}
+
+TEST_F(InventoryCommandsTest, GiveAllCapacityStopKeepsPartialBatchAndRestoresUnlockedRefs)
+{
+    ExercisePartialCapacityBatch(false);
 }
 
 TEST_F(InventoryCommandsTest, GiveRejectsMissingArgumentsWithoutReadingArgvOne)

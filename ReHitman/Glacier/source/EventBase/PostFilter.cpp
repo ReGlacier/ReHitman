@@ -1135,7 +1135,7 @@ namespace Glacier
 
     int ZPostFilterSetEvent::Command(ZMSGID command, ZDATA data)
     {
-        if (g_msgSetPriorityBlendValue == command)
+        if (g_msgSetBlendValue == command)
         {
             const float value = *static_cast<float*>(data);
             m_PostFilterInfo.m_fBuf1Blend = value;
@@ -1148,7 +1148,7 @@ namespace Glacier
             m_PostFilterInfo.m_fBloomBlend = value;
             SendUpdate();
         }
-        else if (g_msgSetBlendValue == command)
+        else if (g_msgSetPriorityBlendValue == command)
         {
             m_PostFilterInfo.m_fValue = *static_cast<float*>(data);
             SendUpdate();
@@ -1167,35 +1167,30 @@ namespace Glacier
 
     void ZPostFilterSetEvent::GetPriority(ZPostFilterPriority& value) { value = m_PostFilterInfo.m_Priority; }
     void ZPostFilterSetEvent::SetPriority(const ZPostFilterPriority& value) { m_PostFilterInfo.m_Priority = value; }
-    void ZPostFilterSetEvent::GetfPriorityBlend(float& value) { value = m_PostFilterInfo.m_fBuf1Blend; }
+    void ZPostFilterSetEvent::GetfPriorityBlend(float& value) { value = m_PostFilterInfo.m_fValue; }
     void ZPostFilterSetEvent::SetfPriorityBlend(const float& value)
     {
-        m_PostFilterInfo.m_fBuf1Blend = value;
-        m_PostFilterInfo.m_fBuf2Blend = value;
-        m_PostFilterInfo.m_fLastBlend = value;
-        m_PostFilterInfo.m_fFinishBlend = value;
-        m_PostFilterInfo.m_fDepthBlend = value;
-        m_PostFilterInfo.m_fColorOffsetsBlend = value;
-        m_PostFilterInfo.m_fNoiseBlend = value;
-        m_PostFilterInfo.m_fBloomBlend = value;
+        m_PostFilterInfo.m_fValue = value;
         SendUpdate();
     }
     void ZPostFilterSetEvent::GetiPrim(int32_t& value) { value = m_iPrim; }
     void ZPostFilterSetEvent::SetiPrim(const int32_t& value)
     {
         m_iPrim = value;
-        m_PostFilterInfo.m_pData = value && g_pRenderDll && g_pRenderDll->m_pPrimControl
-            ? static_cast<ZPostFilterData*>(const_cast<void*>(g_pRenderDll->m_pPrimControl->GetPrimData(value)))
-            : nullptr;
-        if (value && !m_PostFilterInfo.m_pData)
+        // PC 0x538060 retains the borrowed data while primitive zero marks the set idle.
+        if (value)
         {
-            Remove();
+            m_PostFilterInfo.m_pData = g_pRenderDll && g_pRenderDll->m_pPrimControl
+                ? static_cast<ZPostFilterData*>(const_cast<void*>(g_pRenderDll->m_pPrimControl->GetPrimData(value)))
+                : nullptr;
+            if (!m_PostFilterInfo.m_pData)
+                Remove();
         }
     }
-    void ZPostFilterSetEvent::GetfBlend(float& value) { value = m_PostFilterInfo.m_fValue; }
+    void ZPostFilterSetEvent::GetfBlend(float& value) { value = m_PostFilterInfo.m_fBuf1Blend; }
     void ZPostFilterSetEvent::SetfBlend(const float& value)
     {
-        m_PostFilterInfo.m_fValue = value;
+        m_PostFilterInfo.SetBlendValue(value);
         SendUpdate();
     }
 
@@ -1775,7 +1770,7 @@ namespace Glacier
         for (uint32_t index = 0;; ++index)
         {
             const auto* pFrame = reinterpret_cast<const PostFilterAnim_Data*>(pBytes + index * lStride);
-            if (pFrame->m_lFrames == std::numeric_limits<uint32_t>::max())
+            if (pFrame->m_lFrames >= 0x7FFFFFFFu)
                 return static_cast<float>(length);
             length = std::max(length, pFrame->m_lFrames);
         }

@@ -2,6 +2,7 @@
 
 #include <Glacier/IK/ZLNKOBJ.h>
 #include <Glacier/ZUniAssert.h>
+#include <Glacier/ZUniMemory.h>
 
 
 namespace Glacier::Locomotion
@@ -21,8 +22,10 @@ namespace Glacier::Locomotion
     int ZTransition::addSubTransition(ZAnimTemplatesNames& names, const char* pszAnimation)
     {
         ZASSERT(m_SubCount < MaxSubTransitions);
+        if (m_SubCount >= MaxSubTransitions)
+            return -1;
         const int index = m_SubCount++;
-        m_Sub[index] = new ZSubTransition();
+        m_Sub[index] = ZUniMemory::New<ZSubTransition>();
         names.FindAnimVariationHandle(m_Sub[index]->m_AnimHandle, pszAnimation);
         return index;
     }
@@ -32,6 +35,7 @@ namespace Glacier::Locomotion
     {
         m_Transition[0] = static_cast<int8_t>(from);
         m_Transition[1] = static_cast<int8_t>(to);
+        m_SubCount = 0;
         addSubTransition(names, pszAnimation);
         m_Direction = {fDirectionX, fDirectionY};
         const float length = std::sqrt(fDirectionX * fDirectionX + fDirectionY * fDirectionY);

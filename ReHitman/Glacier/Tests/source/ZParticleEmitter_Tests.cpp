@@ -220,6 +220,8 @@ namespace
             Emitter = Scheduled;
             Emitter->m_msgActivate = activate;
             PreviousGameData = g_pGameData;
+            GameData = ZUniMemory::New<TemplateGameData>();
+            g_pGameData = GameData;
         }
 
         void TearDown() override
@@ -822,12 +824,12 @@ TEST_F(ZParticleEmitterInitTest, FinishInitExpandsBoundsAroundParentCenter)
 
 TEST_F(ZParticleEmitterInitTest, TemplateNameLookupUsesRegistryAndPreservesExistingBinding)
 {
-    GameData = ZUniMemory::New<TemplateGameData>();
-    g_pGameData = GameData;
+    EXPECT_EQ(GameData->m_pParticleTemplates->Count(), 0u);
     FirstTemplate = ZUniMemory::New<ZParticleTemplate>("first-template", MakeBase());
     NextTemplate = ZUniMemory::New<ZParticleTemplate>("next-template", MakeBase());
-    GameData->m_pParticleTemplates->Add(FirstTemplate->GetRef());
-    GameData->m_pParticleTemplates->Add(NextTemplate->GetRef());
+    ASSERT_EQ(GameData->m_pParticleTemplates->Count(), 2u);
+    EXPECT_EQ(GameData->m_pParticleTemplates->GetRefNr(0), FirstTemplate->GetRef());
+    EXPECT_EQ(GameData->m_pParticleTemplates->GetRefNr(1), NextTemplate->GetRef());
 
     Emitter->SetszParticleTemplateName(ZRTString(""));
     EXPECT_EQ(Emitter->m_rParticleTemplate, 0u);
@@ -843,6 +845,32 @@ TEST_F(ZParticleEmitterInitTest, TemplateNameLookupUsesRegistryAndPreservesExist
     EXPECT_EQ(Emitter->m_rParticleTemplate, NextTemplate->GetRef());
     EXPECT_FALSE(Emitter->GetActive());
     EXPECT_EQ(Scheduled->EnableRequests, 0u);
+}
+
+TEST_F(ZParticleEmitterInitTest, ConstructedTemplateResolvesByNameAndEmitsThroughRegisteredController)
+{
+    CaptureParticles();
+    EngineData().m_rParticleControllerGeom = Controller->GetRef();
+    FirstTemplate = ZUniMemory::New<ZParticleTemplate>("Bomb_Remote_Default_Fire_01", MakeBase());
+    FirstTemplate->m_fMaxAge = 1.25f;
+    FirstTemplate->m_rNextTemplate = 0;
+    ASSERT_EQ(GameData->m_pParticleTemplates->Count(), 1u);
+    ASSERT_EQ(ZParticleTemplate::FindTemplate("Bomb_Remote_Default_Fire_01"), FirstTemplate->GetRef());
+
+    Emitter->SetszParticleTemplateName(ZRTString("Bomb_Remote_Default_Fire_01"));
+    ASSERT_EQ(Emitter->m_rParticleTemplate, FirstTemplate->GetRef());
+    Emitter->ClassInit2();
+    ASSERT_EQ(Emitter->m_rParticleController, Controller->GetRef());
+    ASSERT_EQ(Emitter->m_lParticleControllerIndex, 1u);
+    EXPECT_FLOAT_EQ(Emitter->m_fTotalLifeTime, 1.25f);
+    EXPECT_EQ(Controller->m_ParticleManager[0].pParticleTemplate, FirstTemplate->GetRef());
+
+    Emitter->m_bGlobal = true;
+    Emitter->ClassCommand(Emitter->m_msgActivate, nullptr);
+    Emitter->ClassFrameUpdate();
+    ASSERT_EQ(Controller->Count, 1u);
+    EXPECT_EQ(Controller->Emissions[0].Index, 1u);
+    ExpectVector(Controller->Emissions[0].Position, 2.0f, 3.0f, 4.0f);
 }
 
 TEST_F(ZParticleEmitterLoopTest, LoopRestartsAfterStrictDeadlineAndExpiresOnLastRestart)

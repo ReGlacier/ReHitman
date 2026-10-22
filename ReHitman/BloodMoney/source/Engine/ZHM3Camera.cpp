@@ -292,9 +292,10 @@ namespace Hitman
 
     void ZHM3Camera::GetFollowGeomRootPoint(Glacier::Vector3& vOut, bool)
     {
-        // PC 0x5DF2F0.
-        Glacier::ZGEOM* pGeom = FollowGeom();
-        pGeom->GetRootPoint(vOut);
+        // PC 0x5DF2F0 calls native slot 199 (GetFocalPoint), not GetRootPoint.
+        // For linked actors this includes head height before the camera offsets.
+        auto* pGeom = static_cast<Glacier::ZIKLNKOBJ*>(FollowGeom());
+        pGeom->GetFocalPoint(vOut);
     }
 
     void ZHM3Camera::GetCameraFocalPoint(Glacier::Vector3& vFocalPoint)
@@ -403,9 +404,10 @@ namespace Hitman
         mMat.Reset();
         vPos.Reset();
 
-        if ((m_dwSnapFlags & 0xFFu) != 0 && m_pActiveSubCamera)
+        // PC 0x5E0E20 reads +0xC4/+0xC5, not the sequence id at +0xC8.
+        if (m_bIsActive && m_pActiveSubCamera)
         {
-            if ((m_dwSnapFlags & 0x100) != 0) // PC: BYTE1 of the flags dword
+            if (m_bOverlayDisabled)
             {
                 ZASSERT(m_pBaseGeom != nullptr);
                 m_pBaseGeom->GetRootTM(mMat, vPos);
@@ -436,15 +438,15 @@ namespace Hitman
             {
                 pGameData->m_Hitman3->OnFirstPersonModeEnter();
 
-                if (m_pCameraScope)
+                if (m_pActiveSubCamera)
                 {
-                    m_pCameraScope->Deactivate();
+                    m_pActiveSubCamera->Deactivate();
                 }
 
                 m_pActiveSubCamera = m_pCamera1stPerson;
                 if (m_pCamera1stPerson)
                 {
-                    m_dwSnapFlags |= 1u;
+                    m_bIsActive = true;
                     m_pCamera1stPerson->Activate();
                     m_pCamera1stPerson->Update();
 
@@ -478,15 +480,15 @@ namespace Hitman
                 }
                 ActivateOverlay(ZHM3OverlayCameraClass::eOverlay_Sniper);
 
-                if (m_pCameraScope)
+                if (m_pActiveSubCamera)
                 {
-                    m_pCameraScope->Deactivate();
+                    m_pActiveSubCamera->Deactivate();
                 }
 
                 m_pActiveSubCamera = m_pCameraScope;
                 if (m_pCameraScope)
                 {
-                    m_dwSnapFlags |= 1u;
+                    m_bIsActive = true;
                     m_pCameraScope->Activate();
                     m_pCameraScope->Update();
 
@@ -508,15 +510,15 @@ namespace Hitman
             {
                 ActivateOverlay(ZHM3OverlayCameraClass::eOverlay_Keyhole);
 
-                if (m_pCameraObservation)
+                if (m_pActiveSubCamera)
                 {
-                    m_pCameraObservation->Deactivate();
+                    m_pActiveSubCamera->Deactivate();
                 }
 
                 m_pActiveSubCamera = m_pCameraObservation;
                 if (m_pCameraObservation)
                 {
-                    m_dwSnapFlags |= 1u;
+                    m_bIsActive = true;
                     m_pCameraObservation->Activate();
                     m_pCameraObservation->Update();
 
@@ -533,15 +535,15 @@ namespace Hitman
             {
                 ActivateOverlay(ZHM3OverlayCameraClass::eOverlay_Closet);
 
-                if (m_pCameraObservation)
+                if (m_pActiveSubCamera)
                 {
-                    m_pCameraObservation->Deactivate();
+                    m_pActiveSubCamera->Deactivate();
                 }
 
                 m_pActiveSubCamera = m_pCameraObservation;
                 if (m_pCameraObservation)
                 {
-                    m_dwSnapFlags |= 1u;
+                    m_bIsActive = true;
                     m_pCameraObservation->Activate();
                     m_pCameraObservation->Update();
 
@@ -565,15 +567,15 @@ namespace Hitman
                 const float aWinPos[4] = { 0.0f, fBar, 1.0f, 1.0f - (fBar + fBar) };
                 pCamera->SetWinPos(aWinPos);
 
-                if (m_pCameraDialog)
+                if (m_pActiveSubCamera)
                 {
-                    m_pCameraDialog->Deactivate();
+                    m_pActiveSubCamera->Deactivate();
                 }
 
                 m_pActiveSubCamera = m_pCameraDialog;
                 if (m_pCameraDialog)
                 {
-                    m_dwSnapFlags |= 1u;
+                    m_bIsActive = true;
                     m_pCameraDialog->Activate();
                     m_pCameraDialog->Update();
 
@@ -608,15 +610,15 @@ namespace Hitman
 
                 ActivateOverlay(ZHM3OverlayCameraClass::eOverlay_Binocular);
 
-                if (m_pCameraBinocular)
+                if (m_pActiveSubCamera)
                 {
-                    m_pCameraBinocular->Deactivate();
+                    m_pActiveSubCamera->Deactivate();
                 }
 
                 m_pActiveSubCamera = m_pCameraBinocular;
                 if (m_pCameraBinocular)
                 {
-                    m_dwSnapFlags |= 1u;
+                    m_bIsActive = true;
                     m_pCameraBinocular->Activate();
                     m_pCameraBinocular->Update();
 
@@ -749,6 +751,7 @@ namespace Hitman
         // Save the active sub-camera state (PC hm3camera.cpp "m_OldCameraData").
         ZASSERT(m_pBaseGeom != nullptr);
         m_pBaseGeom->GetRootTM(m_mMat, m_vPos);
+        m_eCameraMode = static_cast<int>(m_eActiveMode);
 
         if (m_pActiveSubCamera)
         {
@@ -842,7 +845,7 @@ namespace Hitman
 
         if (pGeom && (Glacier::ZLNKOBJ::m_Mask & pGeom->GetObjectId()) == Glacier::ZLNKOBJ::m_Id)
         {
-            m_pszTag = nullptr;
+            m_dwSnapFlags = 0;
 
             m_CameraCuts.m_nCount = 0;
 
@@ -880,7 +883,7 @@ namespace Hitman
             m_pCameraPositional->m_nNodeIndex = 57;
             m_pCameraPositional->m_pModeAnimation = pAnim;
             m_pCameraPositional->m_pCameraCuts = &m_CameraCuts;
-            m_pszTag = pAnim->header->m_Name;
+            m_dwSnapFlags = static_cast<Glacier::uint>(pAnim->sequenceId);
             m_pAlwaysDrawGeom = pGeom->BaseGeom();
 
             ZASSERT(m_pBaseGeom != nullptr);
@@ -913,10 +916,11 @@ namespace Hitman
     {
         // PC 0x5DF320.
         Glacier::COLI coli;
-        Glacier::ZGEOM* pFollowGeom = FollowGeom();
-        pFollowGeom->GetRootPoint(coli.lp);
+        // PC casts from the outgoing camera, not from the followed actor.
+        coli.lp.Reset();
+        m_pBaseGeom->GetRootPoint(coli.lp);
         coli.ln = {0.0f, 0.0f, 10000.0f};
-        pFollowGeom->GetRootVect(coli.ln);
+        m_pBaseGeom->GetRootVect(coli.ln);
 
         ZHM3GameData* pGameData = static_cast<ZHM3GameData*>(Glacier::g_pGameData);
         ZASSERT(pGameData->m_Hitman3 != nullptr);
@@ -926,7 +930,7 @@ namespace Hitman
         pHitmanBaseGeom->SetControl(0, lControl);
 
         const bool bHit = Glacier::g_pSysInterface->m_pEngineData->m_pRoot->ChkLineColi(
-            &coli, Glacier::GT_StdObjs, 255, -1, true, false);
+            &coli, Glacier::GT_StdObjs, 255, -1, true, true);
         pHitmanBaseGeom->SetControl(lControl, 0);
 
         m_vCurrentLookAtPoint = bHit ? coli.cp : coli.lp + coli.ln;
@@ -934,12 +938,13 @@ namespace Hitman
 
     void ZHM3Camera::AlignToLookAtPoint(const Glacier::Vector3& vLookAtPoint)
     {
-        // PC 0x5EF6B0: preserve position and rotate the camera geom toward the XZ look-at direction.
-        ZASSERT(m_pBaseGeom != nullptr);
+        // PC 0x5E4670 calls 0x5EF6B0 on Hitman, not on the camera geom.
+        auto* pHitman = static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_Hitman3;
+        ZASSERT(pHitman != nullptr);
 
         Glacier::ZMat3x3 matrix;
         Glacier::ZVector3 position;
-        m_pBaseGeom->GetRootTM(matrix, position);
+        pHitman->GetRootTM(matrix, position);
 
         Glacier::ZVector3 direction;
         Glacier::vsub(direction, vLookAtPoint, position);
@@ -948,7 +953,13 @@ namespace Hitman
         direction.z = -direction.z;
         Glacier::vnorm(direction);
         Glacier::createmat(matrix, direction, nullptr);
-        m_pBaseGeom->SetRootTM(matrix, position);
+        // PC 0x428BB0, followed by native slot 170 (SetRootTMParent).
+        Glacier::vcross(matrix.data, matrix.data + 6, matrix.data + 3);
+        Glacier::vnorm(matrix.data);
+        Glacier::vcross(matrix.data + 6, matrix.data + 3, matrix.data);
+        Glacier::vnorm(matrix.data + 6);
+        Glacier::vcross(matrix.data + 3, matrix.data, matrix.data + 6);
+        pHitman->SetRootTMParent(matrix.data, position.Get());
     }
 
     void ZHM3Camera::RejectCameraReferenceRead(Glacier::ZGEOMREF&)

@@ -4,6 +4,7 @@
 #include <Glacier/Geom/ZBaseGeom.h>
 #include <Glacier/Geom/ZCAMERA.h>
 #include <Glacier/Geom/ZGROUP.h>
+#include <Glacier/Geom/ZLIGHT.h>
 #include <Glacier/RTP/VirtualTables.h>
 #include <Glacier/Serializer/ISerializerStream.h>
 #include <Glacier/System/ZSysInterface.h>
@@ -12,15 +13,6 @@
 
 namespace Glacier
 {
-    namespace
-    {
-        void CallParamSetter(ZGEOM* pGeom, size_t slot, float value)
-        {
-            using Setter = void(__thiscall*)(ZGEOM*, float);
-            void** vtable = *reinterpret_cast<void***>(pGeom);
-            reinterpret_cast<Setter>(vtable[slot])(pGeom, value);
-        }
-    }
 
     ZParamAnim::ZParamAnim()
         : m_bDelete(false),
@@ -148,10 +140,12 @@ namespace Glacier
         }
 
         float value = 0.0f;
+        // PC slots 122/120 name SetFOV/SetMultiplier on their respective
+        // classes. Use typed virtual dispatch: project vtable indices differ.
         if (m_RunParamAnim.Key(0x100001, value))
-            CallParamSetter(m_pBaseGeom, 122, value * 57.295776f);
+            static_cast<ZCAMERA*>(m_pBaseGeom)->SetFOV(value * 57.295776f);
         if (m_RunParamAnim.Key(0x100002, value))
-            CallParamSetter(m_pBaseGeom, 120, value);
+            static_cast<ZLIGHT*>(m_pBaseGeom)->SetMultiplier(value);
     }
 
     // PC 0x53EAE0.

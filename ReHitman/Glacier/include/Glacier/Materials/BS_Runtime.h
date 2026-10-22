@@ -165,7 +165,9 @@ namespace Glacier::BS_Runtime
         TStringPropertyID GetStringPropertyId(const char* psPropName);
         TScenePropertyID GetScenePropertyId(const char* psPropName);
         TAudioPropertyID GetAudioPropertyId(const char* psPropName);
+        ZREF GetSceneResourceProperty(TMaterialDescID lMaterialDescId, TScenePropertyID lScenePropId);
         ZREF GetSceneResourceProperty(TMaterialDescID lMaterialDescId, TScenePropertyID lScenePropId, TEnumID lEnumId);
+        int GetAudioResourceProperty(TMaterialDescID lMaterialDescId, TAudioPropertyID lAudioPropId);
         int GetAudioResourceProperty(TMaterialDescID lMaterialDescId, TAudioPropertyID lAudioPropId, TEnumID lEnumId);
 
         template <typename T>

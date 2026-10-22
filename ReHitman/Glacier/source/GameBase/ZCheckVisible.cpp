@@ -12,6 +12,7 @@
 #include <Glacier/IK/ZCTRLIKLNKOBJ.h>
 #include <Glacier/IK/ZLNKWHANDS.h>
 #include <Glacier/GameBase/ZPlayer.h>
+#include <Glacier/GameBase/ZActor.h>
 #include <Glacier/Physics/COLI.h>
 #include <Glacier/Render/Debug/ZDrawDebugRender.h>
 #include <Glacier/ZSTL/ZMath.h>
@@ -519,6 +520,7 @@ namespace Glacier
         seer.fLastTimeFraction = 0.0f;
         seer.vOffset = ZVector3(0.0f, 0.0f, 0.0f);
         if (pSeer->IsDerivedFrom<ZCTRLIKLNKOBJ>()) seer.lFlag |= 1u;
+        if (pSeer->IsDerivedFrom<ZActor>()) seer.lFlag |= 2u;
         if (pSeer->IsDerivedFrom<ZPlayer>()) seer.lFlag |= 4u;
         return m_iNumSeers++;
     }

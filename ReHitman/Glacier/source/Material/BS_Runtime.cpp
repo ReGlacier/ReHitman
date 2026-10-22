@@ -216,12 +216,30 @@ namespace Glacier::BS_Runtime
         return { lId };
     }
 
+    // PC 0x4F5D00 -> 0x4659C0: scalar scene properties do not take an enum index.
+    ZREF ZMaterialDescriptionDB::GetSceneResourceProperty(TMaterialDescID lMaterialDescId, TScenePropertyID lScenePropId)
+    {
+        if (lMaterialDescId.m_Value)
+            return *GetProperty<ZREF>(EPropertyType::PT_ResID_Scene, lMaterialDescId.m_Value, lScenePropId.m_Value);
+
+        return 0;
+    }
+
     ZREF ZMaterialDescriptionDB::GetSceneResourceProperty(TMaterialDescID lMaterialDescId, TScenePropertyID lScenePropId, TEnumID lEnumId)
     {
         if (lMaterialDescId.m_Value)
         {
             return *GetProperty<ZREF>(EPropertyType::PT_ResID_Scene, lMaterialDescId.m_Value, lScenePropId.m_Value, lEnumId.m_Value);
         }
+
+        return 0;
+    }
+
+    // PC 0x51F080 -> 0x4659C0: SoundMaterial is a scalar audio property.
+    int ZMaterialDescriptionDB::GetAudioResourceProperty(TMaterialDescID lMaterialDescId, TAudioPropertyID lAudioPropId)
+    {
+        if (lMaterialDescId.m_Value)
+            return *GetProperty<int>(EPropertyType::PT_ResID_Audio, lMaterialDescId.m_Value, lAudioPropId.m_Value);
 
         return 0;
     }

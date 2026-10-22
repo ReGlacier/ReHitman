@@ -13,17 +13,20 @@
 #include <Glacier/Geom/ZGeomEventList.h>
 #include <Glacier/Items/ZItem.h>
 #include <Glacier/Items/ZItemTemplate.h>
+#include <Glacier/Materials/BS_Runtime.h>
 #include <Glacier/ResourceCollection.h>
 #include <Glacier/RTP/PropertyTypes.h>
 #include <Glacier/RTP/VirtualTables.h>
 #include <Glacier/ZAction.h>
 #include <Glacier/ZActionController.h>
 #include <Glacier/Geom/ZLIST.h>
+#include <Glacier/Geom/ZROOM.h>
 #include <Glacier/ZSTL/StringUtils.h>
 
 #include <Glacier/System/CConfiguration.h>
 #include <Glacier/ZMessageResolver.h>
 #include <Tests/EngineFixture.h>
+#include <cstddef>
 #include <type_traits>
 
 namespace
@@ -55,6 +58,25 @@ namespace
         T Previous;
     };
 
+    struct DiscoveryMaterialStream
+    {
+        BS_Runtime::SRoot Root{};
+        BS_Runtime::ZArray<BS_Runtime::SMaterialDef> Materials{};
+        BS_Runtime::ZArray<BS_Runtime::SPropertyDef> Properties{};
+        BS_Runtime::ZArray<BS_Runtime::SEnumDef> Enums{};
+        BS_Runtime::ZStringDB Strings{};
+        BS_Runtime::ZStream Data{};
+
+        DiscoveryMaterialStream()
+        {
+            Root.m_MaterialDefinition.Offset = offsetof(DiscoveryMaterialStream, Materials);
+            Root.m_PropertyDefinition.Offset = offsetof(DiscoveryMaterialStream, Properties);
+            Root.m_EnumDefinition.Offset = offsetof(DiscoveryMaterialStream, Enums);
+            Root.m_StringDB.Offset = offsetof(DiscoveryMaterialStream, Strings);
+            Root.m_MaterialData.Offset = offsetof(DiscoveryMaterialStream, Data);
+        }
+    };
+
     class DependencyGame final : public ZGameData
     {
     public:
@@ -69,6 +91,25 @@ namespace
         ZItemTemplate* GetItemTemplate() override { ++TemplateQueries; return Template; }
         ZItemTemplate* Template = nullptr;
         int TemplateQueries = 0;
+    };
+    // Exercise the real discovery/message path without requiring a level, skeleton
+    // or weapon template. Only the receiver's operation-permission reply is a probe.
+    class DiscoveryReceiver final : public ZLNKWHANDS
+    {
+    public:
+        using ZLNKWHANDS::ZLNKWHANDS;
+        int32_t ClassCommand(ZMSGID message, void* data) override
+        {
+            if (ZAction::s_msgCanOperateObject == message)
+            {
+                ++RangeQueries;
+                *static_cast<void**>(data) = reinterpret_cast<void*>(uintptr_t{InRange ? 1u : 0u});
+                return 0;
+            }
+            return ZLNKWHANDS::ClassCommand(message, data);
+        }
+        bool InRange = true;
+        int RangeQueries = 0;
     };
     class AttachmentProbe final : public ZAttachGeomToBone
     {
@@ -186,6 +227,18 @@ namespace
             }
             return controller;
         }
+        DiscoveryMaterialStream MaterialStream;
+        BS_Runtime::ZMaterialDescriptionDB MaterialDatabase;
+        ScopedValue<BS_Runtime::ZMaterialDescriptionDB*> Materials{
+            BS_Runtime::ZMaterialDescriptionDB::m_Instance, BS_Runtime::ZMaterialDescriptionDB::m_Instance};
+        ScopedValue<TScenePropertyID> ContactDust{ZIKLNKOBJ::ContactDepris, ZIKLNKOBJ::ContactDepris};
+        ScopedValue<TAudioPropertyID> ContactSound{
+            ZLNKWHANDS::m_MaterialProperty_SoundContact, ZLNKWHANDS::m_MaterialProperty_SoundContact};
+        ScopedValue<TAudioPropertyID> SoundMaterial{
+            ZLNKWHANDS::m_MaterialProperty_SoundMaterial, ZLNKWHANDS::m_MaterialProperty_SoundMaterial};
+        ScopedValue<ZMSGID> CutSequenceEnd{ZLNKWHANDS::s_msgCutSequenceEnd, ZLNKWHANDS::s_msgCutSequenceEnd};
+        ScopedValue<bool> StaticAnims{
+            ZLNKWHANDS::bInitializedStaticAnimsZLNKWHANDS, ZLNKWHANDS::bInitializedStaticAnimsZLNKWHANDS};
         ZGeomBuffer* PreviousBuffer = nullptr;
         ZEventBuffer* PreviousEvents = nullptr;
         ZGeomEventListBuffers* PreviousLists = nullptr;
@@ -205,6 +258,159 @@ namespace
         ZBaseConRout* Events[12]{};
         int EventCount = 0;
     };
+
+    TEST_F(GuiDependencyTest, CurrentControllerCreationInitializesOwningGeometryAndActionDependencies)
+    {
+        ScopedValue<ZGEOM::EStatus> geomStatus(ZGEOM::m_PreferedStatus, ZGEOM::STATUS_OK);
+        ScopedValue<ZEventBase::EStatus> eventStatus(ZEventBase::m_DefaultStatus, ZEventBase::STATUS_OK);
+        auto* root = MakeGeom<ZROOM>();
+        ScopedValue<ZROOM*> sceneRoot(EngineData().m_pRoot, root);
+        struct CreatedChildren
+        {
+            ZROOM* Root;
+            ~CreatedChildren()
+            {
+                while (Root->m_pGroupFirst)
+                    Root->m_pGroupFirst->GetGeom()->Delete();
+            }
+        } children{root};
+
+        EXPECT_EQ(ZActionController::GetCurrentController(false), nullptr);
+        auto* controller = ZActionController::GetCurrentController(true);
+        ASSERT_NE(controller, nullptr);
+        auto* owner = controller->GetGeom();
+        ASSERT_NE(owner, nullptr);
+        EXPECT_TRUE(owner->IsDerivedFrom<ZLIST>());
+        EXPECT_EQ(owner->Parent(), root);
+        EXPECT_TRUE(owner->IsInitialized());
+        EXPECT_EQ(owner->m_eStatus, ZGEOM::STATUS_OK);
+        EXPECT_EQ(EngineData().GetSceneVar("rActionController"), controller->GetRef());
+        EXPECT_EQ(EngineData().GetSceneVar("rActionControllerGeom"), owner->GetRef());
+        EXPECT_NE(controller->m_msgAddEvaluator, 0);
+        EXPECT_NE(controller->m_msgRemoveEvaluator, 0);
+        EXPECT_EQ(controller->m_lRoutCases, 0x30u);
+        EXPECT_EQ(controller->m_lEventLists & 0x18u, 0x10u);
+        EXPECT_EQ(ZActionController::GetCurrentController(false), controller);
+        EXPECT_EQ(ZActionController::GetCurrentController(true), controller);
+        EXPECT_EQ(root->m_NrAttachGeom, 1u);
+
+        auto* action = static_cast<ZAction*>(owner->AddEvent("ZGEOM_Action"));
+        ASSERT_NE(action, nullptr);
+        EXPECT_TRUE(action->m_bIsInitialized);
+        EXPECT_TRUE(controller->m_DistCheck.Exists(action->GetRef()));
+        controller->AddEvaluator(root->GetRef());
+        ASSERT_EQ(controller->m_iEvaluators, 1);
+        ASSERT_NE(controller->m_apDistCheck[0], nullptr);
+        EXPECT_EQ(controller->m_apDistCheck[0]->GetOtherObj(), root->GetRef());
+        EXPECT_TRUE(controller->m_apDistCheck[0]->Exists(action->GetRef()));
+    }
+
+    TEST_F(GuiDependencyTest, ActionControllerAliasesRequestNativeFrameUpdatesAndCommands)
+    {
+        for (const char* alias : {"ActionController", "ZLIST_ActionController"})
+        {
+            auto* producer = ZBaseConRout::GetFactory().Find(alias);
+            ASSERT_NE(producer, nullptr);
+            EXPECT_EQ(producer->m_lRoutCases, 0x30u); // PC 0x73DD60.
+            EXPECT_EQ(producer->m_lPrio, 0);
+            EXPECT_EQ(producer->m_lSize, sizeof(ZActionController));
+            auto* controller = MakeEvent<ZActionController>(alias);
+            ASSERT_NE(controller, nullptr);
+            EXPECT_EQ(controller->m_lRoutCases, 0x30u);
+        }
+    }
+
+    TEST_F(GuiDependencyTest, ActionControllerScheduledScanRegistersPickupAndDoorCandidates)
+    {
+        ScopedValue<ZGEOM::EStatus> geomStatus(ZGEOM::m_PreferedStatus, ZGEOM::STATUS_OK);
+        ScopedValue<ZEventBase::EStatus> eventStatus(ZEventBase::m_DefaultStatus, ZEventBase::STATUS_OK);
+        ScopedValue<uint32_t> linkedId(ZLNKWHANDS::m_Id, 0x11u);
+        ScopedValue<uint32_t> ikId(ZIKLNKOBJ::m_Id, 0x10u);
+        ScopedValue<uint32_t> ikMask(ZIKLNKOBJ::m_Mask, 0xF0u);
+        ScopedValue<uint32_t> playerId(ZPlayer::m_Id, 0x20u);
+        ScopedValue<uint32_t> playerMask(ZPlayer::m_Mask, 0xF0u);
+        ScopedValue<uint32_t> itemId(ZItem::m_Id, 0x30u);
+        ScopedValue<uint32_t> itemMask(ZItem::m_Mask, 0xF0u);
+        auto* root = MakeGeom<ZROOM>();
+        ScopedValue<ZROOM*> sceneRoot(EngineData().m_pRoot, root);
+        struct CreatedChildren
+        {
+            ZROOM* Root;
+            ~CreatedChildren()
+            {
+                while (Root->m_pGroupFirst)
+                    Root->m_pGroupFirst->GetGeom()->Delete();
+            }
+        } children{root};
+        auto* controller = ZActionController::GetCurrentController(true);
+        ASSERT_NE(controller, nullptr);
+        // Linked-object constructors resolve material property IDs even though this
+        // test never plays footsteps. Keep the database alive through geom teardown.
+        MaterialDatabase.Init(reinterpret_cast<uint8_t*>(&MaterialStream));
+        BS_Runtime::ZMaterialDescriptionDB::m_Instance = &MaterialDatabase;
+        auto* receiver = MakeGeom<DiscoveryReceiver>();
+        ASSERT_TRUE(receiver->IsDerivedFrom<ZIKLNKOBJ>());
+        ASSERT_FALSE(receiver->IsDerivedFrom<ZPlayer>());
+        receiver->BaseGeom()->m_mMat.Reset();
+        receiver->BaseGeom()->m_vPos = ZVector3(0.0f);
+        controller->AddEvaluator(receiver->GetRef());
+        ScopedValue<ZEventBase*> onlyController(EngineData().m_pOnlyEventUpdate, controller);
+        ScopedValue<bool> unpaused(EngineData().m_bPause, false);
+        ZAction* actions[2]{};
+        ZGEOM* owners[2]{};
+        const EActionType types[2]{AT_PICKUP, AT_OPERATEDOOR};
+        for (int i = 0; i != 2; ++i)
+        {
+            owners[i] = MakeGeom<ZGROUP>();
+            owners[i]->BaseGeom()->m_mMat.Reset();
+            owners[i]->BaseGeom()->m_vPos = ZVector3(0.0f);
+            actions[i] = static_cast<ZAction*>(owners[i]->AddEvent("Action"));
+            ASSERT_NE(actions[i], nullptr);
+            actions[i]->m_eType = types[i];
+            ASSERT_TRUE(actions[i]->m_bIsMaster);
+            ASSERT_TRUE(controller->m_apDistCheck[0]->Exists(actions[i]->GetRef()));
+            ASSERT_NE(actions[i]->m_lActionControl & 2u, 0u);
+        }
+        ASSERT_EQ(receiver->GetNearItems(), nullptr);
+        // Dispatch normally: do not call controller FrameUpdate, action range
+        // updates, AddNearItem or menu-entry insertion directly.
+        EngineData().m_EventList.FrameUpdate();
+        EngineData().m_EventList.FrameUpdate();
+        ASSERT_NE(receiver->GetNearItems(), nullptr);
+        EXPECT_EQ(receiver->GetNearItems()->Count(), 2);
+        EXPECT_EQ(receiver->RangeQueries, 2);
+        for (int i = 0; i != 2; ++i)
+        {
+            EXPECT_TRUE(receiver->GetNearItems()->Exists(owners[i]->GetRef()));
+            EXPECT_EQ(actions[i]->m_lActionControl & 2u, 0u);
+            EXPECT_EQ(actions[i]->m_NearObjects.Count(), 1u);
+            ActionArray* list = nullptr;
+            owners[i]->SendCommand(static_cast<ZMSGID>(EngineData().RegisterZMsg(
+                "Action_GetActionList", 0, __FILE__, __LINE__)), &list, receiver);
+            ASSERT_NE(list, nullptr);
+            ASSERT_EQ(list->Count(), 1u);
+            EXPECT_EQ(*list->Get(0), actions[i]);
+        }
+        receiver->InRange = false;
+        {
+            ScopedValue<bool> paused(EngineData().m_bPause, true);
+            EngineData().m_EventList.FrameUpdate();
+            EXPECT_EQ(receiver->RangeQueries, 2);
+            EXPECT_EQ(receiver->GetNearItems()->Count(), 2);
+        }
+        EngineData().m_EventList.FrameUpdate();
+        EngineData().m_EventList.FrameUpdate();
+        EXPECT_EQ(receiver->GetNearItems()->Count(), 0);
+        for (auto* action : actions)
+        {
+            EXPECT_NE(action->m_lActionControl & 2u, 0u);
+            EXPECT_EQ(action->m_NearObjects.Count(), 0u);
+        }
+        receiver->InRange = true;
+        EngineData().m_EventList.FrameUpdate();
+        EngineData().m_EventList.FrameUpdate();
+        EXPECT_EQ(receiver->GetNearItems()->Count(), 2);
+    }
 
     TEST_F(GuiDependencyTest, BothEventFactoryAliasesRetainNativeExtentAndMetadata)
     {

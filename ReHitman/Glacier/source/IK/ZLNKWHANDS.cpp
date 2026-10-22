@@ -28,12 +28,15 @@
 #include <Glacier/Audio/ZSoundObject.h>
 #include <Glacier/Geom/ZGROUP.h>
 #include <Glacier/Animation/Model.h>
+#include <Glacier/Animation/Header.h>
 #include <Glacier/Com/CCom.h>
 #include <Glacier/ZSTL/REFTAB32.h>
 #include <Glacier/Geom/ZTreeGroup.h>
 #include <Glacier/Geom/ZROOM.h>
 #include <Glacier/Physics/COLI.h>
 #include <Glacier/Physics/ZCollisionBase.h>
+#include <Glacier/Physics/SRigidBodyVelocity.h>
+#include <BloodMoney/Game/Physics/CRigidBody.h>
 
 #include <cmath>
 #include <cstring>
@@ -281,7 +284,7 @@ namespace Glacier
     {
         ZItem* pItem = nullptr;
         ZREF rItem = 0;
-        ZGEOM* pItemOwner = nullptr;
+        ZItemTemplate* pItemTemplate = nullptr;
 
         const bool hasItemArgument = m_msgDropItem == Msg
             || m_msgUseItem == Msg
@@ -294,7 +297,7 @@ namespace Glacier
             rItem = CComRead(pCom, "rItem");
             pItem = geom_cast<ZItem>(ZGEOM::RefToPtr(rItem));
             if (pItem)
-                pItemOwner = pItem->GetItemOwner();
+                pItemTemplate = pItem->GetItemTemplate();
 
             if (m_msgCanPickupItem == Msg)
                 pCom->SetVal("lGrey", 1);
@@ -336,7 +339,10 @@ namespace Glacier
         else if (m_msgLeaveItemRange == Msg)
             RemoveNearItem(static_cast<ZREF>(reinterpret_cast<uintptr_t>(pData)));
 
-        if ((m_msgPickupItem == Msg || m_msgCanPickupItem == Msg) && pItemOwner && pItemOwner->IsInitialized())
+        // PC 0x51DFB0, byte slots 0x274/0x27C: query the template and its hands,
+        // not its owner. Ground items legitimately have no owner.
+        if ((m_msgPickupItem == Msg || m_msgCanPickupItem == Msg)
+            && pItemTemplate && pItemTemplate->GetItemHands() != IH_NONE)
         {
             ZMat3x3 itemMat;
             ZVector3 itemPos;
@@ -451,7 +457,7 @@ namespace Glacier
             Reload(pItem);
         }
 
-        if (!pItemOwner)
+        if (!pItemTemplate)
             ZGEOM::ClassCommand(Msg, pData);
         return 0;
     }
@@ -1049,14 +1055,66 @@ namespace Glacier
             m_bAimInPosition = true;
 
         ZVector3 target;
-        if (!GetAimTarget(target))
+        if (auto* geom = ZGEOM::RefToPtr(m_AimTarget.Geom()))
+        {
             target.Reset();
+            if (auto* linked = geom_cast<ZIKLNKOBJ>(geom))
+            {
+                ZMat3x3 matrix;
+                ZVector3 position;
+                const int bone = linked->GetBoneNrFromId(static_cast<uint8_t>(m_AimTarget.BoneId()));
+                if (!linked->GetIKBoneMatPos(bone, matrix, position))
+                {
+                    linked->GetFocusMatPos(matrix, position);
+                    position.y += 30.0f;
+                }
+                linked->GetRootMatPos(matrix, position);
+                target = position;
+            }
+            else
+                geom->GetRootPoint(target);
+
+            const int32_t phaseTicks = static_cast<int32_t>(
+                static_cast<uint32_t>(g_pSysInterface->FrameTime.secs) * 2u);
+            const double phase = static_cast<double>(phaseTicks) * TIMETYPE::kInvTPS;
+            ZVector3 sway(static_cast<float>(std::cos(phase) * 10.0),
+                static_cast<float>(std::sin(phase) * 30.0 + 10.0), 0.0f);
+            geom->BaseGeom()->ParentGroup()->GetRootVect(sway);
+            vadd(target, sway);
+        }
+        else
+        {
+            // PC UpdateAimTarget consumes the point already stored in root space.
+            target = m_AimTarget.m_vTarget;
+        }
 
         auto* pWeapon = GetRHandWeapon();
         if (!pWeapon)
             pWeapon = GetLHandWeapon();
         if (pWeapon)
             pWeapon->SetTarget(&target);
+
+        Animation::Header* recoil = nullptr;
+        uint32_t extraFlags = 0;
+        auto* hold = GetAimAnim(&recoil, extraFlags);
+        float recoilAngle = 0.0f;
+        if (m_fRecoil != 0.0f)
+        {
+            if (auto* right = GetRHandWeapon())
+                recoilAngle = right->GetWeaponTemplate()->GetRecoil() * m_fRecoil * 0.1f;
+            if (recoil)
+            {
+                m_fRecoil -= g_pSysInterface->DeltaFrameTime * 25.0f / (recoil->m_Frames - 1);
+                if (m_fRecoil < 0.0f)
+                    m_fRecoil = 0.0f;
+            }
+            else
+            {
+                m_fRecoil *= 1.0f - g_pSysInterface->DeltaFrameTime * 23.999998f;
+                if (m_fRecoil < 0.1f)
+                    m_fRecoil = 0.0f;
+            }
+        }
 
         if (!m_bCutSequence)
         {
@@ -1066,8 +1124,41 @@ namespace Glacier
             m_pBoneModify->m_vAimTarget = localTarget;
         }
 
-        m_Model->m_Targets[1].m_Pos2 = target;
-        m_Model->m_Targets[1].m_Data[4] = m_fRecoil;
+        if (CurrentLnkActionId() != 13 && hold)
+        {
+            ZASSERT(hold->m_Frames <= 15);
+            int slot = 0;
+            while (slot < 4 && (m_Model->m_ActiveAnims[slot].mode & 7) != 0
+                && m_Model->m_ActiveAnims[slot].header != hold)
+                ++slot;
+            if (slot < 4)
+            {
+                auto& animation = m_Model->m_ActiveAnims[slot];
+                animation.header = hold;
+                animation.frame = 0.0f;
+                animation.mode = extraFlags | 0x10802;
+                animation.blend = m_pBoneModify->m_fAimBlendSpeed * 25.0f;
+                m_Model->m_Targets[3].m_Data[4] = 0.0f;
+                if (IsDerivedFrom<ZPlayer>() && (extraFlags & 0x2000000u) == 0)
+                {
+                    ZMat3x3 cameraMatrix;
+                    ZVector3 cameraPosition;
+                    static_cast<ZPlayer*>(this)->GetCameraOrientation(cameraMatrix, cameraPosition);
+                    m_Model->m_AimDir = cameraMatrix.ZAxis() * -1.0f;
+                }
+                auto& aim = m_Model->m_Targets[1];
+                aim.m_Pos2 = target;
+                aim.m_Data[4] = recoilAngle;
+                aim.m_Data[5] = 0.0f;
+                const uint32_t mode = IsFirstPersonCamera() ? 2u : 0u;
+                std::memcpy(&aim.m_Data[3], &mode, sizeof(mode));
+                if (m_fRecoil != 0.0f && recoil)
+                {
+                    animation.header = recoil;
+                    animation.frame = (recoil->m_Frames - 1) * (1.0f - m_fRecoil);
+                }
+            }
+        }
         m_AimTarget.CallBackIfTime(this);
         return m_bAimInPosition;
     }
@@ -1341,6 +1432,41 @@ namespace Glacier
         vmmul(itemCenter, pItem->BaseGeom()->m_vCen, itemMat);
         itemPos -= itemCenter;
         pItem->SetRootTM(itemMat, itemPos);
+
+        // PC 0x51E7A0: placement alone leaves an ownerless, stationary item.
+        auto* itemTemplate = pItem->GetItemTemplate();
+        if (!bAddRigidBody)
+            return;
+        auto* rigidBody = static_cast<Hitman::CRigidBody*>(pItem->AddEvent("ZGEOM_QRigidBody"));
+        if (!rigidBody)
+            return;
+        auto* engineData = g_pSysInterface->m_pEngineData;
+        if (itemTemplate)
+        {
+            auto material = itemTemplate->GetMaterial();
+            rigidBody->Call(32, &material, engineData->RegisterZMsg("SetMaterial", 0, __FILE__, __LINE__));
+            bool sendImpact = itemTemplate->m_bSendImpactEvent;
+            if (!sendImpact)
+                rigidBody->Call(32, &sendImpact, engineData->RegisterZMsg("SendImpactEvent", 0, __FILE__, __LINE__));
+        }
+        rigidBody->m_bDoNotAddSoundEvent = bSilent;
+
+        SRigidBodyVelocity velocity;
+        pItem->GetRootTM(velocity.m_mOldMat, velocity.m_vOldPos);
+        velocity.m_mMat = velocity.m_mOldMat;
+        ZVector3 axis;
+        axis.x = g_pSysInterface->FRand1(const_cast<char*>(__FILE__), __LINE__);
+        axis.y = g_pSysInterface->FRand1(const_cast<char*>(__FILE__), __LINE__);
+        axis.z = g_pSysInterface->FRand1(const_cast<char*>(__FILE__), __LINE__);
+        if (vnorm(axis) < 0.00012207031f)
+            axis = ZVector3(1.0f, 0.0f, 0.0f);
+        ZMat3x3 rotation;
+        mrotaxis(rotation.data, 5.0f, axis.x, axis.y, axis.z);
+        mmmul(velocity.m_mMat.data, rotation.data);
+        velocity.m_vPos = velocity.m_vOldPos;
+        velocity.m_fTime = 0.017999999f;
+        // SetVelocity enables the real particle body; no extra Activate/reset here.
+        rigidBody->Call(32, &velocity, engineData->RegisterZMsg("SetVelocity", 0, __FILE__, __LINE__));
     }
 
     ZIKHAND* ZLNKWHANDS::GetRHand()
@@ -1665,7 +1791,7 @@ namespace Glacier
                 pSound->m_lChainIdxDontPlayIn = 0;
             }
 
-            ZUniMemory::Delete(pSound);
+            ZSoundObject::DestroyAndRelease(pSound);
         }
 
         m_rSpeechSound = 0;
@@ -1693,8 +1819,13 @@ namespace Glacier
         if (!m_SoundMappingMaterial || m_MaterialProperty_SoundMaterial.m_Value <= 0)
             return 0;
 
-        const int soundMaterial = BS_Runtime::ZMaterialDescriptionDB::Instance().GetAudioResourceProperty(
-            m_ContactMaterialDescID, m_MaterialProperty_SoundMaterial, TEnumID{0});
+        // PC 0x51F832 reads scalar SoundMaterial without an enum lookup.
+        const int soundMaterial = m_ContactMaterialDescID.m_Value
+            ? *BS_Runtime::ZMaterialDescriptionDB::Instance().GetProperty<int>(
+                BS_Runtime::PT_ResID_Audio,
+                m_ContactMaterialDescID.m_Value,
+                m_MaterialProperty_SoundMaterial.m_Value)
+            : 0;
         int soundIndex = static_cast<int>(pSoundDll->GetMapping(m_SoundMappingMaterial, soundMaterial));
         if (!soundIndex)
             return 0;

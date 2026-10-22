@@ -31,6 +31,20 @@ namespace Hitman
     RE_VERIFY_OFFSET(SDualWeapons, m_nRightAmmo, 0xC);
     RE_VERIFY_OFFSET(SDualWeapons, m_nLeftAmmo, 0x10);
 
+    // PC 0x618910. The event owns the list; the inventory base only caches its address.
+    void ZHM3Inventory::InitInventory()
+    {
+        auto* hitman = static_cast<ZHitman3*>(this);
+        auto* inventory = hitman->FindEvent("Inventory");
+        if (!inventory)
+            inventory = hitman->AddEvent("ZGEOM_Inventory");
+        m_pInventoryEvent = static_cast<CInventory*>(inventory);
+        m_pWeaponsGroup = static_cast<Glacier::ZGROUP*>(Glacier::ZGEOM::RefToPtr(
+            Glacier::g_pSysInterface->m_pEngineData->GetSceneVar("WeaponsGroup")));
+        ZASSERT(CInventory::m_msgGetInventoryListPtr);
+        hitman->SendCommand(CInventory::m_msgGetInventoryListPtr, &m_pInventory, nullptr);
+    }
+
     // PC 0x5EC070.
     void ZHitman3::CancelSuitcasePackUnpack()
     {

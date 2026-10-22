@@ -1,5 +1,14 @@
 #include <Glacier/Render/Draw/ZRenderDraw.h>
 #include <Glacier/Render/Entry/ZRenderEntryBones.h>
+#include <Glacier/Render/Entry/SRenderEntryNotifyInfo.h>
+#include <Glacier/Render/Material/ZRenderMaterialBuffer.h>
+#include <Glacier/Render/Material/ZRenderMaterialInstance.h>
+#include <Glacier/Render/Object/ZRenderObject.h>
+#include <Glacier/Render/Object/ZRenderObjectInstance.h>
+#include <Glacier/Render/Prim/EPrimType.h>
+#include <Glacier/Render/Prim/SPrimObjectHeader.h>
+#include <Glacier/Render/Prim/ZPrimAccessOldMeshD3D.h>
+#include <Glacier/Render/ZRender.h>
 #include <Glacier/Render/Prim/ZPrimControlWintel.h>
 #include <Glacier/Render/Prim/SBoneDefinition.h>
 #include <Glacier/Render/ZRenderBaseDll.h>
@@ -11,6 +20,9 @@
 #include <Glacier/Geom/ZGROUP.h>
 #include <Glacier/IK/ZLNKOBJ.h>
 #include <Glacier/IK/ZBoneModifyBase.h>
+#include <Glacier/Debug/ZMemReadOut.h>
+#include <Glacier/System/ZSysMem.h>
+#include <Glacier/ZSTL/ZRTStringObject.h>
 #include <Glacier/ZUniMemory.h>
 #include <Tests/EngineFixture.h>
 #include <gtest/gtest.h>
@@ -529,4 +541,343 @@ TEST_F(ZRenderDrawAttachmentTest, InheritedPartHookLeavesMatrixUntouchedWithExpl
 
     EXPECT_EQ(matrix.m0, original.m0);
     EXPECT_EQ(matrix.p0, original.p0);
+}
+
+namespace
+{
+    struct AttachLifecycleCounts
+    {
+        uint32_t Created = 0;
+        uint32_t Destroyed = 0;
+        uint32_t Drawn = 0;
+    };
+
+    // Only the GPU boundary is replaced. Entry creation, attachment dispatch,
+    // object ownership, command payloads and deferred deletion stay production code.
+    class AttachLifecycleInstance final : public ZRenderObjectInstance
+    {
+    public:
+        AttachLifecycleInstance(ZRenderObject* object, ZBaseGeom* base, AttachLifecycleCounts& counts)
+            : ZRenderObjectInstance(object, base), Counts(counts) { ++Counts.Created; }
+        ~AttachLifecycleInstance() override { ++Counts.Destroyed; }
+        void Draw(ZRenderContext*) override { ++Counts.Drawn; }
+    private:
+        AttachLifecycleCounts& Counts;
+    };
+
+    class AttachLifecycleObject final : public ZRenderObject
+    {
+    public:
+        AttachLifecycleObject(const ZPrimHandle& prim, ZRenderMaterialInstance* material,
+                              AttachLifecycleCounts& counts)
+            : ZRenderObject(prim, material), Counts(counts) {}
+        ZRenderObjectInstance* CreateInstance(ZBaseGeom* base) override
+        {
+            return ZUniMemory::New<AttachLifecycleInstance>(this, base, Counts);
+        }
+    private:
+        AttachLifecycleCounts& Counts;
+    };
+
+    class AttachLifecycleMaterial final : public ZRenderMaterialInstance
+    {
+    public:
+        explicit AttachLifecycleMaterial(AttachLifecycleCounts& counts)
+            : ZRenderMaterialInstance("attach lifecycle", nullptr, nullptr, 37u), Counts(counts)
+        {
+            m_lLayerMask = 1;
+        }
+        void Begin(ZRenderContext*) override {}
+        void Draw(ZRenderObjectInstance** objects, uint32_t count, ZRenderContext* context) override
+        {
+            for (uint32_t i = 0; i < count; ++i) objects[i]->Draw(context);
+        }
+        void End() override {}
+        ZRenderObject* CreateRenderObject(const ZPrimHandle& prim) override
+        {
+            return ZUniMemory::New<AttachLifecycleObject>(prim, this, Counts);
+        }
+        void FreeRenderObject(ZRenderObject* object) override { ZUniMemory::Delete(object); }
+    private:
+        AttachLifecycleCounts& Counts;
+    };
+
+    class AttachLifecycleMaterialBuffer final : public ZRenderMaterialBuffer
+    {
+    public:
+        ZRenderMaterialInstance* GetMaterialInstance(uint32_t id) override
+        {
+            return Material && id == Material->m_lMaterialId ? Material : nullptr;
+        }
+        uint32_t CreateMaterialInstanceSprite(uint32_t, uint32_t, uint32_t) override { return 0; }
+        uint32_t GetTextureFromMaterial(uint32_t, const char*) override { return 0; }
+        uint32_t GetAllTexturesFromMaterial(uint32_t, uint32_t*, uint32_t) override { return 0; }
+        uint32_t GetTextureAnimData(uint32_t) override { return 0; }
+        AttachLifecycleMaterial* Material = nullptr;
+    };
+
+    class AttachLifecycleWindow final : public ZRender
+    {
+    public:
+        AttachLifecycleWindow() : ZRender(0, nullptr) {}
+        void Flip() override { ADD_FAILURE(); }
+        void DrawMouse(int) override { ADD_FAILURE(); }
+    };
+
+    struct AttachLifecycleMemory
+    {
+        ZSysMem SysMem;
+        // The real readout registers itself but leaves its bookkeeping uninitialized.
+        alignas(ZMemReadOut) unsigned char ReadoutStorage[sizeof(ZMemReadOut)]{};
+        ZMemReadOut* Readout{znew_placement(reinterpret_cast<ZMemReadOut*>(ReadoutStorage))};
+
+        ~AttachLifecycleMemory()
+        {
+            SysMem.RemoveDebugHandler(Readout);
+            Readout->~ZMemReadOut();
+        }
+    };
+
+    class ZRenderEntryGeomAttachLifecycleTest : public Tests::EngineFixture
+    {
+    protected:
+        void SetUp() override
+        {
+            PreviousBuffer = ZGeomBuffer::m_Instance;
+            PreviousEvents = ZEventBuffer::m_Instance;
+            PreviousLists = ZGeomEventList::m_pGeomEventListBuffers;
+            PreviousDeleteType = ZGeomBuffer::m_lDeleteGeomType;
+            PreviousName = g_pGeomName;
+            PreviousBase = g_pBaseGeom;
+            PreviousMaterialBuffer = ZRenderMaterialBuffer::g_pMaterialBufferInstance;
+            for (uint32_t i = 0; i < 3; ++i) PreviousHandles[i] = g_apPrimHandleToPointerTable[i + 1];
+            ASSERT_FALSE(ISysMem::Exists());
+            ASSERT_FALSE(ZMemReadOut::Exists());
+            // The process-wide string pool must retain its fallback-allocator ownership.
+            (void)ZStringMemoryManager::Instance();
+            // More than four entry instances use AllocateMemory's real memory-color path.
+            // Keep its services installed for every allocation and matching teardown.
+            Memory = znew_placement(reinterpret_cast<AttachLifecycleMemory*>(MemoryStorage));
+            EngineFixture::SetUp();
+            g_pSysInterface = &SysInterface();
+            EngineData().m_pGeomBuffer = ZUniMemory::New<ZGeomBuffer>(
+                sizeof(ZBaseGeom) * 8, 32768, 4096, 8192);
+            Window = ZUniMemory::New<AttachLifecycleWindow>();
+            Draw = ZUniMemory::New<AttachedDrawProbe>();
+            Window->m_pRenderDraw = Draw;
+            Material = ZUniMemory::New<AttachLifecycleMaterial>(Counts);
+            Buffer = ZUniMemory::New<AttachLifecycleMaterialBuffer>();
+            Buffer->Material = Material;
+
+            Header.lType = EPrimType::PTOBJECTHEADER;
+            Header.lNumObjects = 1;
+            Header.lObjectTable = 2;
+            Mesh.lType = EPrimType::PTMESH;
+            Mesh.lSubType = SPrimObject::SUBTYPE_STANDARD;
+            Mesh.lMaterialId = Material->m_lMaterialId;
+            Mesh.lLODMask = 1;
+            Mesh.lDrawDestination = 1;
+            g_apPrimHandleToPointerTable[1] = &Header;
+            g_apPrimHandleToPointerTable[2] = Objects;
+            g_apPrimHandleToPointerTable[3] = &Mesh;
+            Receiver = znew_placement(ZGeomBuffer::Instance().AllocBaseGeom());
+            Receiver->m_lPrim = 1;
+            Entry = ZUniMemory::New<ZRenderEntryGeom>(ZRenderEntryGeomCreateInfo{nullptr, nullptr, 1});
+            Entry->m_pBaseGeom = Receiver;
+            Receiver->m_lDrawId = 1;
+            Draw->m_apRenderEntryLookup[1] = Entry;
+            Normal.lLODMask = Mirror.lLODMask = 1;
+            Normal.vObserver[2] = 5.0f;
+            Mirror.vObserver[0] = 10.0f;
+            Mirror.bMirror = true;
+            Commands.m_Buffer = Commands.m_pCurrent = CommandStorage;
+            Commands.m_pBufferEnd = CommandStorage + sizeof(CommandStorage);
+        }
+
+        void TearDown() override
+        {
+            if (!Memory) return;
+            ZUniMemory::Delete(Entry);
+            Receiver->m_lDrawId = 0;
+            Draw->m_apRenderEntryLookup[1] = nullptr;
+            Draw->m_DecalMarks.RemoveAllDecals();
+            Draw->CleanupUnused();
+            EXPECT_EQ(Counts.Destroyed, Counts.Created);
+            EXPECT_EQ(Draw->m_RenderEntryInstances.Count(), 0u);
+            EXPECT_EQ(Draw->m_lToBeDeletedCount, 0u);
+            Window->m_pRenderDraw = nullptr;
+            ZUniMemory::Delete(Draw);
+            ZUniMemory::Delete(Window);
+            Receiver->~ZBaseGeom();
+            ZUniMemory::Delete(Buffer);
+            ZUniMemory::Delete(Material);
+            ZRenderMaterialBuffer::g_pMaterialBufferInstance = PreviousMaterialBuffer;
+            for (uint32_t i = 0; i < 3; ++i) g_apPrimHandleToPointerTable[i + 1] = PreviousHandles[i];
+            EngineFixture::TearDown();
+            Memory->~AttachLifecycleMemory();
+            Memory = nullptr;
+            ZGeomBuffer::m_Instance = PreviousBuffer;
+            ZEventBuffer::m_Instance = PreviousEvents;
+            ZGeomEventList::m_pGeomEventListBuffers = PreviousLists;
+            ZGeomBuffer::m_lDeleteGeomType = PreviousDeleteType;
+            g_pGeomName = PreviousName;
+            g_pBaseGeom = PreviousBase;
+        }
+
+        void AttachDecals(uint32_t count)
+        {
+            const float position[3] = {0, 0, 0};
+            const float direction[3] = {0, 0, 1};
+            const float textureSize[4] = {1, 1, 1, 1};
+            auto* mark = Draw->m_DecalMarks.Add(position, direction, 1, 1, 1, textureSize, false, 0);
+            ASSERT_NE(mark, nullptr);
+            // Start at the already-clipped mesh boundary; no collision query or GPU is needed.
+            for (uint32_t i = 0; i < count; ++i)
+            {
+                auto* mesh = ZUniMemory::New<ZPrimAccessOldMeshD3D>(ZPrimHandle{3});
+                mesh->Allocate(1, 3);
+                if (!Draw->m_DecalMarks.RegisterDecalMesh(mark, Receiver, mesh))
+                {
+                    mesh->Destroy();
+                    FAIL() << "Could not register decal " << i;
+                }
+            }
+            ASSERT_NE(Entry->m_lControl & ZRenderEntry::RE_ATTACH_UPDATE, 0u);
+        }
+
+        ZCmdList::ZCmd* QueueView()
+        {
+            auto* command = Commands.Current();
+            *command = {};
+            command->m_lType = ZCmdList::CMD_OBJECT_DRAW;
+            command->m_pCmdList = &Commands;
+            command->m_pRenderEntryGeom = Entry;
+            Commands.NextCommand();
+            Entry->AddToDrawChain(command, 1, 1, 1, 1, false);
+            return command;
+        }
+
+        ZRenderObjectInstance** Payload(ZCmdList::ZCmd* command)
+        {
+            return reinterpret_cast<ZRenderObjectInstance**>(command + 1);
+        }
+
+        alignas(AttachLifecycleMemory) unsigned char MemoryStorage[sizeof(AttachLifecycleMemory)]{};
+        AttachLifecycleMemory* Memory = nullptr;
+        AttachLifecycleCounts Counts;
+        AttachedDrawProbe* Draw = nullptr;
+        AttachLifecycleWindow* Window = nullptr;
+        AttachLifecycleMaterial* Material = nullptr;
+        AttachLifecycleMaterialBuffer* Buffer = nullptr;
+        ZRenderEntryGeom* Entry = nullptr;
+        ZBaseGeom* Receiver = nullptr;
+        SPrimObjectHeader Header{};
+        SPrimMesh Mesh{};
+        uint32_t Objects[1]{3};
+        SRenderEntryNotifyInfo Normal{}, Mirror{};
+        ZCmdList Commands{};
+        alignas(ZCmdList::ZCmd) char CommandStorage[4096]{};
+        ZGeomBuffer* PreviousBuffer = nullptr;
+        ZEventBuffer* PreviousEvents = nullptr;
+        ZGeomEventListBuffers* PreviousLists = nullptr;
+        uint32_t PreviousDeleteType = 0;
+        const char* PreviousName = nullptr;
+        ZBaseGeom* PreviousBase = nullptr;
+        ZRenderMaterialBuffer* PreviousMaterialBuffer = nullptr;
+        void* PreviousHandles[3]{};
+    };
+}
+
+TEST_F(ZRenderEntryGeomAttachLifecycleTest, NotifyConsumesAttachUpdateAndPreservesReuseAndOtherFlags)
+{
+    ASSERT_NO_FATAL_FAILURE(AttachDecals(1));
+    const uint16_t preserved = ZRenderEntry::RE_ADDTOREUSE | ZRenderEntry::RE_NOTIFIED |
+                               ZRenderEntry::RE_HASMOVED;
+    Entry->m_lControl |= preserved;
+
+    Entry->Notify(&Normal);
+
+    EXPECT_EQ(Entry->m_lControl, preserved | ZRenderEntry::RE_NEEDUPDATE);
+    ASSERT_EQ(Entry->m_lNumRenderEntryInstances, 2u);
+    EXPECT_EQ(Entry->m_pRenderEntryInstances[0]->lTransparencyMask & 1, 0u);
+    EXPECT_EQ(Entry->m_pRenderEntryInstances[1]->lTransparencyMask & 1, 1u);
+    EXPECT_EQ(Counts.Created, 2u);
+    EXPECT_EQ(Draw->m_lToBeDeletedCount, 0u);
+}
+
+TEST_F(ZRenderEntryGeomAttachLifecycleTest, RepeatedViewsKeep61DecalsAndQueuedInstancesAlive)
+{
+    ASSERT_NO_FATAL_FAILURE(AttachDecals(61));
+    Entry->Notify(&Normal);
+    ASSERT_EQ(Entry->m_lNumRenderEntryInstances, 62u);
+    SRenderEntryInstance* original[62];
+    for (uint32_t i = 0; i < 62; ++i) original[i] = Entry->m_pRenderEntryInstances[i];
+    auto* normalCommand = QueueView();
+    ASSERT_EQ(normalCommand->m_lNrObjects, 62u);
+
+    // The old pending bit rebuilt 61 instances per notification. Eighteen more
+    // views exceed the 512 deferred-deletion slots while the first command waits.
+    for (uint32_t view = 0; view < 18; ++view)
+        Entry->Notify(view & 1 ? &Normal : &Mirror);
+    auto* mirrorCommand = QueueView();
+
+    EXPECT_EQ(Counts.Created, 62u);
+    EXPECT_EQ(Draw->m_lToBeDeletedCount, 0u);
+    ASSERT_EQ(Counts.Destroyed, 0u); // Do not dereference freed command payloads on regression.
+    ASSERT_EQ(Entry->m_lNumRenderEntryInstances, 62u);
+    ASSERT_EQ(mirrorCommand->m_lNrObjects, 62u);
+    EXPECT_EQ(Draw->m_RenderEntryInstances.Count(), 62u);
+    for (uint32_t i = 0; i < 62; ++i)
+    {
+        EXPECT_EQ(Entry->m_pRenderEntryInstances[i], original[i]);
+        EXPECT_EQ(Payload(normalCommand)[i], original[i]->pRenderObjectInstance);
+        EXPECT_EQ(Payload(mirrorCommand)[i], Payload(normalCommand)[i]);
+        EXPECT_EQ(Payload(normalCommand)[i]->m_pRenderEntry, Entry);
+        EXPECT_EQ(Payload(normalCommand)[i]->m_pBaseGeom, Receiver);
+    }
+    Material->Draw(Payload(normalCommand), normalCommand->m_lNrObjects, nullptr);
+    Material->Draw(Payload(mirrorCommand), mirrorCommand->m_lNrObjects, nullptr);
+    EXPECT_EQ(Counts.Drawn, 124u);
+}
+
+TEST_F(ZRenderEntryGeomAttachLifecycleTest, NewDirtyNotificationRearmsOnceAndDefersQueuedInstanceDeletion)
+{
+    ASSERT_NO_FATAL_FAILURE(AttachDecals(1));
+    Entry->Notify(&Normal);
+    auto* queued = QueueView();
+    ASSERT_EQ(queued->m_lNrObjects, 2u);
+    auto* base = Payload(queued)[0];
+    auto* attached = Payload(queued)[1];
+
+    Draw->m_DecalMarks.RecreateObjects(Receiver);
+    Draw->m_DecalMarks.RecreateObjects(Receiver); // Coalesce dirty notifications before a view.
+    ASSERT_NE(Entry->m_lControl & ZRenderEntry::RE_ATTACH_UPDATE, 0u);
+    Entry->Notify(&Mirror);
+
+    EXPECT_EQ(Entry->m_lControl & ZRenderEntry::RE_ATTACH_UPDATE, 0u);
+    ASSERT_EQ(Entry->m_lNumRenderEntryInstances, 2u);
+    auto* replacement = Entry->m_pRenderEntryInstances[1]->pRenderObjectInstance;
+    EXPECT_NE(replacement, attached);
+    EXPECT_EQ(Entry->m_pRenderEntryInstances[0]->pRenderObjectInstance, base);
+    ASSERT_EQ(Draw->m_lToBeDeletedCount, 1u);
+    EXPECT_EQ(Draw->m_apToBeDeleted[0], attached);
+    EXPECT_EQ(Counts.Created, 3u);
+    ASSERT_EQ(Counts.Destroyed, 0u);
+
+    for (uint32_t view = 0; view < 18; ++view)
+        Entry->Notify(view & 1 ? &Normal : &Mirror);
+    EXPECT_EQ(Counts.Created, 3u);
+    EXPECT_EQ(Draw->m_lToBeDeletedCount, 1u);
+    EXPECT_EQ(Entry->m_pRenderEntryInstances[1]->pRenderObjectInstance, replacement);
+    ASSERT_EQ(Counts.Destroyed, 0u);
+    Material->Draw(Payload(queued), queued->m_lNrObjects, nullptr);
+    EXPECT_EQ(Counts.Drawn, 2u);
+
+    // Only after the queued command has been consumed may deferred cleanup run.
+    Draw->CleanupUnused();
+    ASSERT_EQ(Counts.Destroyed, 1u);
+    EXPECT_EQ(Draw->m_lToBeDeletedCount, 0u);
+    EXPECT_EQ(Draw->m_RenderEntryInstances.Count(), 2u);
+    EXPECT_EQ(replacement->m_pRenderEntry, Entry);
+    EXPECT_EQ(base->m_pRenderEntry, Entry);
 }

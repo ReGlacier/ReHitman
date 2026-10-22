@@ -367,18 +367,18 @@ namespace Glacier
         while (pCurrent != nullptr)
         {
             CObjectInfo* pObj = &pCurrent->m_tInfo;
+            float fPercent = -1.0f;
 
             if (ZCommonAlgorithms::LineVS_AABB(
                     static_cast<float>(pObj->iMinX), static_cast<float>(pObj->iMinY), static_cast<float>(pObj->iMinZ),
                     static_cast<float>(pObj->iMaxX), static_cast<float>(pObj->iMaxY), static_cast<float>(pObj->iMaxZ),
                     pInfo->pA[0], pInfo->pA[1], pInfo->pA[2],
                     pInfo->vDir.x, pInfo->vDir.y, pInfo->vDir.z,
-                    &pInfo->fResT))
+                    &fPercent))
             {
                 if (pInfo->pChkFunc)
                 {
-                    unsigned int uObjPtr = reinterpret_cast<unsigned int>(pObj);
-                    bHit |= pInfo->pChkFunc(uObjPtr, pInfo);
+                    bHit |= pInfo->pChkFunc(pObj->iID, pInfo);
                 }
             }
             pCurrent = pCurrent->m_pNext;

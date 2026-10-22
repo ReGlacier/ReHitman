@@ -1,6 +1,9 @@
 #include <Glacier/Gui/ZWINDOW.h>
 #include <Glacier/GUI/ZWINDOWS.h>
 #include <Glacier/RTP/VirtualTables.h>
+#include <Glacier/Com/CCom.h>
+#include <Glacier/Data/ZEngineDataBase.h>
+#include <Glacier/System/ZSysInterface.h>
 
 
 namespace Glacier
@@ -32,6 +35,16 @@ namespace Glacier
     ZGEOMCLASSINFO* ZWINDOW::GetOldClassInfo() const
     {
         return ZWINDOW::m_OldClassInfo;
+    }
+
+    ZWINDOWS* ZWINDOW::GetSystem()
+    {
+        if (m_rWindows)
+            return static_cast<ZWINDOWS*>(ZGEOM::RefToPtr(m_rWindows));
+
+        int windowsRef = 0;
+        g_pSysInterface->m_pEngineData->GetSceneCom()->GetVal("rWindows", &windowsRef);
+        return static_cast<ZWINDOWS*>(ZGEOM::RefToPtr(static_cast<ZREF>(windowsRef)));
     }
 
     bool ZWINDOW::WndMessage(struct ZWMEVENT* event)

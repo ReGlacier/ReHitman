@@ -137,7 +137,7 @@ namespace Glacier
         virtual bool GetActiveAnimMovement(float* pMat, float* pPos);
         virtual void SetLastAnimPrc(float fPrc);
         virtual void CallBackAimInPosition();
-        virtual void HumanShieldLockSpineToHero();
+        virtual bool HumanShieldLockSpineToHero();
         virtual void UpdateBreathing();
         virtual void SetGroupPos(const float* pMat, const float* pPos);
         virtual void UpdateAllDisplay();

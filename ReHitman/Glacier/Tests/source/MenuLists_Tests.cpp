@@ -2,6 +2,9 @@
 
 #include <BloodMoney/Game/UI/Elements/ZButtonConfigurationList.h>
 #include <BloodMoney/Game/UI/Elements/ZLoadGameList.h>
+#include <BloodMoney/Game/UI/Elements/ZLoadProfile.h>
+#include <BloodMoney/Game/UI/Elements/ZQuitLevel.h>
+#include <BloodMoney/Game/UI/Elements/ZHeader.h>
 #include <BloodMoney/Game/UI/Elements/ZOnlineLevelStats.h>
 #include <BloodMoney/Game/UI/Elements/ZSaveGameList.h>
 #include <BloodMoney/Game/UI/ZHM3MenuElements.h>
@@ -16,13 +19,23 @@
 #include <Glacier/Com/CCOMFormat.h>
 #include <Glacier/Com/CCOMTypeCast.h>
 #include <Glacier/Data/ZGameData.h>
+#include <Glacier/Data/ZScene.h>
+#include <Glacier/EventBase/ZEventBuffer.h>
 #include <Glacier/Geom/ZGeomBuffer.h>
+#include <Glacier/Geom/ZGeomEventList.h>
+#include <Glacier/Filesystem/ZSysFileWintel.h>
+#include <Glacier/ResourceCollection.h>
+#include <Glacier/GUI/XMLInterface/ZXMLGUISystem.h>
 #include <Glacier/GUI/Control/ZBUTTON.h>
 #include <Glacier/GUI/Frame/ZCUSTOMFRAME.h>
 #include <Glacier/GUI/ZSlider.h>
 #include <Glacier/GUI/XMLInterface/Elements/ZGUIList.h>
 #include <Glacier/GUI/XMLInterface/Elements/ZOption.h>
+#include <Glacier/GUI/XMLInterface/Elements/ZCloseWindow.h>
+#include <Glacier/GUI/XMLInterface/Elements/ZGUIGroup.h>
+#include <Glacier/GUI/XMLInterface/Windows/ZStandardWindow.h>
 #include <Glacier/GUI/ZWINOBJ.h>
+#include <Glacier/GUI/ZWINGROUP.h>
 #include <Glacier/System/CConfiguration.h>
 #include <Glacier/ZUniMemory.h>
 #include <gtest/gtest.h>
@@ -30,6 +43,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 #include <limits>
 #include <type_traits>
 
@@ -136,6 +150,7 @@ namespace
         uint8_t m_Buffer[0x8000]{};
         Glacier::CGlobalCom m_Com;
         ScopedValue<Glacier::CGlobalCom*> m_Global;
+        ScopedValue<bool> m_StartupSeed{Hitman::g_bAddDefaultWeapons, false};
     };
 
     class SaveInfoDouble : public Hitman::ZSavePC
@@ -228,6 +243,7 @@ namespace
         Hitman::ZMoneySystem m_Money{};
 
     private:
+        ScopedValue<bool> m_StartupSeed{Hitman::g_bAddDefaultWeapons, false};
         ZeroInitializedGameData* m_Data{};
         Glacier::CConfiguration* m_Configuration{};
         Glacier::ZGameData* m_PreviousGameData{};
@@ -258,6 +274,93 @@ namespace
         int m_iFallbackCalls{};
         int m_iResetCalls{};
         bool m_bAllFirstKey{true};
+    };
+
+    static_assert(sizeof(Hitman::ZQuitLevel) == 0xA4);
+    static_assert(sizeof(Hitman::ZQuitLevel) == sizeof(Hitman::ZLoadScene));
+    static_assert(!std::has_virtual_destructor_v<Hitman::ZQuitLevel>);
+    static_assert(sizeof(Hitman::ZHeader) == 0x80);
+    static_assert(sizeof(Hitman::ZHeader) == sizeof(Glacier::ZTextBlock));
+    static_assert(!std::has_virtual_destructor_v<Hitman::ZHeader>);
+
+    template <typename T>
+    class MenuElementOwner
+    {
+    public:
+        explicit MenuElementOwner(T* element) : Element(element) {}
+        ~MenuElementOwner() { ZUniMemory::Delete(Element); }
+        MenuElementOwner(const MenuElementOwner&) = delete;
+        MenuElementOwner& operator=(const MenuElementOwner&) = delete;
+        T* const Element;
+    };
+
+    class HeaderLocale : public Glacier::ResourceCollection
+    {
+    public:
+        const char* GetResourceText(const char* base, const char* key) override
+        {
+            Base = base;
+            Key = key;
+            ++Lookups;
+            return "Localized {header}";
+        }
+        Glacier::zstring Base;
+        Glacier::zstring Key;
+        int Lookups{};
+    };
+
+    class HeaderText : public Glacier::ZWINGROUP
+    {
+    public:
+        HeaderText() : ZWINGROUP("HeaderText", znew_placement(Glacier::ZGeomBuffer::Instance().AllocBaseGeom()))
+        {
+            m_pGroupFirst = m_pGroupLast = nullptr;
+            m_NrAttachGeom = 0;
+        }
+        ~HeaderText() override { BaseGeom()->m_pExtraGeom = nullptr; }
+        void SetText(const char* text) override { Text = text; ++Writes; }
+        Glacier::zstring Text;
+        int Writes{};
+    };
+
+    class MenuHeaderTest : public MenuListRegressionTest
+    {
+    protected:
+        void SetUp() override
+        {
+            PreviousBuffer = Glacier::ZGeomBuffer::m_Instance;
+            PreviousEvents = Glacier::ZEventBuffer::m_Instance;
+            PreviousLists = Glacier::ZGeomEventList::m_pGeomEventListBuffers;
+            PreviousDeleteType = Glacier::ZGeomBuffer::m_lDeleteGeomType;
+            PreviousName = Glacier::g_pGeomName;
+            PreviousBase = Glacier::g_pBaseGeom;
+            MenuListRegressionTest::SetUp();
+            EngineData().m_pGeomBuffer = ZUniMemory::New<Glacier::ZGeomBuffer>(
+                sizeof(Glacier::ZBaseGeom) * 4, 4096, 512, 4096);
+        }
+        void TearDown() override
+        {
+            MenuListRegressionTest::TearDown();
+            Glacier::ZGeomBuffer::m_Instance = PreviousBuffer;
+            Glacier::ZEventBuffer::m_Instance = PreviousEvents;
+            Glacier::ZGeomEventList::m_pGeomEventListBuffers = PreviousLists;
+            Glacier::ZGeomBuffer::m_lDeleteGeomType = PreviousDeleteType;
+            Glacier::g_pGeomName = PreviousName;
+            Glacier::g_pBaseGeom = PreviousBase;
+        }
+        Glacier::ZGeomBuffer* PreviousBuffer{};
+        Glacier::ZEventBuffer* PreviousEvents{};
+        Glacier::ZGeomEventListBuffers* PreviousLists{};
+        uint32_t PreviousDeleteType{};
+        const char* PreviousName{};
+        Glacier::ZBaseGeom* PreviousBase{};
+    };
+
+    class QuitFocusTarget : public Glacier::IGUIElement
+    {
+    public:
+        bool SetFocus(bool) override { ++FocusCalls; return true; }
+        int FocusCalls{};
     };
 
     class MenuControlListTest : public MenuListRegressionTest
@@ -312,6 +415,63 @@ namespace
     private:
         Glacier::ZActionManager* m_PreviousAction{};
         int32_t m_PreviousSequence{};
+    };
+
+    class ProfileLocale : public Glacier::ResourceCollection
+    {
+    public:
+        const char* GetResourceText(const char* base, const char* key) override
+        {
+            EXPECT_STREQ(base, "AllLevels/Interface");
+            return key;
+        }
+    };
+
+    class ProfileReadFiles : public Glacier::ZSysFileWintel
+    {
+    public:
+        void* Open(const char* path) override
+        {
+            ++OpenCalls;
+            EXPECT_NE(std::strstr(path, "\\23456\\Profile.pro"), nullptr);
+            return this;
+        }
+        int ReadFrom(void* file, void* data, int size) override
+        {
+            EXPECT_EQ(file, this);
+            EXPECT_EQ(size, sizeof(Source));
+            if (size != sizeof(Source)) return 0;
+            std::memcpy(data, Source, sizeof(Source));
+            return sizeof(Source);
+        }
+        void Close(void* file) override { EXPECT_EQ(file, this); ++CloseCalls; }
+        void* Create(const char*) override { ADD_FAILURE() << "Profile load must not write saved data"; return nullptr; }
+        bool WriteTo(void*, void*, int) override { ADD_FAILURE() << "Profile load must not write saved data"; return false; }
+        uint8_t Source[24208]{};
+        int OpenCalls = 0;
+        int CloseCalls = 0;
+    };
+
+    class ProfileLoadCompletion : public Hitman::ZLoadProfile
+    {
+    public:
+        using ZLoadProfile::Complete;
+    };
+
+    class ProfileSettingsSave : public SaveInfoDouble
+    {
+    public:
+        void LoadSettings() override
+        {
+            EXPECT_EQ(Action->m_iResetCalls, 1);
+            auto* mapping = Action->GetMapping("InventoryMenuOpen");
+            EXPECT_EQ(mapping->m_iDeviceId, 2);
+            EXPECT_EQ(mapping->m_iControlId, 3);
+            m_pLevelLinking->m_sProfile.m_aBindings[20] = {4, 5};
+            ++SettingsCalls;
+        }
+        RecordingActionManager* Action = nullptr;
+        int SettingsCalls = 0;
     };
 
     class MenuListValueTest : public testing::Test {};
@@ -448,6 +608,180 @@ namespace
     };
 }
 
+TEST_F(MenuListRegressionTest, HeaderFactoryCreatesConcreteTextBlockWithAuthoredParams)
+{
+    auto* menu = static_cast<Hitman::ZHM3MenuElements*>(GameData().m_pMenuElements);
+    ASSERT_EQ(menu->m_pHM3MenuFactory->GUIElementFactory("header"), nullptr);
+    MenuElementOwner<Hitman::ZHeader> owned(static_cast<Hitman::ZHeader*>(
+        menu->m_pHM3MenuFactory->GUIElementFactory("Header")));
+    auto* header = owned.Element;
+    ASSERT_NE(header, nullptr);
+    const char* params[]{"Font", "Header", "X", "25", "Y", "18", nullptr};
+    header->readParams(params, menu);
+    EXPECT_TRUE(header->m_sText.empty());
+    EXPECT_EQ(header->m_eFontType, Glacier::FT_HEADER);
+    EXPECT_FLOAT_EQ(header->m_v2Pos.x, 25.0f);
+    EXPECT_FLOAT_EQ(header->m_v2Pos.y, 18.0f);
+    EXPECT_EQ(header->m_iWidth, 400);
+    EXPECT_EQ(header->m_iLineSpace, 0);
+    EXPECT_EQ(header->m_pWinGroupText, nullptr);
+
+    // The XML <Header> group tag is a separate factory path, not a type alias.
+    MenuElementOwner<Glacier::ZGUIGroup> group(static_cast<Glacier::ZGUIGroup*>(menu->CreateMisc("Header")));
+    ASSERT_NE(group.Element, nullptr);
+    EXPECT_EQ(group.Element->GetGroup().size(), 0u);
+}
+
+TEST_F(MenuHeaderTest, HeaderUsesCurrentTopQuitWindowNameOnEveryTextRefresh)
+{
+    auto* menu = static_cast<Hitman::ZHM3MenuElements*>(GameData().m_pMenuElements);
+    MenuElementOwner<Hitman::ZHeader> owned(static_cast<Hitman::ZHeader*>(
+        menu->m_pHM3MenuFactory->GUIElementFactory("Header")));
+    ASSERT_NE(owned.Element, nullptr);
+    HeaderLocale locale;
+    ScopedValue<Glacier::ResourceCollection*> previousLocale(EngineData().m_pLocaleResources, &locale);
+    Glacier::ZXMLGUISystem gui;
+    gui.InitBaseConRout(&Glacier::ZXMLGUISystem::ZXMLGUISystem_Producer.m_Data);
+    ScopedValue<Glacier::ZXMLGUISystem*> previousGUI(menu->m_pXMLGUISystem, &gui);
+    Glacier::ZStandardWindow ingame(menu);
+    Glacier::ZStandardWindow quit(menu);
+    ingame.SetName("IngameMenu");
+    gui.m_apWindowStack[0] = &ingame;
+    gui.m_apWindowStack[1] = &quit;
+    gui.m_iNumOfWindows = 2;
+    HeaderText text;
+    owned.Element->m_pWinGroupText = &text;
+    Glacier::ZTextBlock* header = owned.Element;
+    for (const char* name : {"QuitGameConfirmationDialog", "QuitGameDialog"})
+    {
+        quit.SetName(name);
+        header->SetText();
+        EXPECT_STREQ(locale.Base.c_str(), "AllLevels/Interface/Headers");
+        EXPECT_STREQ(locale.Key.c_str(), name);
+        // Header writes locale output directly, unlike ZTextBlock's brace removal.
+        EXPECT_STREQ(text.Text.c_str(), "Localized {header}");
+    }
+    EXPECT_EQ(locale.Lookups, 2);
+    EXPECT_EQ(text.Writes, 2);
+    owned.Element->m_pWinGroupText = nullptr;
+}
+
+TEST_F(MenuHeaderTest, HeaderExplicitTextUsesInterfaceLocaleWithoutAnyTopWindow)
+{
+    HeaderLocale locale;
+    ScopedValue<Glacier::ResourceCollection*> previousLocale(EngineData().m_pLocaleResources, &locale);
+    ScopedValue<Glacier::ZXMLGUISystem*> previousGUI(GameData().m_pMenuElements->m_pXMLGUISystem, nullptr);
+    HeaderText text;
+    Hitman::ZHeader header;
+    header.m_pWinGroupText = &text;
+    const char* params[]{"Text", "Headers/SaveGameMenu", nullptr};
+    header.readParams(params, GameData().m_pMenuElements);
+    header.SetText();
+    EXPECT_STREQ(locale.Base.c_str(), "AllLevels/Interface");
+    EXPECT_STREQ(locale.Key.c_str(), "Headers/SaveGameMenu");
+    // Native ZHeader does not implement the base text block's '%' literal escape.
+    header.m_sText = "%Explicit";
+    header.SetText();
+    EXPECT_STREQ(locale.Key.c_str(), "%Explicit");
+    EXPECT_STREQ(text.Text.c_str(), "Localized {header}");
+    EXPECT_EQ(locale.Lookups, 2);
+    EXPECT_EQ(text.Writes, 2);
+    header.m_pWinGroupText = nullptr;
+}
+
+TEST_F(MenuListRegressionTest, QuitLevelFactoryRestoresAuthoredYesNoNavigationRow)
+{
+    auto* menu = static_cast<Hitman::ZHM3MenuElements*>(GameData().m_pMenuElements);
+    auto* factory = menu->m_pHM3MenuFactory;
+    ASSERT_EQ(factory->GUIElementFactory("quitlevel"), nullptr);
+    MenuElementOwner<Hitman::ZQuitLevel> owned(static_cast<Hitman::ZQuitLevel*>(factory->GUIElementFactory("QuitLevel")));
+    auto* yes = owned.Element;
+    ASSERT_NE(yes, nullptr);
+    Glacier::ZCloseWindow no;
+    Glacier::ZGUIGroup row;
+    Glacier::ZStandardWindow window(menu);
+
+    // menu/ingame.xml:505-506; the first control also anchors the row at X=25.
+    const char* yesParams[]{"Text", "Buttons/Yes", "Scene", "HitmanBloodMoney",
+        "TakeFocus", "False", "X", "25", nullptr};
+    const char* noParams[]{"Text", "Buttons/No", nullptr};
+    const char* rowParams[]{"Navigation", "Horizontal", nullptr};
+    yes->readParams(yesParams, menu);
+    no.readParams(noParams, menu);
+    row.readParams(rowParams, menu);
+    row.addElement("GuiElement", yes);
+    row.addElement("GuiElement", &no);
+    window.addElement("Navigation", &row);
+
+    EXPECT_TRUE(yes->Use());
+    EXPECT_STREQ(yes->m_sScene.c_str(), "HitmanBloodMoney");
+    EXPECT_STREQ(yes->m_sText.c_str(), "Buttons/Yes");
+    EXPECT_FALSE(yes->m_bTakeFocus);
+    EXPECT_FLOAT_EQ(yes->m_v2Pos.x, 25.0f);
+    ASSERT_EQ(window.m_vecGUIElementExtraInfo.size(), 2u);
+    EXPECT_EQ(window.m_vecGUIElementExtraInfo[0].m_pGUIElement, yes);
+    EXPECT_EQ(window.m_vecGUIElementExtraInfo[1].m_pGUIElement, &no);
+    EXPECT_EQ(window.m_vecGUIElementExtraInfo[0].GetNavigation(), Glacier::EHORIZONTAL);
+    EXPECT_EQ(window.m_vecGUIElementExtraInfo[0].GetNavigationId(),
+        window.m_vecGUIElementExtraInfo[1].GetNavigationId());
+}
+
+TEST_F(MenuListRegressionTest, QuitLevelIgnoresNonActivationWithoutClearingSuitcase)
+{
+    auto& difficulty = GameData().m_LevelLinking.m_sProfile.m_aDifficulties[0];
+    difficulty.m_iNumAvailableItems = 1;
+    difficulty.m_aAvailableItems[0].m_bInSuitcase = true;
+    Hitman::ZQuitLevel quit;
+    EXPECT_FALSE(quit.Use());
+    // Make incorrect base navigator dispatch observable, not just suitcase clearing.
+    auto* menu = GameData().m_pMenuElements;
+    QuitFocusTarget target;
+    target.SetName("QuitNonActivationFocusTarget");
+    ScopedValue<int32_t> previousCount(menu->m_iNumOfGUIBaseType, menu->m_iNumOfGUIBaseType);
+    menu->AddGUIBase(&target, Glacier::ZMenuElements::EGUI_ELEMENT);
+    quit.m_sMoveFocus = target.GetName();
+    quit.m_iMoveButton = quit.m_iActivateButton + 1;
+    const auto event = static_cast<Glacier::eZWUserEvents>(quit.m_iMoveButton);
+    quit.Click(event, 0, nullptr);
+    EXPECT_TRUE(difficulty.m_aAvailableItems[0].m_bInSuitcase);
+    EXPECT_EQ(target.FocusCalls, 0);
+    quit.Glacier::ZNavigator::Click(event, 0, nullptr);
+    EXPECT_EQ(target.FocusCalls, 1); // Negative control: the probe is reachable.
+}
+
+TEST_F(MenuListRegressionTest, QuitLevelActivationClearsSelectionsAndDelegatesSceneTransition)
+{
+    // Stack events still allocate a REF; keep the pool alive through GUI destruction.
+    ScopedValue<Glacier::ZEventBuffer*> previousEvents(Glacier::ZEventBuffer::m_Instance, nullptr);
+    Glacier::ZEventBuffer events{512};
+    auto& difficulty = GameData().m_LevelLinking.m_sProfile.m_aDifficulties[0];
+    difficulty.m_iNumAvailableItems = 1;
+    difficulty.m_lReserved2C = 1;
+    difficulty.m_aAvailableItems[0].m_eItemType = 2;
+    difficulty.m_aAvailableItems[0].m_bInSuitcase = true;
+    Glacier::ZXMLGUISystem gui;
+    gui.InitBaseConRout(&Glacier::ZXMLGUISystem::ZXMLGUISystem_Producer.m_Data);
+    gui.m_bInsideUpdate = true;
+    gui.m_bUnpauseGame = true;
+    ScopedValue<Glacier::ZXMLGUISystem*> previousGUI(GameData().m_pMenuElements->m_pXMLGUISystem, &gui);
+    Hitman::ZQuitLevel quit;
+    const char* params[]{"Scene", "HitmanBloodMoney", nullptr};
+    quit.readParams(params, GameData().m_pMenuElements);
+    ASSERT_NE(EngineData().m_pScene, nullptr);
+    EngineData().m_pScene->m_Changing = false;
+    EngineData().m_pScene->m_SceneName[0] = '\0';
+    quit.Click(static_cast<Glacier::eZWUserEvents>(quit.m_iActivateButton), 0, &gui);
+    EXPECT_FALSE(difficulty.m_aAvailableItems[0].m_bInSuitcase);
+    EXPECT_EQ(difficulty.m_lReserved2C, 0u);
+    EXPECT_EQ(difficulty.m_iNumAvailableItems, 1);
+    EXPECT_EQ(difficulty.m_aAvailableItems[0].m_eItemType, 2);
+    EXPECT_TRUE(gui.m_CloseWindowParams.bCloseWindow);
+    EXPECT_TRUE(gui.m_CloseWindowParams.bCloseAll);
+    EXPECT_FALSE(gui.m_bUnpauseGame);
+    EXPECT_TRUE(EngineData().m_pScene->m_Changing);
+    EXPECT_STREQ(EngineData().m_pScene->m_SceneName, "HitmanBloodMoney");
+}
+
 TEST_F(LevelLinkingRegressionTest, ConstructorInitializesPoisonedStorageWithoutProfile)
 {
     PoisonInitializedLevelLinking data;
@@ -514,14 +848,330 @@ TEST_F(LevelLinkingRegressionTest, RecreatingLinkingRestoresPublishedProfileByte
 
 TEST_F(LevelLinkingRegressionTest, ExplicitResetDoesNotRestorePreviousProfile)
 {
+    ScopedValue<int32_t> sequence(Glacier::ZActionManager::m_iSeq, Glacier::ZActionManager::m_iSeq);
+    ScopedValue<Glacier::Action::ZStaticBinds*> bindings(Glacier::Action::ZStaticBinds::pFirst, nullptr);
+    RecordingActionManager action;
+    ScopedValue<Glacier::ZActionManager*> activeAction(Glacier::Action::instance, &action);
     Hitman::ZLevelLinking linking;
     std::strcpy(linking.m_sProfile.m_szName, "Previous profile");
     linking.m_sProfile.m_iDifficulty = 3;
+    linking.m_sProfile.m_bProfileFlag5C08 = true;
+    linking.m_sProfile.m_bNextSceneHideout = true;
+    linking.m_sProfile.m_aDifficulties[3].m_iNumAvailableItems = 1;
+    linking.m_sProfile.m_aDifficulties[3].m_aAvailableItems[0].m_eItemType = 999;
     linking.WriteGlobals();
-    linking.Initialize();
+    {
+        ScopedValue<bool> startup(Hitman::g_bAddDefaultWeapons, true);
+        linking.ResetProfile();
+        EXPECT_TRUE(Hitman::g_bAddDefaultWeapons);
+    }
+    EXPECT_FALSE(linking.IsProfileValid());
+    EXPECT_EQ(linking.m_sProfile.m_iDifficulty, 1);
+    EXPECT_EQ(linking.GetCurrentLevelNum(), 0);
+    EXPECT_FALSE(linking.m_sProfile.m_bProfileFlag5C08);
+    EXPECT_FALSE(linking.m_sProfile.m_bNextSceneHideout);
+    EXPECT_FALSE(Hitman::g_bAddDefaultWeapons);
+    EXPECT_EQ(action.m_iResetCalls, 32);
+    for (const auto& difficulty : linking.m_sProfile.m_aDifficulties)
+    {
+        EXPECT_EQ(difficulty.m_iNumAvailableItems, 17);
+        EXPECT_EQ(difficulty.m_iLastCompletedLevel, 0);
+        EXPECT_EQ(difficulty.m_iCurrentLevel, 0);
+        EXPECT_EQ(difficulty.m_lUnlockedLevels, 2u);
+        EXPECT_EQ(difficulty.m_lSceneType, 9u);
+        EXPECT_EQ(difficulty.m_iMoney, 75000u);
+        EXPECT_EQ(difficulty.m_iNumRecordedLevels, 0u);
+        EXPECT_EQ(difficulty.m_aAvailableItems[0].m_eItemType, 2);
+    }
+    for (const auto& binding : linking.m_sProfile.m_aBindings)
+    {
+        EXPECT_EQ(binding.iDevice, -1);
+        EXPECT_EQ(binding.iControl, -1);
+    }
+    Hitman::ZLevelLinking restored;
+    EXPECT_EQ(std::memcmp(linking.m_Profile, restored.m_Profile, 24208), 0);
+}
+
+TEST_F(LevelLinkingRegressionTest, DefaultAvailabilitySeedsExactPCRecordsAcrossAllDifficulties)
+{
+    Hitman::ZLevelLinking linking;
+    linking.m_sProfile.m_iDifficulty = 3;
+    linking.AddDefaultAvailableWeapons();
+    EXPECT_EQ(linking.m_sProfile.m_iDifficulty, 3);
+    EXPECT_FALSE(Hitman::g_bAddDefaultWeapons);
+    const int types[] = {2, 7, 5, 6, 4, 265, 266, 1, 174, 9, 267, 8, 38, 61, 51, 54, 300};
+    const int ammo[] = {36, 10, 10, 10, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10};
+    for (const auto& difficulty : linking.m_sProfile.m_aDifficulties)
+    {
+        ASSERT_EQ(difficulty.m_iNumAvailableItems, 17);
+        EXPECT_EQ(difficulty.m_iNumRecordedLevels, 0u);
+        for (int i = 0; i < 17; ++i)
+        {
+            SCOPED_TRACE(i);
+            const auto& item = difficulty.m_aAvailableItems[i];
+            EXPECT_EQ(item.m_eItemType, types[i]);
+            EXPECT_EQ(item.m_lNumAmmo, ammo[i]);
+            EXPECT_EQ(item.m_lUpgradeMask, 0u);
+            EXPECT_EQ(item.m_lUpgradesAvailable, 0u);
+            EXPECT_FALSE(item.m_bInSuitcase);
+        }
+    }
+    Hitman::ZLevelLinking restored;
+    EXPECT_EQ(std::memcmp(linking.m_Profile, restored.m_Profile, 24208), 0);
+}
+
+TEST_F(LevelLinkingRegressionTest, StartupSeedsAfterRestorationAndConsumesGateOnlyOnce)
+{
+    Hitman::ZLevelLinking previous;
+    std::strcpy(previous.m_sProfile.m_szName, "Restored first");
+    previous.m_sProfile.m_iDifficulty = 2;
+    auto& difficulty = previous.m_sProfile.m_aDifficulties[2];
+    difficulty.m_iCurrentLevel = 7;
+    difficulty.m_iNumAvailableItems = 1;
+    difficulty.m_aAvailableItems[0] = {};
+    difficulty.m_aAvailableItems[0].m_eItemType = 999;
+    previous.WriteGlobals();
+
+    ScopedValue<bool> startup(Hitman::g_bAddDefaultWeapons, true);
+    Hitman::ZLevelLinking first;
+    EXPECT_FALSE(Hitman::g_bAddDefaultWeapons);
+    EXPECT_STREQ(first.m_sProfile.m_szName, "Restored first");
+    EXPECT_EQ(first.m_sProfile.m_iDifficulty, 2);
+    EXPECT_EQ(first.GetCurrentLevelNum(), 7);
+    EXPECT_EQ(first.GetNumAvailableItems(), 18);
+    EXPECT_EQ(first.m_sProfile.m_aDifficulties[2].m_aAvailableItems[0].m_eItemType, 999);
+    EXPECT_EQ(first.m_sProfile.m_aDifficulties[2].m_aAvailableItems[1].m_eItemType, 2);
+
+    m_Com.RemoveVal("dataProfile", 0);
+    Hitman::ZLevelLinking second;
+    for (const auto& empty : second.m_sProfile.m_aDifficulties)
+        EXPECT_EQ(empty.m_iNumAvailableItems, 0);
+    EXPECT_FALSE(m_Com.Exists("dataProfile", 0));
+}
+
+TEST_F(LevelLinkingRegressionTest, FirstStartupWithoutProfileSeedsAndPublishesAvailability)
+{
+    ScopedValue<bool> startup(Hitman::g_bAddDefaultWeapons, true);
+    PoisonInitializedLevelLinking data;
+    const auto& linking = data.m_Linking;
+    EXPECT_FALSE(Hitman::g_bAddDefaultWeapons);
     EXPECT_FALSE(linking.IsProfileValid());
     EXPECT_EQ(linking.m_sProfile.m_iDifficulty, 0);
-    EXPECT_EQ(linking.GetCurrentLevelNum(), -1);
+    EXPECT_EQ(linking.m_iSuitcaseIterator, 0);
+    for (const auto& difficulty : linking.m_sProfile.m_aDifficulties)
+        EXPECT_EQ(difficulty.m_iNumAvailableItems, 17);
+    EXPECT_EQ(m_Com.GetDataLen("dataProfile"), 24208);
+}
+
+TEST_F(LevelLinkingRegressionTest, DefaultSeedUsesExistingAdmissionWithoutSelectingOrRemappingItems)
+{
+    Hitman::ZLevelLinking linking;
+    auto& difficulty = linking.m_sProfile.m_aDifficulties[0];
+    difficulty.m_iNumAvailableItems = 2;
+    difficulty.m_iNumRecordedLevels = 1;
+    difficulty.m_lReserved2C = 1; // PC suitcase count: raw profile +0x6C.
+    auto& custom = difficulty.m_aAvailableItems[0];
+    custom = {};
+    custom.m_eItemType = 2;
+    custom.m_lNumAmmo = 99;
+    custom.m_lUpgradeMask = 0x1000;
+    custom.m_lUpgradesAvailable = 0x1234;
+    custom.m_bInSuitcase = true;
+    auto& other = difficulty.m_aAvailableItems[1];
+    other = {};
+    other.m_eItemType = 999;
+    other.m_lNumAmmo = 123;
+    linking.AddDefaultAvailableWeapons();
+    EXPECT_EQ(difficulty.m_iNumAvailableItems, 18);
+    EXPECT_EQ(custom.m_eItemType, 2); // Not the StartMission dual-pickup conversion to 3.
+    EXPECT_EQ(custom.m_lNumAmmo, 36);
+    EXPECT_EQ(custom.m_lUpgradeMask, 0u);
+    EXPECT_EQ(custom.m_lUpgradesAvailable, 0u);
+    EXPECT_TRUE(custom.m_bInSuitcase); // Native replacement does not write this byte.
+    EXPECT_EQ(difficulty.m_lReserved2C, 0u); // But it does decrement the suitcase count.
+    EXPECT_EQ(difficulty.m_iNumRecordedLevels, 1u); // Adjacent +0x28 is unchanged.
+    EXPECT_EQ(other.m_eItemType, 999);
+    EXPECT_EQ(other.m_lNumAmmo, 123);
+}
+
+TEST_F(LevelLinkingRegressionTest, DefaultSeedPreservesFullRosterEvenForMatchingTypes)
+{
+    Hitman::ZLevelLinking linking;
+    linking.m_sProfile.m_iDifficulty = 3;
+    for (auto& difficulty : linking.m_sProfile.m_aDifficulties)
+    {
+        difficulty.m_iNumAvailableItems = 64;
+        for (int i = 0; i < 64; ++i)
+        {
+            difficulty.m_aAvailableItems[i] = {};
+            difficulty.m_aAvailableItems[i].m_eItemType = i + 1;
+            difficulty.m_aAvailableItems[i].m_lNumAmmo = 99;
+        }
+    }
+    uint8_t expected[24208];
+    std::memcpy(expected, linking.m_Profile, sizeof(expected));
+    linking.AddDefaultAvailableWeapons();
+    EXPECT_EQ(std::memcmp(expected, linking.m_Profile, sizeof(expected)), 0);
+}
+
+TEST_F(LevelLinkingRegressionTest, AvailableReplacementRetainsPCLowWordOnlyMaskSentinel)
+{
+    Hitman::ZLevelLinking linking;
+    Hitman::sSuitcaseItem item{};
+    item.m_eItemType = 2;
+    item.m_lUpgradeMask = 0x12345678ABCDEF00ull;
+    ASSERT_TRUE(linking.AddAvailableItem(item, true));
+    item.m_lUpgradeMask = 0x00000000FFFFFFFFull;
+    ASSERT_TRUE(linking.AddAvailableItem(item, true));
+    Hitman::sSuitcaseItem result{};
+    ASSERT_EQ(linking.GetAvailableItem(2, result), 0);
+    EXPECT_EQ(result.m_lUpgradeMask, 0x12345678ABCDEF00ull);
+    item.m_lUpgradeMask = 0xFFFFFFFFFFFFFFFFull;
+    ASSERT_TRUE(linking.AddAvailableItem(item, true));
+    ASSERT_EQ(linking.GetAvailableItem(2, result), 0);
+    EXPECT_EQ(result.m_lUpgradeMask, 0xFFFFFFFFFFFFFFFFull);
+}
+
+TEST_F(MenuControlListTest, InitResetSeedsAllDifficultiesThenAppliesRequestedProfile)
+{
+    uint8_t storage[0x8000]{};
+    Glacier::CGlobalCom com(storage, sizeof(storage));
+    ScopedValue<Glacier::CGlobalCom*> global(Glacier::g_pGlobalCOM, &com);
+    auto& linking = GameData().m_LevelLinking;
+    linking.m_sProfile.m_iDifficulty = 2;
+    linking.m_sProfile.m_aDifficulties[2].m_iNumAvailableItems = 1;
+    linking.m_sProfile.m_aDifficulties[2].m_aAvailableItems[0].m_eItemType = 999;
+    linking.WriteGlobals();
+    linking.Init(3, "Seeded reset", true);
+    EXPECT_FALSE(Hitman::g_bAddDefaultWeapons);
+    EXPECT_EQ(m_Action->m_iResetCalls, 32);
+    EXPECT_EQ(linking.m_sProfile.m_iDifficulty, 3);
+    EXPECT_STREQ(linking.m_sProfile.m_szName, "Seeded reset");
+    for (const auto& difficulty : linking.m_sProfile.m_aDifficulties)
+    {
+        EXPECT_EQ(difficulty.m_iNumAvailableItems, 17);
+        EXPECT_EQ(difficulty.m_aAvailableItems[0].m_eItemType, 2);
+    }
+    Hitman::ZLevelLinking restored;
+    EXPECT_EQ(std::memcmp(linking.m_Profile, restored.m_Profile, 24208), 0);
+}
+
+TEST_F(MenuControlListTest, LoadingLegacyEmptyProfileOverwritesStartupSeedWithoutRepair)
+{
+    uint8_t storage[0x8000]{};
+    Glacier::CGlobalCom com(storage, sizeof(storage));
+    ScopedValue<Glacier::CGlobalCom*> global(Glacier::g_pGlobalCOM, &com);
+    ScopedValue<Glacier::ZSysFile*> previousFiles(Glacier::g_pSysFile, Glacier::g_pSysFile);
+    ProfileReadFiles files;
+    ProfileLocale locale;
+    ScopedValue<Glacier::ResourceCollection*> resources(EngineData().m_pLocaleResources, &locale);
+    auto& linking = GameData().m_LevelLinking;
+    {
+        ScopedValue<bool> startup(Hitman::g_bAddDefaultWeapons, true);
+        linking.Initialize();
+        EXPECT_FALSE(Hitman::g_bAddDefaultWeapons);
+    }
+    ASSERT_EQ(linking.GetNumAvailableItems(), 17);
+    std::strcpy(linking.m_sProfile.m_szName, "23456");
+    Hitman::SLevelLinkingProfile legacy{};
+    std::strcpy(legacy.m_szName, "23456");
+    legacy.m_aDifficulties[0].m_iCurrentLevel = 1;
+    for (auto& binding : legacy.m_aBindings)
+        binding = {-1, -1};
+    std::memcpy(files.Source, &legacy, sizeof(files.Source));
+    auto* save = static_cast<Hitman::ZSavePC*>(
+        static_cast<Hitman::ZHM3MenuElements*>(GameData().m_pMenuElements)->m_pSaveInterface);
+    ASSERT_EQ(save->LoadProfile(true), 0);
+    EXPECT_EQ(files.OpenCalls, 0);
+    ASSERT_EQ(save->LoadProfile(false), 0);
+    EXPECT_EQ(files.OpenCalls, 1);
+    EXPECT_EQ(files.CloseCalls, 1);
+    EXPECT_EQ(std::memcmp(linking.m_Profile, files.Source, sizeof(files.Source)), 0);
+    EXPECT_EQ(linking.GetCurrentLevelNum(), 1);
+    EXPECT_FALSE(Hitman::g_bAddDefaultWeapons);
+    for (const auto& difficulty : linking.m_sProfile.m_aDifficulties)
+        EXPECT_EQ(difficulty.m_iNumAvailableItems, 0);
+    linking.WriteGlobals();
+    Hitman::ZLevelLinking reloaded;
+    EXPECT_EQ(std::memcmp(reloaded.m_Profile, files.Source, sizeof(files.Source)), 0);
+}
+
+TEST_F(MenuControlListTest, LoadingSeededProfileDoesNotRequireRearmingStartupGate)
+{
+    uint8_t storage[0x8000]{};
+    Glacier::CGlobalCom com(storage, sizeof(storage));
+    ScopedValue<Glacier::CGlobalCom*> global(Glacier::g_pGlobalCOM, &com);
+    ScopedValue<Glacier::ZSysFile*> previousFiles(Glacier::g_pSysFile, Glacier::g_pSysFile);
+    ProfileReadFiles files;
+    ProfileLocale locale;
+    ScopedValue<Glacier::ResourceCollection*> resources(EngineData().m_pLocaleResources, &locale);
+    auto& linking = GameData().m_LevelLinking;
+    linking.Init(0, "23456", true);
+    std::memcpy(files.Source, linking.m_Profile, sizeof(files.Source));
+    for (auto& difficulty : linking.m_sProfile.m_aDifficulties)
+    {
+        difficulty.m_iNumAvailableItems = 0;
+        std::memset(difficulty.m_aAvailableItems, 0, sizeof(difficulty.m_aAvailableItems));
+    }
+    EXPECT_FALSE(Hitman::g_bAddDefaultWeapons);
+    auto* save = static_cast<Hitman::ZSavePC*>(
+        static_cast<Hitman::ZHM3MenuElements*>(GameData().m_pMenuElements)->m_pSaveInterface);
+    ASSERT_EQ(save->LoadProfile(false), 0);
+    for (const auto& difficulty : linking.m_sProfile.m_aDifficulties)
+        EXPECT_EQ(difficulty.m_iNumAvailableItems, 17);
+    EXPECT_EQ(std::memcmp(linking.m_Profile, files.Source, sizeof(files.Source)), 0);
+    EXPECT_FALSE(Hitman::g_bAddDefaultWeapons);
+}
+
+TEST_F(MenuControlListTest, ProfileLoadCompletionRebindsBeforeAndAfterSettingsWithoutSeeding)
+{
+    // Keep the XML event's reference pool alive until all local events are destroyed.
+    ScopedValue<Glacier::ZEventBuffer*> previousEvents(Glacier::ZEventBuffer::m_Instance, nullptr);
+    Glacier::ZEventBuffer events{512};
+    uint8_t storage[0x8000]{};
+    Glacier::CGlobalCom com(storage, sizeof(storage));
+    ScopedValue<Glacier::CGlobalCom*> global(Glacier::g_pGlobalCOM, &com);
+    auto& linking = GameData().m_LevelLinking;
+    std::strcpy(linking.m_sProfile.m_szName, "23456");
+    linking.m_sProfile.m_aBindings[20] = {2, 3};
+    const char* names[] = {"InventoryMenuOpen", "InventoryMenuClose", "Holster"};
+    for (const auto* name : names)
+    {
+        auto* mapping = ZUniMemory::New<Glacier::ZActionMapTree>();
+        mapping->SetName(name);
+        mapping->m_eType = Glacier::ZActionMapTree::eHOLDDOWN;
+        m_Action->m_kRoot.AddChild(mapping);
+    }
+    Glacier::ZXMLGUISystem xml;
+    xml.InitBaseConRout(&Glacier::ZXMLGUISystem::ZXMLGUISystem_Producer.m_Data);
+    xml.m_bInsideUpdate = true;
+    xml.m_iNumOfWindows = 0;
+    xml.m_iNumOfTRCWindows = 0;
+    auto* menu = GameData().m_pMenuElements;
+    ScopedValue<Glacier::ZXMLGUISystem*> gui(menu->m_pXMLGUISystem, &xml);
+    EngineData().GetSceneCom()->SetVal("rLoadProfileMonitor", 0);
+    ProfileSettingsSave save;
+    save.Action = m_Action;
+    ProfileLoadCompletion load;
+    load.m_pSaveInterface = &save;
+    load.m_sWindow = "LoadedProfileWindow";
+    load.Complete();
+    EXPECT_EQ(save.SettingsCalls, 1);
+    EXPECT_EQ(m_Action->m_iResetCalls, 1);
+    for (const auto* name : names)
+    {
+        auto* mapping = m_Action->GetMapping(name);
+        EXPECT_EQ(mapping->m_iDeviceId, 4);
+        EXPECT_EQ(mapping->m_iControlId, 5);
+    }
+    EXPECT_TRUE(xml.m_OpenWindowParams.bOpenWindow);
+    EXPECT_STREQ(xml.m_OpenWindowParams.sWindow.c_str(), "LoadedProfileWindow");
+    for (const auto& difficulty : linking.m_sProfile.m_aDifficulties)
+        EXPECT_EQ(difficulty.m_iNumAvailableItems, 0);
+    EXPECT_FALSE(Hitman::g_bAddDefaultWeapons);
+    Hitman::ZLevelLinking reloaded;
+    EXPECT_EQ(reloaded.GetNumAvailableItems(), 0);
+    EXPECT_EQ(reloaded.m_sProfile.m_aBindings[20].iControl, 5);
 }
 
 TEST_F(MenuListGUIListTest, NonTemplateRefreshUsesPCCheckedVectorOrder)

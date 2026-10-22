@@ -2,6 +2,8 @@
 #include <BloodMoney/Game/OnLevel/ZZoneControl.h>
 #include <BloodMoney/Game/ZWheelChairLock.h>
 #include <BloodMoney/Game/ZHM3Actor.h>
+#include <BloodMoney/Game/ZHM3Boid.h>
+#include <Glacier/GameBase/ZCheckVisible.h>
 #include <BloodMoney/Game/ZHM3GameData.h>
 #include <BloodMoney/Game/LevelControls/ZHM3LevelControl.h>
 #include <BloodMoney/Game/UI/ZHM3MenuElements.h>
@@ -10,19 +12,28 @@
 #include <BloodMoney/Game/UI/Elements/ZOnlineLevelStats.h>
 #include <Glacier/Animation/Manager.h>
 #include <Glacier/Animation/Model.h>
+#include <Glacier/Animation/ZAnimVariationHandle.h>
 #include <Glacier/GameBase/Boid/ZHumanBoid.h>
 #include <Glacier/Geom/ZGeomBuffer.h>
 #include <Glacier/Geom/ZGeomEventList.h>
 #include <Glacier/Geom/ZGROUP.h>
 #include <Glacier/Geom/ZROOM.h>
 #include <Glacier/IK/ZBoneModifyBase.h>
+#include <Glacier/Locomotion/ZFollowPath.h>
+#include <Glacier/Locomotion/ZMoveSets.h>
+#include <Glacier/Locomotion/ZSet.h>
 #include <Glacier/Materials/BS_Runtime.h>
 #include <Glacier/Render/Draw/ZRenderDraw.h>
 #include <Glacier/Render/ZRender.h>
 #include <Glacier/RTP/VirtualTables.h>
 #include <Glacier/Serializer/ISerializerStream.h>
+#include <Glacier/Serializer/ZPackedInput.h>
+#include <Glacier/ZSTL/CHUNKFILE.h>
 #include <Glacier/System/CConfiguration.h>
 #include <Tests/EngineFixture.h>
+#include <SI/SI_ZLink.h>
+#include <SI/SI_Zhm3Boid.h>
+
 
 #include <cstddef>
 #include <cstring>
@@ -137,6 +148,229 @@ namespace
         if (stream.IsSaving()) RTP::SaveSerializable(&event, &properties, stream);
         else RTP::LoadSerializable(&event, &properties, stream);
     }
+
+    class ActorPostLoadProbe final : public ZHM3Actor
+    {
+    public:
+        using ZHM3Actor::ZHM3Actor;
+        void LoadSaveActor(ZPackedInput* stream) override
+        {
+            ++LoadCalls;
+            EXPECT_EQ(stream, ExpectedStream);
+            ASSERT_EQ(m_TemplateNames.m_pBuffer, ExpectedTemplates);
+            EXPECT_EQ(m_AnimVariations.GetBuffer(), ExpectedVariations);
+            EXPECT_TRUE(m_AnimVariations.IsValid());
+            ZAnimVariationHandle handle;
+            ASSERT_TRUE(m_TemplateNames.FindAnimVariationHandle(handle, "/Movement/Die"));
+            EXPECT_EQ(handle.iIndex, 5);
+            EXPECT_EQ(GetAnimVariationHandle("/Movement/Die").iIndex, 5);
+            handle = {};
+            EXPECT_EQ(GetAnimVariationHandle(handle, "/Movement/Die"), 1);
+            EXPECT_EQ(handle.iIndex, 5);
+        }
+        unsigned LoadCalls = 0;
+        ZPackedInput* ExpectedStream = nullptr;
+        const char* ExpectedTemplates = nullptr;
+        const char* ExpectedVariations = nullptr;
+    };
+
+    class ScopedActorVisibility
+    {
+    public:
+        ScopedActorVisibility()
+            : Previous(ZCheckVisible::m_pCheckVisible), PreviousMask(ZCheckVisible::m_CallbackWantedMask),
+              Visibility(ZUniMemory::New<ZCheckVisible>())
+        {
+            Visibility->InitBaseConRout(&ZCheckVisible::ZCheckVisible_Producer.m_Data);
+        }
+        ~ScopedActorVisibility()
+        {
+            ZUniMemory::Delete(Visibility);
+            ZCheckVisible::m_pCheckVisible = Previous;
+            ZCheckVisible::m_CallbackWantedMask = PreviousMask;
+        }
+        ZCheckVisible* Previous;
+        uint16_t PreviousMask;
+        ZCheckVisible* Visibility;
+    };
+
+    class ActorSavedGameInput final : public ZInputStreamBase
+    {
+    public:
+        ActorSavedGameInput()
+        {
+            m_ChangeEndianness = false;
+            std::memcpy(Bytes, "IOPacked v0.1", sizeof("IOPacked v0.1"));
+            const uint32_t header[] = {ISerializerStream::TYPE_DataOnly, ISerializerStream::CONTENT_SavedGame, 0};
+            std::memcpy(Bytes + sizeof("IOPacked v0.1") + 1, header, sizeof(header));
+        }
+        uint32_t ReadRaw(char* address, uint32_t size) override
+        {
+            if (size > sizeof(Bytes) - Offset)
+            {
+                ADD_FAILURE() << "Actor PostLoad must not read beyond the packed header";
+                return 0;
+            }
+            std::memcpy(address, Bytes + Offset, size);
+            Offset += size;
+            return size;
+        }
+        uint32_t ReadChangeEndianness(char*, uint32_t, uint32_t) override
+        {
+            ADD_FAILURE() << "The synthetic saved game is little endian";
+            return 0;
+        }
+        char Bytes[sizeof("IOPacked v0.1") + 1 + 3 * sizeof(uint32_t)]{};
+        size_t Offset = 0;
+    };
+
+    struct ActorPackedTemplates
+    {
+        int32_t RootName = 0;
+        int32_t RootSize = 0;
+        int32_t DataOffset = 0;
+        int32_t ChildCount = 1;
+        int32_t ChunkName = 7;
+        int32_t ChunkSize = 0;
+        int32_t Count = 1;
+        int32_t NameOffset = 0;
+        int16_t AnimId = 5;
+        int16_t Padding = 0;
+        char Name[sizeof("/Movement/Die")] = "/Movement/Die";
+
+        ActorPackedTemplates()
+        {
+            RootSize = static_cast<int32_t>(0x80000000u | sizeof(*this));
+            DataOffset = sizeof(*this);
+            ChunkSize = sizeof(*this) - offsetof(ActorPackedTemplates, ChunkName);
+        }
+        CHUNKFILE* Root() { return reinterpret_cast<CHUNKFILE*>(this); }
+        const char* Templates() const { return reinterpret_cast<const char*>(&Count); }
+    };
+    static_assert(offsetof(ActorPackedTemplates, ChunkName) == 0x10);
+    static_assert(offsetof(ActorPackedTemplates, Count) == 0x18);
+    static_assert(offsetof(ActorPackedTemplates, Name) == 0x24);
+
+    class ScopedActorPackedAnims
+    {
+    public:
+        ScopedActorPackedAnims(ZEngineDataBase& engine, ZHM3Actor& actor)
+            : Engine(engine), Actor(actor), PreviousPacked(engine.m_pPackedAnims),
+              PreviousTemplates(actor.m_TemplateNames.m_pBuffer), PreviousVariations(actor.m_AnimVariations)
+        {
+            Engine.m_pPackedAnims = Packed.Root();
+            Actor.m_AnimVariations.SetBuffer(reinterpret_cast<const char*>(Variations));
+        }
+        ~ScopedActorPackedAnims()
+        {
+            Actor.m_TemplateNames.SetBuffer(PreviousTemplates);
+            Actor.m_AnimVariations = PreviousVariations;
+            Engine.m_pPackedAnims = PreviousPacked;
+        }
+        ActorPackedTemplates Packed;
+        // One flag/offset pair followed by a six-handle index; handle 5 selects that pair.
+        int32_t Variations[11] = {1, 0, 0, 0, 6, -1, -1, -1, -1, -1, 4};
+        ZEngineDataBase& Engine;
+        ZHM3Actor& Actor;
+        CHUNKFILE* PreviousPacked;
+        const char* PreviousTemplates;
+        ZAnimVariationBuffer PreviousVariations;
+    };
+
+    class ScopedFollowPathVertices
+    {
+    public:
+        explicit ScopedFollowPathVertices(ZActor& actor, float vertexSpacing = 10.0f)
+            : Actor(actor), PreviousPath(actor.m_Path)
+        {
+            Actor.m_Path = PF4::ZPath(Vertices, 4);
+            for (int i = 0; i < 4; ++i)
+            {
+                const ZVector3 position(static_cast<float>(i) * vertexSpacing, 0.0f, 0.0f);
+                Actor.m_Path.AddVertex(position.Get());
+            }
+        }
+        ~ScopedFollowPathVertices() { Actor.m_Path = PreviousPath; }
+
+    private:
+        ZActor& Actor;
+        PF4::ZPath PreviousPath;
+        PF4::ZDataRef Vertices[4]{};
+    };
+
+    static_assert(offsetof(ZBoid, m_kPosition) == 0x1C);
+    static_assert(offsetof(ZBoid, m_Tracker) == 0x28);
+
+    class FollowPathUpdateActorProbe final : public ZHM3Actor
+    {
+    public:
+        using ZHM3Actor::ZHM3Actor;
+        void LoadSaveActor(ZPackedInput*) override
+        {
+            ADD_FAILURE() << "FollowPath update tests must not invoke actor serialization";
+        }
+        void GetActorRootTM(float* matrix, float* position) override
+        {
+            const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+            std::memcpy(matrix, UseRootMatrix ? RootMatrix.data : identity, sizeof(identity));
+            std::memcpy(position, RootPosition.Get(), sizeof(RootPosition));
+            if (++RootReads == 1)
+            {
+                FirstRootReadTarget = m_iNextPathTarget;
+                if (ToggleVisibilityOnFirstRead)
+                    BaseGeom()->m_lControl ^= 0x1000;
+            }
+        }
+        void SetActorRootTM(const float* matrix, const float* position) override
+        {
+            std::memcpy(RootMatrix.data, matrix, sizeof(RootMatrix));
+            RootPosition = position;
+            ++RootWrites;
+        }
+        void SetActorWorldPosition(const float* position) override
+        {
+            RootPosition = position;
+            ++WorldWrites;
+        }
+        void ShootIntoGroundRegularly(float* position, bool shoot, bool pickup, float) override
+        {
+            GroundPosition = position;
+            GroundShoot = shoot;
+            GroundPickup = pickup;
+            ++GroundCalls;
+        }
+        ZMat3x3 RootMatrix;
+        bool UseRootMatrix = false;
+        ZVector3 RootPosition;
+        ZVector3 GroundPosition;
+        unsigned RootReads = 0, RootWrites = 0, WorldWrites = 0, GroundCalls = 0;
+        int FirstRootReadTarget = -1;
+        bool ToggleVisibilityOnFirstRead = false;
+        bool GroundShoot = false, GroundPickup = false;
+    };
+
+    struct ScopedActorTurnSet
+    {
+        ScopedActorTurnSet()
+            : Previous(Locomotion::ZMoveSets::m_pSets[14]),
+              PreviousSize(Locomotion::ZMoveSets::m_iSize)
+        {
+            Set.m_iEntries = 0;
+            Set.m_iTransitions = 0;
+            Set.m_fTurnSpeed = 0.0f; // Exercise PC's minimum 2.5 rad/s clamp.
+            Set.m_AccelerationFactor = 1.0f;
+            Set.m_DecelerationFactor = 1.0f;
+            Locomotion::ZMoveSets::Set(14, &Set);
+        }
+        ~ScopedActorTurnSet()
+        {
+            Locomotion::ZMoveSets::m_pSets[14] = Previous;
+            Locomotion::ZMoveSets::m_iSize = PreviousSize;
+        }
+        Locomotion::ZSet Set;
+        Locomotion::ZSet* Previous;
+        int PreviousSize;
+    };
 
     class WheelActorProbe final : public ZHM3Actor
     {
@@ -344,6 +578,113 @@ namespace
                 Actors.push_back({geom, geom->m_Model, geom->m_pkBoid});
             return geom;
         }
+        void PrepareFollowPathUpdate(FollowPathUpdateActorProbe& actor)
+        {
+            actor.BaseGeom()->m_lControl |= 0x1000;
+            actor.m_bPositionLock = false;
+            actor.m_bCancelPathWhenPossible = false;
+            actor.m_bUseEndDir = false;
+            actor.m_bDontStop = false;
+            actor.m_iQuePos = 0;
+            actor.m_iProgramQueSize = 1;
+            actor.m_ProgramQue[0] = {0, 3, 0, 0};
+            actor.m_iNextPathTarget = 3;
+            actor.m_Action[1] = -1;
+            actor.m_Locomotion.m_State = LOCOSTATE_STAND;
+            actor.m_Locomotion.m_MoveSetNr = -1;
+            actor.m_Locomotion.m_ActiveAnim = nullptr;
+            actor.m_MoveSetBindings.m_MoveSpeed = 0.0f;
+            actor.m_fMoveSpeedMultiplier = 1.0f;
+            actor.m_rHero = 0;
+            auto& boid = *actor.m_pkBoid;
+            boid.m_kPosition = ZVector3(-50, 2, -10);
+            boid.m_Tracker = ZVector3(4, 6, 8);
+            actor.RootPosition = boid.m_Tracker;
+            boid.m_bSkipTargets = false;
+            boid.m_eState = eInActive;
+            boid.m_fRemaining = 0.0f;
+            boid.SetEndSpeed(17.0f);
+            boid.m_vEndDir = {11.0f, 13.0f};
+            Locomotion::ZFollowPath follow;
+            follow.SetBoidTargets(&actor, 0);
+        }
+        void PrepareActorTurn(FollowPathUpdateActorProbe& actor, const ZVector3& wanted)
+        {
+            actor.UseRootMatrix = true;
+            actor.m_Model = nullptr;
+            actor.m_eActorSpecies = Hitman::eRat;
+            actor.m_bPositionLock = false;
+            actor.m_Locomotion.m_State = LOCOSTATE_MOVEFORWARD;
+            actor.m_Locomotion.m_MoveSetNr = 14;
+            actor.m_Locomotion.m_CurrentAnim = nullptr;
+            actor.m_Locomotion.m_ActiveAnim = nullptr;
+            actor.m_Locomotion.m_LocomotionSetEntry = -1;
+            actor.m_MoveSetBindings.m_PreferredSpeed = 127.0f;
+            actor.m_fMoveSpeedMultiplier = 1.0f;
+            actor.m_rHero = 0;
+            auto& boid = *actor.m_pkBoid;
+            boid.m_Tracker.Reset();
+            boid.m_kPosition = wanted * 1000.0f;
+            boid.m_fSpeed = 127.0f;
+            boid.m_ActualSpeed = 127.0f;
+            boid.m_fSpeedMultiplier = 1.0f;
+            boid.m_bFollowSubTarget = false;
+            boid.m_Mask = 0;
+            ZVector3 target = wanted * 2000.0f;
+            ZVector3 normal;
+            boid.SetTarget(target, normal, 10000.0f, true);
+            boid.SetMode(eFollowPath);
+            actor.RootPosition.Reset();
+        }
+        void CheckFollowPathTakeControl(int16_t previousQueue, bool startReached,
+            int8_t currentProgram = 3, int8_t endAction = 1)
+        {
+            auto* actor = Geom<WheelActorProbe>("follow-path actor");
+            ScopedFollowPathVertices path(*actor);
+            actor->m_iQuePos = static_cast<uint16_t>(previousQueue);
+            actor->m_iProgramQueSize = 2;
+            actor->m_ProgramQue[0] = {0, 2, 0, 0};
+            actor->m_ProgramQue[1] = {2, 3, 0, 0};
+            actor->m_iNextPathTarget = -1;
+            actor->m_iEndAction = endAction;
+            actor->m_Action[0] = currentProgram;
+            actor->m_Action[1] = 4;
+            actor->m_Locomotion.m_LocomotionSetEntry = 7;
+            actor->m_Locomotion.m_LocomotionSetTransition = 8;
+            actor->m_Locomotion.m_CurrentTransitionSub = 9;
+            actor->m_fCurrentBaseMoveDuration = 0.75f;
+            actor->m_fCurrentBaseMoveFramePrc = -1.0f;
+            const int queueEntry = previousQueue + 1;
+            const int start = actor->m_ProgramQue[queueEntry].m_StartIndex;
+            const int end = actor->m_ProgramQue[queueEntry].m_EndIndex;
+            actor->m_pkBoid->m_kPosition = ZVector3(
+                static_cast<float>(start * 10) + (startReached ? 1.0f : -50.0f), 999.0f, 0.0f);
+            actor->m_pkBoid->m_eState = eInActive;
+
+            Locomotion::ZFollowPath follow;
+            ASSERT_TRUE(follow.TakeControl(actor, true));
+
+            const int first = start + (startReached ? 1 : 0);
+            const int second = first < end ? first + 1 : end;
+            EXPECT_EQ(actor->m_iQuePos, static_cast<uint16_t>(previousQueue));
+            EXPECT_EQ(actor->m_iNextPathTarget, first);
+            EXPECT_EQ(actor->m_pkBoid->m_Targets[0].m_vPos, ZVector3(static_cast<float>(first * 10), 0, 0));
+            EXPECT_EQ(actor->m_pkBoid->m_Targets[1].m_vPos, ZVector3(static_cast<float>(second * 10), 0, 0));
+            EXPECT_EQ(actor->m_pkBoid->m_Targets[0].m_bEndPoint, first == end);
+            EXPECT_EQ(actor->m_pkBoid->m_Targets[1].m_bEndPoint, second == end);
+            EXPECT_FLOAT_EQ(actor->m_pkBoid->m_Targets[0].m_fRemaining, static_cast<float>((end - first) * 10));
+            EXPECT_FLOAT_EQ(actor->m_pkBoid->m_Targets[1].m_fRemaining, static_cast<float>((end - second) * 10));
+            EXPECT_FLOAT_EQ(actor->m_pkBoid->m_PathRamaining, static_cast<float>((3 - end) * 10));
+            EXPECT_EQ(actor->m_pkBoid->GetMode(), eFollowPath);
+            EXPECT_FLOAT_EQ(actor->m_fCurrentBaseMoveFramePrc, 0.75f);
+            EXPECT_EQ(actor->m_Action[0], currentProgram);
+            EXPECT_EQ(actor->m_Action[1], 4);
+            EXPECT_EQ(actor->m_iEndAction, endAction);
+            const bool resetBindings = currentProgram != 0 && currentProgram != 5;
+            EXPECT_EQ(actor->m_Locomotion.m_LocomotionSetEntry, resetBindings ? -1 : 7);
+            EXPECT_EQ(actor->m_Locomotion.m_LocomotionSetTransition, resetBindings ? -1 : 8);
+            EXPECT_EQ(actor->m_Locomotion.m_CurrentTransitionSub, 9);
+        }
         WheelGame& GroundGame()
         {
             const bool initialize = CConfiguration::m_bInitConfig;
@@ -405,6 +746,673 @@ namespace
         WheelGame* Game = nullptr;
         CConfiguration* Configuration = nullptr;
     };
+}
+
+TEST_F(ScopeZoneWheelTest, ActorPostLoadInitializesPackedTemplateNamesBeforeSavedGameDeserialization)
+{
+    auto* actor = Geom<ActorPostLoadProbe>("saved E5 rat");
+    ASSERT_EQ(actor->m_TemplateNames.m_pBuffer, nullptr);
+    ScopedActorPackedAnims packed(EngineData(), *actor);
+    ASSERT_TRUE(actor->m_AnimVariations.IsValid());
+    ZAnimVariationHandle missing;
+    EXPECT_FALSE(actor->m_TemplateNames.FindAnimVariationHandle(missing, "/Movement/Die"));
+    EXPECT_FALSE(actor->GetAnimVariationHandle("/Movement/Die").IsValid());
+
+    ActorSavedGameInput memory;
+    ZPackedInput input(&memory);
+    actor->ExpectedStream = &input;
+    actor->ExpectedTemplates = packed.Packed.Templates();
+    actor->ExpectedVariations = actor->m_AnimVariations.GetBuffer();
+    // PC 0x632220 -> ZLNKOBJ::PostLoad 0x515AD0 -> template Init 0x430F30.
+    EXPECT_TRUE(actor->PostLoad(input));
+    input.End();
+
+    EXPECT_EQ(actor->LoadCalls, 1u);
+    EXPECT_EQ(actor->m_TemplateNames.m_pBuffer, packed.Packed.Templates());
+    EXPECT_EQ(actor->GetAnimVariationHandle("/Movement/Die").iIndex, 5);
+    EXPECT_EQ(memory.Offset, sizeof(memory.Bytes));
+}
+
+TEST_F(ScopeZoneWheelTest, ActorPostLoadInitializesPackedTemplateNamesWithoutSceneDeserialization)
+{
+    auto* actor = Geom<ActorPostLoadProbe>("scene E5 rat");
+    ASSERT_EQ(actor->m_TemplateNames.m_pBuffer, nullptr);
+    ScopedActorPackedAnims packed(EngineData(), *actor);
+    const auto* variations = actor->m_AnimVariations.GetBuffer();
+    DescriptorStream input(false, ISerializerStream::CONTENT_LevelFile);
+
+    EXPECT_TRUE(actor->PostLoad(input));
+
+    EXPECT_EQ(actor->LoadCalls, 0u);
+    EXPECT_EQ(actor->m_TemplateNames.m_pBuffer, packed.Packed.Templates());
+    EXPECT_EQ(actor->m_AnimVariations.GetBuffer(), variations);
+    EXPECT_TRUE(actor->m_AnimVariations.IsValid());
+    ZAnimVariationHandle handle;
+    ASSERT_TRUE(actor->m_TemplateNames.FindAnimVariationHandle(handle, "/Movement/Die"));
+    EXPECT_EQ(handle.iIndex, 5);
+    EXPECT_EQ(actor->GetAnimVariationHandle("/Movement/Die").iIndex, 5);
+    EXPECT_EQ(actor->GetAnimVariationHandle(handle, "/Movement/Die"), 1);
+    EXPECT_EQ(handle.iIndex, 5);
+    EXPECT_EQ(input.Tokens, 0);
+    EXPECT_TRUE(input.Types.empty());
+}
+
+TEST_F(ScopeZoneWheelTest, ActorScenePostClassInitRegistersGroundSeerBeforeVisionSettings)
+{
+    ScopedActorVisibility visibility;
+    auto& check = *visibility.Visibility;
+    auto* actor = Geom<ZHM3Actor>("Ground");
+    ScopedActorPackedAnims packed(EngineData(), *actor);
+    DescriptorStream input(false, ISerializerStream::CONTENT_LevelFile);
+    ASSERT_TRUE(actor->PostLoad(input));
+    EXPECT_EQ(check.GetSeerIndex(actor), UINT32_MAX);
+
+    // PC vtable slot 84 (0x796484 -> 0x632440) registers the actor, not its parent or m_pkBoid.
+    actor->PostClassInit();
+    ASSERT_EQ(check.m_iNumSeers, 1u);
+    ASSERT_EQ(check.GetSeerIndex(actor), 0u);
+    auto& seer = check.m_Seers[0];
+    EXPECT_EQ(seer.pSeer, actor);
+    EXPECT_EQ(seer.lVisibleTypes, 0xFFFFu);
+    EXPECT_EQ(seer.lFlag, 3u); // ZCTRLIKLNKOBJ | ZActor, PC 0x52E390.
+    EXPECT_FLOAT_EQ(seer.fVisionRange, 3000.0f);
+
+    actor->SetVisionRangeAndFOV(1250.0f, 120.0f);
+    EXPECT_FLOAT_EQ(seer.fVisionRange, 1250.0f);
+    EXPECT_NEAR(seer.fVisionCone, 0.5f, 0.00001f);
+    seer.Objects[0].SetVisible(true);
+    actor->PostClassInit();
+    EXPECT_EQ(check.m_iNumSeers, 1u);
+    EXPECT_FLOAT_EQ(seer.fVisionRange, 1250.0f);
+    EXPECT_TRUE(seer.Objects[0].GetVisible());
+}
+
+TEST_F(ScopeZoneWheelTest, ActorSavedGamePostClassInitSkipsFreshRegistrationAndSceneLoadResetsGuard)
+{
+    ScopedActorVisibility visibility;
+    auto& check = *visibility.Visibility;
+    auto* actor = Geom<ActorPostLoadProbe>("Ground");
+    ScopedActorPackedAnims packed(EngineData(), *actor);
+    ActorSavedGameInput memory;
+    ZPackedInput saved(&memory);
+    actor->ExpectedStream = &saved;
+    actor->ExpectedTemplates = packed.Packed.Templates();
+    actor->ExpectedVariations = actor->m_AnimVariations.GetBuffer();
+    EXPECT_TRUE(actor->PostLoad(saved));
+    saved.End();
+    actor->PostClassInit();
+    EXPECT_EQ(check.m_iNumSeers, 0u);
+    EXPECT_EQ(check.GetSeerIndex(actor), UINT32_MAX);
+    EXPECT_EQ(actor->LoadCalls, 1u);
+
+    DescriptorStream scene(false, ISerializerStream::CONTENT_LevelFile);
+    EXPECT_TRUE(actor->PostLoad(scene));
+    actor->PostClassInit();
+    EXPECT_EQ(check.m_iNumSeers, 1u);
+    EXPECT_EQ(check.GetSeerIndex(actor), 0u);
+    EXPECT_EQ(actor->LoadCalls, 1u);
+}
+
+TEST_F(ScopeZoneWheelTest, BoidScriptInterfacesSilentlyRejectLinkOnlyCanaryWithoutMutation)
+{
+    auto* parent = Geom<ZGROUP>("Characters!Canary!canary");
+    auto* canary = Geom<ZLNKOBJ>("Ground");
+    canary->BaseGeom()->SetParent(parent->BaseGeom());
+    const ZREF ref = canary->GetRef();
+    ASSERT_EQ(ZGEOM::RefToPtr(ref), canary);
+    ASSERT_FALSE(canary->IsDerivedFrom<Hitman::ZHM3Boid>());
+    uint8_t original[sizeof(ZLNKOBJ)];
+    uint8_t originalBase[sizeof(ZBaseGeom)];
+    std::memcpy(original, static_cast<const void*>(canary), sizeof(original));
+    std::memcpy(originalBase, canary->BaseGeom(), sizeof(originalBase));
+    const ZVector3 position{1.0f, 2.0f, 3.0f};
+
+    testing::internal::CaptureStdout();
+    // Bird ENTER calls slot 501 even for the link-only Canary (PC Hideout +0xA7EB).
+    Zhm3Boid__Setvisionrangeandangle(ref, 1250.0f, 120.0f);
+    Zhm3Boid__Die(ref);
+    const float distance = Zhm3Boid__Getdistancefrombonetoobject(ref, 0, 0);
+    const v3 facing = Zhm3Boid__Getfacing(ref);
+    Zhm3Boid__Disableboid(ref);
+    Zhm3Boid__Shootintoground(ref);
+    Zhm3Boid__Disableallbehaviors(ref);
+    Zhm3Boid__Updatelocalspace(ref, 1);
+    Zhm3Boid__Setminmaxspeed(ref, 10.0f, 20.0f);
+    Zhm3Boid__Resetspeed(ref);
+    Zhm3Boid__Setminmaxforce(ref, 1.0f, 2.0f);
+    Zhm3Boid__Applyconstantforce(ref, 1.0f, 2.0f, 3.0f, 1);
+    Zhm3Boid__Enablebanking(ref, 1);
+    Zhm3Boid__Setforceconstraint(ref, 1.0f, 2.0f, 3.0f);
+    Zhm3Boid__Enableseparation(ref, 1.0f, 1);
+    Zhm3Boid__Enablecohesion(ref, 1);
+    Zhm3Boid__Enableallignment(ref, 1);
+    Zhm3Boid__Enableflee(ref, 0, 100.0f, 1);
+    Zhm3Boid__Enablefall(ref, 1.0f, 2.0f, 3.0f, 1);
+    Zhm3Boid__Enablestayinbox(ref, 0, 1);
+    Zhm3Boid__Enablestayinspherepos(ref, position, 100.0f, 1);
+    Zhm3Boid__Enablestayinsphere(ref, 0, 100.0f, 1);
+    Zhm3Boid__Enablefollowwaypoints(ref, 0, 100.0f, 1, 1);
+    Zhm3Boid__Enablewander2D(ref, 1.0f, 2.0f, 3.0f, 4.0f, 1);
+    Zhm3Boid__Enableseekref(ref, 0, 1);
+    Zhm3Boid__Enableseekpos(ref, position, 1);
+    Zhm3Boid__Enablefallbehavior(ref, 1.0f, 2.0f, 3.0f, 1);
+    Zhm3Boid__Setdragtarget(ref, 0, 0, position);
+    Zhm3Boid__Releasedragtarget(ref, 1);
+    Zhm3Boid__Setpos(ref, 1.0f, 2.0f, 3.0f);
+    Zhm3Boid__Setglobalbonescale(ref, 2.0f);
+    const auto output = testing::internal::GetCapturedStdout();
+
+    EXPECT_TRUE(output.empty()) << output;
+    EXPECT_FLOAT_EQ(distance, -1.0f);
+    EXPECT_EQ(facing, ZVector3(0.0f, 0.0f, 0.0f));
+    EXPECT_EQ(std::memcmp(original, static_cast<const void*>(canary), sizeof(original)), 0);
+    EXPECT_EQ(std::memcmp(originalBase, canary->BaseGeom(), sizeof(originalBase)), 0);
+}
+
+TEST_F(ScopeZoneWheelTest, BoidScriptInterfacesPreserveValidBoidDispatch)
+{
+    auto* boid = Geom<Hitman::ZHM3Boid>("valid boid");
+    const ZREF ref = boid->GetRef();
+    ASSERT_EQ(ref_cast<Hitman::ZHM3Boid>(ref), boid);
+    boid->m_vFacing = ZVector3(1.0f, 2.0f, 3.0f);
+    boid->SetBoidState(Hitman::ZHM3Boid::ALIVE);
+
+    testing::internal::CaptureStdout();
+    Zhm3Boid__Setvisionrangeandangle(ref, 1250.0f, 120.0f);
+    Zhm3Boid__Setminmaxspeed(ref, 10.0f, 20.0f);
+    const v3 facing = Zhm3Boid__Getfacing(ref);
+    Zhm3Boid__Die(ref);
+    const auto output = testing::internal::GetCapturedStdout();
+
+    EXPECT_TRUE(output.empty()) << output;
+    EXPECT_FLOAT_EQ(boid->m_fVisionRange, 1250.0f);
+    EXPECT_FLOAT_EQ(boid->m_fVisionAngle, 120.0f);
+    EXPECT_NEAR(boid->m_fCosVisionAngle, 0.5f, 0.00001f);
+    EXPECT_FLOAT_EQ(boid->m_fMinSpeed, 10.0f);
+    EXPECT_FLOAT_EQ(boid->m_fMaxSpeed, 20.0f);
+    EXPECT_EQ(facing, boid->m_vFacing);
+    EXPECT_EQ(boid->GetBoidState(), Hitman::ZHM3Boid::DEAD);
+}
+
+TEST_F(ScopeZoneWheelTest, BoidScriptInterfacesRetainNullReferenceDiagnostic)
+{
+    ASSERT_EQ(ZGEOM::RefToPtr(0), nullptr);
+    testing::internal::CaptureStdout();
+    Zhm3Boid__Setvisionrangeandangle(0, 1250.0f, 120.0f);
+    const auto output = testing::internal::GetCapturedStdout();
+    EXPECT_EQ(output, "ERROR: couldn't convert ref to pointer, in ZHM3Boid.si, shouldn't happen, jmw\n");
+}
+
+TEST_F(ScopeZoneWheelTest, BoidScriptInterfacesRetainMissingTargetDiagnosticsForValidBoid)
+{
+    auto* boid = Geom<Hitman::ZHM3Boid>("valid boid missing targets");
+    const ZREF ref = boid->GetRef();
+    ASSERT_EQ(ref_cast<Hitman::ZHM3Boid>(ref), boid);
+    const uint32_t behavior = boid->m_BehaviorMask;
+
+    testing::internal::CaptureStdout();
+    Zhm3Boid__Enableflee(ref, 0, 100.0f, 1);
+    Zhm3Boid__Enablestayinbox(ref, 0, 1);
+    Zhm3Boid__Enablefollowwaypoints(ref, 0, 100.0f, 1, 1);
+    const auto output = testing::internal::GetCapturedStdout();
+
+    EXPECT_EQ(output,
+        "ERROR: trying to EnableFlee, but rFlee NOT set!\n"
+        "ERROR: trying to enableStayInBox, but no box set!\n"
+        "ERROR: trying to EnableFollowWaypoints, but no list set\n");
+    EXPECT_EQ(boid->m_BehaviorMask, behavior);
+}
+
+TEST_F(ScopeZoneWheelTest, ActorGroundReferenceIsNotAnHM3BoidEvenWithAnEngineFlockingBoid)
+{
+    auto* parent = Geom<ZGROUP>("Characters!Rat_Room2_#04!Rat");
+    auto* actor = Geom<ZHM3Actor>("Ground");
+    actor->BaseGeom()->SetParent(parent->BaseGeom());
+    ASSERT_NE(actor->m_pkBoid, nullptr);
+    EXPECT_EQ(ZGEOM::RefToPtr(actor->GetRef()), actor);
+    EXPECT_STREQ(actor->Name(), "Ground");
+    EXPECT_TRUE(actor->IsDerivedFrom<ZActor>());
+    EXPECT_FALSE(actor->IsDerivedFrom<Hitman::ZHM3Boid>());
+    static_assert(!std::is_base_of_v<ZGEOM, ZHumanBoid>);
+
+    // Seer registration cannot make the checked SI conversion to HM3Boid succeed.
+    EXPECT_EQ(ref_cast<Hitman::ZHM3Boid>(actor->GetRef()), nullptr);
+    actor->BaseGeom()->SetParent(nullptr);
+}
+
+TEST_F(ScopeZoneWheelTest, FollowPathTakesFirstEntryFromSignedMinusOneQueue)
+{
+    CheckFollowPathTakeControl(-1, false);
+}
+
+TEST_F(ScopeZoneWheelTest, FollowPathSkipsReachedFirstPointAtHorizontalDistanceOne)
+{
+    CheckFollowPathTakeControl(-1, true);
+}
+
+TEST_F(ScopeZoneWheelTest, FollowPathReadsNextEntryRatherThanCurrentEntry)
+{
+    CheckFollowPathTakeControl(0, false);
+}
+
+TEST_F(ScopeZoneWheelTest, FollowPathDuplicatesReachedEndpointOfNextEntry)
+{
+    CheckFollowPathTakeControl(0, true);
+}
+
+TEST_F(ScopeZoneWheelTest, FollowPathPreservesBindingsForCurrentFollowProgram)
+{
+    CheckFollowPathTakeControl(-1, false, 0, 1);
+}
+
+TEST_F(ScopeZoneWheelTest, FollowPathPreservesBindingsForCurrentIdleProgram)
+{
+    CheckFollowPathTakeControl(-1, false, 5, 1);
+}
+
+TEST_F(ScopeZoneWheelTest, FollowPathResetsBindingsIndependentlyOfZeroEndAction)
+{
+    CheckFollowPathTakeControl(-1, false, 3, 0);
+}
+
+TEST_F(ScopeZoneWheelTest, FollowPathResetsBindingsIndependentlyOfIdleEndAction)
+{
+    CheckFollowPathTakeControl(-1, false, 3, 5);
+}
+
+TEST_F(ScopeZoneWheelTest, FollowPathHandoffPreservesPathDuringProgramQueueUpdate)
+{
+    static_assert(offsetof(ZActor, m_Action) == 0x57C);
+    static_assert(offsetof(ZActor, m_iEndAction) == 0x57E);
+    static_assert(offsetof(ZActor, m_Locomotion) + offsetof(ZLocomotionState, m_LocomotionSetEntry) == 0x484);
+    static_assert(offsetof(ZActor, m_Locomotion) + offsetof(ZLocomotionState, m_LocomotionSetTransition) == 0x485);
+
+    auto* actor = Geom<WheelActorProbe>("moving rat");
+    ScopedFollowPathVertices path(*actor);
+    actor->m_iQuePos = 0xFFFF;
+    actor->m_iProgramQueSize = 2;
+    actor->m_ProgramQue[0] = {0, 3, 0, 0};
+    actor->m_ProgramQue[1] = {0, 0, 5, -1};
+    actor->m_iEndAction = 1;
+    actor->m_Action[0] = 0;
+    actor->m_Action[1] = 5;
+    actor->m_pkBoid->m_kPosition = ZVector3(-50, 0, 0);
+    actor->m_pkBoid->m_fRemaining = 100.0f;
+    const auto* buffer = actor->m_Path.m_pathIdx;
+
+    Locomotion::ZFollowPath follow;
+    ASSERT_TRUE(follow.TakeControl(actor, true));
+    ASSERT_EQ(actor->m_Action[0], 0);
+    ++actor->m_iQuePos; // PC MoveToPosition advances after TakeControl returns.
+    actor->UpdateProgramQueue();
+
+    EXPECT_EQ(actor->m_Action[0], 0);
+    EXPECT_EQ(actor->m_Action[1], 5);
+    EXPECT_EQ(actor->m_iQuePos, 0);
+    EXPECT_EQ(actor->m_iProgramQueSize, 2);
+    EXPECT_EQ(actor->m_Path.m_Size, 4);
+    EXPECT_EQ(actor->m_Path.m_pathIdx, buffer);
+    EXPECT_EQ(actor->m_iEndAction, 1);
+}
+
+TEST_F(ScopeZoneWheelTest, FollowPathRejectsNonNewControlWithoutAccessingActor)
+{
+    Locomotion::ZFollowPath follow;
+    EXPECT_FALSE(follow.TakeControl(nullptr, false));
+}
+
+TEST_F(ScopeZoneWheelTest, FollowPathUpdateObstacleBitCancelsWithoutUpdatingLocomotion)
+{
+    auto* actor = Geom<FollowPathUpdateActorProbe>("follow obstacle");
+    ScopedFollowPathVertices path(*actor);
+    PrepareFollowPathUpdate(*actor);
+    auto& boid = *actor->m_pkBoid;
+    boid.m_PathEndsInObstacle = true;
+    ASSERT_EQ(reinterpret_cast<const uint8_t*>(&boid)[0xE8] & 7, 4);
+
+    Locomotion::ZFollowPath follow;
+    follow.UpdatePosition(actor, 0.25f);
+
+    EXPECT_TRUE(actor->m_bCancelPathWhenPossible);
+    EXPECT_EQ(actor->RootReads, 0u);
+    EXPECT_EQ(actor->RootWrites, 0u);
+    EXPECT_EQ(actor->GroundCalls, 0u);
+    EXPECT_EQ(boid.GetMode(), eInActive);
+    EXPECT_FLOAT_EQ(boid.GetEndSpeed(), 17.0f);
+    EXPECT_EQ(boid.m_vEndDir, (ZVector2{11.0f, 13.0f}));
+    EXPECT_EQ(actor->m_iNextPathTarget, 3);
+}
+
+TEST_F(ScopeZoneWheelTest, FollowPathUpdatePositionLockPrecedesObstacleCancellation)
+{
+    auto* actor = Geom<FollowPathUpdateActorProbe>("follow locked");
+    ScopedFollowPathVertices path(*actor);
+    PrepareFollowPathUpdate(*actor);
+    actor->m_bPositionLock = true;
+    actor->m_pkBoid->m_PathEndsInObstacle = true;
+
+    Locomotion::ZFollowPath follow;
+    follow.UpdatePosition(actor, 0.25f);
+
+    EXPECT_FALSE(actor->m_bCancelPathWhenPossible);
+    EXPECT_EQ(actor->RootReads, 0u);
+    EXPECT_EQ(actor->m_pkBoid->GetMode(), eInActive);
+    EXPECT_FLOAT_EQ(actor->m_pkBoid->GetEndSpeed(), 17.0f);
+}
+
+TEST_F(ScopeZoneWheelTest, FollowPathUpdateEmptyPathPrecedesObstacleCancellation)
+{
+    auto* actor = Geom<FollowPathUpdateActorProbe>("follow empty");
+    ScopedFollowPathVertices path(*actor);
+    PrepareFollowPathUpdate(*actor);
+    actor->m_Path.m_Size = 0;
+    actor->m_pkBoid->m_PathEndsInObstacle = true;
+
+    Locomotion::ZFollowPath follow;
+    follow.UpdatePosition(actor, 0.25f);
+
+    EXPECT_FALSE(actor->m_bCancelPathWhenPossible);
+    EXPECT_EQ(actor->RootReads, 0u);
+    EXPECT_EQ(actor->m_pkBoid->GetMode(), eInActive);
+    EXPECT_FLOAT_EQ(actor->m_pkBoid->GetEndSpeed(), 17.0f);
+}
+
+TEST_F(ScopeZoneWheelTest, FollowPathUpdateSubTargetBitDoesNotCancel)
+{
+    auto* actor = Geom<FollowPathUpdateActorProbe>("follow subtarget");
+    ScopedFollowPathVertices path(*actor);
+    PrepareFollowPathUpdate(*actor);
+    auto& boid = *actor->m_pkBoid;
+    boid.m_bFollowSubTarget = true;
+    ASSERT_EQ(reinterpret_cast<const uint8_t*>(&boid)[0xE8] & 7, 1);
+
+    Locomotion::ZFollowPath follow;
+    follow.UpdatePosition(actor, 0.25f);
+
+    EXPECT_FALSE(actor->m_bCancelPathWhenPossible);
+    EXPECT_EQ(actor->RootWrites, 1u);
+    EXPECT_EQ(boid.GetMode(), eFollowPath);
+    EXPECT_FLOAT_EQ(boid.GetEndSpeed(), 0.0f);
+}
+
+TEST_F(ScopeZoneWheelTest, FollowPathUpdateUsesTrackerRatherThanPhysicalBoidPosition)
+{
+    auto* actor = Geom<FollowPathUpdateActorProbe>("follow tracker");
+    ScopedFollowPathVertices path(*actor);
+    PrepareFollowPathUpdate(*actor);
+    const ZVector3 tracker = actor->m_pkBoid->m_Tracker;
+    const ZVector3 physical = actor->m_pkBoid->m_kPosition;
+    ASSERT_FALSE(tracker == physical);
+
+    Locomotion::ZFollowPath follow;
+    follow.UpdatePosition(actor, 0.25f);
+
+    EXPECT_EQ(actor->GroundCalls, 1u);
+    EXPECT_TRUE(actor->GroundShoot);
+    EXPECT_TRUE(actor->GroundPickup);
+    EXPECT_EQ(actor->GroundPosition, tracker);
+    EXPECT_EQ(actor->RootWrites, 1u);
+    EXPECT_EQ(actor->RootPosition, tracker);
+    EXPECT_EQ(actor->m_pkBoid->m_kPosition, physical);
+    EXPECT_EQ(actor->m_pkBoid->m_Tracker, tracker);
+}
+
+TEST_F(ScopeZoneWheelTest, FollowPathUpdateRetriesAllSkippedTargetsBeforeReadingTransform)
+{
+    auto* actor = Geom<FollowPathUpdateActorProbe>("follow consecutive skips");
+    ScopedFollowPathVertices path(*actor, 0.25f);
+    PrepareFollowPathUpdate(*actor);
+    actor->m_iNextPathTarget = 0;
+    actor->m_pkBoid->m_kPosition = ZVector3(0, 0, 0);
+    actor->m_pkBoid->m_Tracker = ZVector3(0, 0, 0);
+    actor->RootPosition = ZVector3(0, 0, 0);
+    Locomotion::ZFollowPath follow;
+    follow.SetBoidTargets(actor, 0);
+    ASSERT_EQ(actor->m_pkBoid->TargetState(), eSkipped);
+
+    follow.UpdatePosition(actor, 0.25f);
+
+    EXPECT_EQ(actor->m_iNextPathTarget, 3);
+    EXPECT_EQ(actor->FirstRootReadTarget, 3);
+    EXPECT_EQ(actor->m_pkBoid->TargetState(), eReached);
+    EXPECT_EQ(actor->m_pkBoid->m_Targets[0].m_vPos, ZVector3(0.75f, 0, 0));
+    EXPECT_EQ(actor->m_pkBoid->m_Targets[1].m_vPos, ZVector3(0.75f, 0, 0));
+    EXPECT_TRUE(actor->m_pkBoid->m_Targets[0].m_bEndPoint);
+    EXPECT_TRUE(actor->m_pkBoid->m_Targets[1].m_bEndPoint);
+    EXPECT_EQ(actor->RootWrites, 1u);
+}
+
+TEST_F(ScopeZoneWheelTest, FollowPathUpdateStopsRetryingWhenNewTargetIsInRoute)
+{
+    auto* actor = Geom<FollowPathUpdateActorProbe>("follow single skip");
+    ScopedFollowPathVertices path(*actor);
+    PrepareFollowPathUpdate(*actor);
+    actor->m_iNextPathTarget = 0;
+    actor->m_pkBoid->m_kPosition = ZVector3(0, 0, 0);
+    actor->m_pkBoid->m_Tracker = ZVector3(0, 0, 0);
+    actor->RootPosition = ZVector3(0, 0, 0);
+    Locomotion::ZFollowPath follow;
+    follow.SetBoidTargets(actor, 0);
+    ASSERT_EQ(actor->m_pkBoid->TargetState(), eSkipped);
+
+    follow.UpdatePosition(actor, 0.25f);
+
+    EXPECT_EQ(actor->m_iNextPathTarget, 1);
+    EXPECT_EQ(actor->FirstRootReadTarget, 1);
+    EXPECT_EQ(actor->m_pkBoid->TargetState(), eInRoute);
+    EXPECT_EQ(actor->m_pkBoid->m_Targets[0].m_vPos, ZVector3(10, 0, 0));
+    EXPECT_EQ(actor->m_pkBoid->m_Targets[1].m_vPos, ZVector3(20, 0, 0));
+    EXPECT_FLOAT_EQ(actor->m_pkBoid->m_Targets[0].m_fRemaining, 20.0f);
+    EXPECT_FLOAT_EQ(actor->m_pkBoid->m_Targets[1].m_fRemaining, 10.0f);
+}
+
+TEST_F(ScopeZoneWheelTest, FollowPathUpdateClearsEndDirectionWhenNotRequested)
+{
+    auto* actor = Geom<FollowPathUpdateActorProbe>("follow no end direction");
+    ScopedFollowPathVertices path(*actor);
+    PrepareFollowPathUpdate(*actor);
+    actor->m_vEndDir = ZVector3(2, 99, -3);
+
+    Locomotion::ZFollowPath follow;
+    follow.UpdatePosition(actor, 0.25f);
+
+    EXPECT_EQ(actor->m_pkBoid->m_vEndDir, (ZVector2{0, 0}));
+    EXPECT_FLOAT_EQ(actor->m_pkBoid->GetEndSpeed(), 0.0f);
+}
+
+TEST_F(ScopeZoneWheelTest, FollowPathUpdateClearsEndDirectionBeforeFinalQueueSegment)
+{
+    auto* actor = Geom<FollowPathUpdateActorProbe>("follow intermediate end direction");
+    ScopedFollowPathVertices path(*actor);
+    PrepareFollowPathUpdate(*actor);
+    actor->m_bUseEndDir = true;
+    actor->m_vEndDir = ZVector3(2, 99, -3);
+    actor->m_ProgramQue[0].m_EndIndex = 2;
+    actor->m_iNextPathTarget = 2;
+    Locomotion::ZFollowPath follow;
+    follow.SetBoidTargets(actor, 0);
+
+    follow.UpdatePosition(actor, 0.25f);
+
+    EXPECT_EQ(actor->m_pkBoid->m_vEndDir, (ZVector2{0, 0}));
+}
+
+TEST_F(ScopeZoneWheelTest, FollowPathUpdateUsesOnlyXZEndDirectionOnFinalQueueSegment)
+{
+    auto* actor = Geom<FollowPathUpdateActorProbe>("follow final end direction");
+    ScopedFollowPathVertices path(*actor);
+    PrepareFollowPathUpdate(*actor);
+    actor->m_bUseEndDir = true;
+    actor->m_vEndDir = ZVector3(2, 99, -3);
+
+    Locomotion::ZFollowPath follow;
+    follow.UpdatePosition(actor, 0.25f);
+
+    EXPECT_EQ(actor->m_pkBoid->m_vEndDir, (ZVector2{2, -3}));
+}
+
+TEST_F(ScopeZoneWheelTest, FollowPathUpdateDontStopUsesScaledBoundMoveSpeed)
+{
+    auto* actor = Geom<FollowPathUpdateActorProbe>("follow end speed");
+    ScopedFollowPathVertices path(*actor);
+    PrepareFollowPathUpdate(*actor);
+    actor->m_bDontStop = true;
+    actor->m_MoveSetBindings.m_MoveSpeed = 12.0f;
+    actor->m_fMoveSpeedMultiplier = 1.5f;
+
+    Locomotion::ZFollowPath follow;
+    follow.UpdatePosition(actor, 0.25f);
+
+    EXPECT_FLOAT_EQ(actor->m_pkBoid->GetEndSpeed(), 18.0f);
+}
+
+TEST_F(ScopeZoneWheelTest, FollowPathUpdateKeepsOnscreenBranchSampledBeforeTransformCallback)
+{
+    auto* actor = Geom<FollowPathUpdateActorProbe>("follow visible snapshot");
+    ScopedFollowPathVertices path(*actor);
+    PrepareFollowPathUpdate(*actor);
+    actor->ToggleVisibilityOnFirstRead = true;
+
+    Locomotion::ZFollowPath follow;
+    follow.UpdatePosition(actor, 0.25f);
+
+    EXPECT_EQ(actor->BaseGeom()->m_lControl & 0x1000, 0u);
+    EXPECT_EQ(actor->RootReads, 2u);
+    EXPECT_EQ(actor->GroundCalls, 1u);
+    EXPECT_EQ(static_cast<ELocomotionState>(actor->m_Locomotion.m_State), LOCOSTATE_STAND);
+}
+
+TEST_F(ScopeZoneWheelTest, FollowPathUpdateKeepsOffscreenBranchSampledBeforeTransformCallback)
+{
+    auto* actor = Geom<FollowPathUpdateActorProbe>("follow hidden snapshot");
+    ScopedFollowPathVertices path(*actor);
+    PrepareFollowPathUpdate(*actor);
+    actor->BaseGeom()->m_lControl &= ~0x1000u;
+    actor->ToggleVisibilityOnFirstRead = true;
+
+    Locomotion::ZFollowPath follow;
+    follow.UpdatePosition(actor, 0.25f);
+
+    EXPECT_NE(actor->BaseGeom()->m_lControl & 0x1000, 0u);
+    EXPECT_EQ(actor->RootReads, 1u);
+    EXPECT_EQ(actor->GroundCalls, 0u);
+    EXPECT_EQ(actor->RootWrites, 1u);
+    EXPECT_EQ(static_cast<ELocomotionState>(actor->m_Locomotion.m_State), LOCOSTATE_DISABLED);
+    EXPECT_TRUE(actor->m_Locomotion.m_InControlThisFrame);
+}
+
+TEST_F(ScopeZoneWheelTest, ActorTurnMatchesPCSignedAngleAndHalfTurnTie)
+{
+    ScopedActorTurnSet set;
+    auto* actor = Geom<FollowPathUpdateActorProbe>("rat signed turn");
+    struct TurnCase { ZVector3 Facing, Wanted, Expected; };
+    // PC 0x5020B0 -> 0x506B60: 2.5 rad/s * 0.05 s = 0.125 rad.
+    const TurnCase cases[] = {
+        {{0, 0, -1}, {1, 0, 0}, {0.12467473f, 0, -0.99219767f}},
+        {{0, 0, -1}, {-1, 0, 0}, {-0.12467473f, 0, -0.99219767f}},
+        {{1, 0, 0}, {0, 0, 1}, {0.99219767f, 0, 0.12467473f}},
+        {{0, 0, 1}, {1, 0, 0}, {0.12467473f, 0, 0.99219767f}},
+        {{0, 0, -1}, {0, 0, 1}, {-0.12467473f, 0, -0.99219767f}},
+        {{0, 0, -1}, {0, 0, -1}, {0, 0, -1}},
+    };
+    for (const auto& test : cases)
+    {
+        SCOPED_TRACE(test.Wanted.x);
+        PrepareActorTurn(*actor, test.Wanted);
+        actor->SetActorPosDir(actor->RootPosition, test.Facing);
+        ZVector3 position = actor->RootPosition;
+        ZVector3 facing = test.Facing;
+        actor->LocoFromMotion(actor->RootPosition, facing, position, facing, false, 0.05f);
+        EXPECT_NEAR(-actor->RootMatrix.data[0], test.Expected.x, 0.00001f);
+        EXPECT_NEAR(-actor->RootMatrix.data[2], test.Expected.z, 0.00001f);
+        EXPECT_NEAR(actor->RootMatrix.data[1], 0.0f, 0.00001f);
+        EXPECT_NEAR(position.x, test.Wanted.x * 6.35f, 0.0001f);
+        EXPECT_NEAR(position.z, test.Wanted.z * 6.35f, 0.0001f);
+        EXPECT_EQ(position, actor->m_pkBoid->m_Tracker);
+    }
+}
+
+TEST_F(ScopeZoneWheelTest, ActorTurnConvergesToTravelInsteadOfRunningBackwards)
+{
+    ScopedActorTurnSet set;
+    auto* actor = Geom<FollowPathUpdateActorProbe>("rat turn convergence");
+    const ZVector3 wanted(1, 0, 0);
+    PrepareActorTurn(*actor, wanted);
+    ZVector3 facing(0, 0, -1);
+    actor->SetActorPosDir(actor->RootPosition, facing);
+    float lastAlignment = 0.0f;
+    for (unsigned tick = 0; tick < 48; ++tick)
+    {
+        SCOPED_TRACE(tick);
+        ZVector3 position = actor->m_pkBoid->m_Tracker;
+        actor->LocoFromMotion(actor->RootPosition, facing, position, facing, false, 0.05f);
+        facing = ZVector3(-actor->RootMatrix.data[0], 0, -actor->RootMatrix.data[2]);
+        EXPECT_GE(facing.x + 0.00001f, lastAlignment);
+        lastAlignment = facing.x;
+        EXPECT_GT(actor->m_pkBoid->m_ActualSpeed, 0.0f);
+    }
+    EXPECT_GT(lastAlignment, 0.9999f);
+    EXPECT_NEAR(facing.z, 0.0f, 0.001f);
+    EXPECT_GT(actor->RootPosition.x, 300.0f);
+    EXPECT_FLOAT_EQ(actor->RootPosition.z, 0.0f);
+}
+
+TEST_F(ScopeZoneWheelTest, ActorDirectionSetterAndOffscreenMotionUseNegativeFirstRow)
+{
+    auto* actor = Geom<FollowPathUpdateActorProbe>("rat forward convention");
+    const ZVector3 directions[] = {{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}};
+    for (const auto& direction : directions)
+    {
+        PrepareActorTurn(*actor, direction);
+        actor->SetActorPosDir(actor->RootPosition, direction);
+        EXPECT_FLOAT_EQ(-actor->RootMatrix.data[0], direction.x);
+        EXPECT_FLOAT_EQ(-actor->RootMatrix.data[2], direction.z);
+        actor->m_MoveSetBindings.m_MoveSpeed = 127.0f;
+        actor->LocoFromMotionOffScreen(0.05f);
+        EXPECT_FLOAT_EQ(-actor->RootMatrix.data[0], direction.x);
+        EXPECT_FLOAT_EQ(-actor->RootMatrix.data[2], direction.z);
+        EXPECT_GT(actor->RootPosition.x * direction.x + actor->RootPosition.z * direction.z, 0.0f);
+    }
+}
+
+TEST_F(ScopeZoneWheelTest, ScriptGetAnimReturnsInvalidForMissingOptionalCanaryAnimations)
+{
+    GroundGame();
+    auto* link = Geom<ZLNKOBJ>("canary");
+    ActorPackedTemplates packed;
+    link->m_TemplateNames.SetBuffer(packed.Templates());
+    const char* const optionalNames[] = {
+        "/Movement/Fly_Flap", "/Movement/Fly_Glide", "/Movement/Fly_Flap_BeforeLanding"
+    };
+    for (const char* name : optionalNames)
+    {
+        ZAnimVariationHandle handle;
+        ASSERT_EQ(link->GetAnimVariationHandle(handle, name), 0);
+        EXPECT_EQ(Zlink__Getanim(link->GetRef(), name), static_cast<anim>(-1));
+    }
+    EXPECT_EQ(Zlink__Getanim(link->GetRef(), "/Movement/Die"), 5);
+}
+
+TEST_F(ScopeZoneWheelTest, ScriptGetAnimReturnsInvalidForExcludedAnimation)
+{
+    auto& game = GroundGame().Data;
+    auto* link = Geom<ZLNKOBJ>("excluded animation");
+    ActorPackedTemplates packed;
+    link->m_TemplateNames.SetBuffer(packed.Templates());
+    game.m_aExcluded[2].insert(zstring("/Movement/Fly_Flap"));
+    ZAnimVariationHandle handle;
+    ASSERT_EQ(link->GetAnimVariationHandle(handle, "/Movement/Fly_Flap"), -1);
+    EXPECT_EQ(Zlink__Getanim(link->GetRef(), "/Movement/Fly_Flap"), static_cast<anim>(-1));
+}
+
+TEST_F(ScopeZoneWheelTest, ScriptGetAnimReturnsResolvedHandleWithoutGameState)
+{
+    ASSERT_EQ(g_pGameData, nullptr);
+    auto* link = Geom<ZLNKOBJ>("resolved animation");
+    ActorPackedTemplates packed;
+    packed.AnimId = 173;
+    link->m_TemplateNames.SetBuffer(packed.Templates());
+    EXPECT_EQ(Zlink__Getanim(link->GetRef(), "/Movement/Die"), 173);
 }
 
 TEST_F(ScopeZoneWheelTest, ActorIsOnStairsUsesVirtualContactAndReturnsFalseWithoutContact)

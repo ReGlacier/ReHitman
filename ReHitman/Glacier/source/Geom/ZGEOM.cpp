@@ -1658,6 +1658,7 @@ namespace Glacier
 
     void ZGEOM::GetWorldPosition(ZVector3& vPosition) const
     {
+        vPosition.Reset();
         GetRootPoint(vPosition);
     }
 

@@ -1,6 +1,8 @@
 #include <Glacier/Render/Entry/ZRenderEntryLightD3D.h>
 #include <Glacier/Geom/ZLIGHT.h>
 #include <Glacier/Geom/ZCAMERA.h>
+#include <Glacier/Camera/ZCameraSpace.h>
+#include <Glacier/Render/ZRenderWintelD3D.h>
 #include <Glacier/Render/Cmd/ZRenderCommands.h>
 #include <Glacier/Render/Draw/ZRenderDraw.h>
 #include <Glacier/Render/Entry/ZRenderEntryCameraD3D.h>
@@ -29,8 +31,8 @@ namespace Glacier
             uint8_t lShadow;
             uint8_t pad[3];
             const SPrimLight* pLight;
-            ZVector3 vMin;
-            ZVector3 vMax;
+            ZVector3 vDirection;
+            ZVector3 vRange;
             ZMatrix worldToLight;
             ZMat4x4 projection;
         };
@@ -83,6 +85,8 @@ namespace Glacier
 
         void BuildPerspective(ZMat4x4& projection, float fov, float aspect, float nearPlane, float farPlane)
         {
+            ZASSERT(std::fabs(farPlane - nearPlane) > 0.0099999998f);
+            ZASSERT(std::fabs(std::sin(fov * 0.5f)) > 0.0000099999997f);
             std::memset(projection.data, 0, sizeof(projection.data));
             const float yScale = 1.0f / std::tan(fov * 0.5f);
             projection.data[0] = yScale / aspect;
@@ -93,32 +97,53 @@ namespace Glacier
         }
 
         void AddLightDraw(ZCmdList* pCmdList, ZRenderView* pView, ZRenderEntry** ppEntries,
-            uint32_t lCount, const ZVector3& observer, float lodScale, uint32_t layer)
+            uint32_t lCount, const ZVector3& observer, float lodScale, uint32_t layer, uint32_t transparency)
         {
             CmdDrawEntries(pCmdList, pView, const_cast<const ZRenderEntry**>(ppEntries), lCount,
-                observer, lodScale, layer, 1, 7);
+                observer, lodScale, layer, 1, transparency);
         }
 
-        void MakePlane(float* pPlane, const ZVector3& a, const ZVector3& b, const ZVector3& c,
-            const ZVector3& inside)
+        ZMatrix InverseTransform(const ZMatrix& matrix)
         {
-            const ZVector3 ab = b - a;
-            const ZVector3 ac = c - a;
-            vcross(pPlane, ab.Get(), ac.Get());
-            vnorm(pPlane);
-            pPlane[3] = -vdot(pPlane, a.Get());
-            if (vdot(pPlane, inside.Get()) + pPlane[3] < 0.0f)
+            ZMatrix inverse;
+            tmat(inverse.m0, matrix.m0);
+            vmtmul(inverse.p0.Get(), matrix.p0.Get(), matrix.m0.Get());
+            vneg(inverse.p0.Get());
+            return inverse;
+        }
+
+        // PC 0x4B29A0 -> 0x4881C0: directional/environment primitives have no spot tail.
+        void BuildLightProjection(ZMat4x4& projection, const SPrimLight* light)
+        {
+            float fov = 1.5707964f;
+            float aspect = 1.0f;
+            float farRange = 100000.0f;
+            if (light->lLightType <= LTSPOTSQUARE)
             {
-                pPlane[0] = -pPlane[0];
-                pPlane[1] = -pPlane[1];
-                pPlane[2] = -pPlane[2];
-                pPlane[3] = -pPlane[3];
+                farRange = static_cast<const SPrimLightOmni*>(light)->fFarRange;
+                if (light->lLightType == LTSPOT)
+                    fov = static_cast<const SPrimLightSpot*>(light)->fFallOff * 2.0f;
+                else if (light->lLightType == LTSPOTSQUARE)
+                {
+                    const auto* square = static_cast<const SPrimLightSpotSquare*>(light);
+                    aspect = square->fAspect;
+                    fov = static_cast<float>(2.0 * std::atan2(
+                        std::tan(square->fFallOff) / std::sqrt(aspect), 1.0));
+                }
             }
+            BuildPerspective(projection, fov, aspect, 5.0f, farRange);
         }
 
+        // PC 0x4AF760 takes camera-space points and regenerates the camera projection.
         bool ProjectBounds(ZVector4& bounds, const ZVector3* pCorners, uint32_t count,
-            const ZMatrix& cameraToWorld, const ZMat4x4& projection, const uint32_t* viewport)
+            ZCAMERA* camera, ZRenderView* view)
         {
+            auto* render = static_cast<ZRenderWintelD3D*>(view->m_pRender);
+            const uint32_t* viewport = view->Viewport();
+            ZCameraSpace cameraSpace;
+            cameraSpace = camera;
+            ZMat4x4 projection;
+            render->CreateFrustumFromCameraSpace(&projection, &cameraSpace, viewport, true, false);
             float minX = 9.9999997e37f;
             float maxX = -9.9999997e37f;
             float minY = 9.9999997e37f;
@@ -127,8 +152,7 @@ namespace Glacier
             const float height = static_cast<float>(viewport[3] - viewport[1]);
             for (uint32_t i = 0; i < count; ++i)
             {
-                ZVector3 view = pCorners[i] - cameraToWorld.p0;
-                TransformLocalVector(view, cameraToWorld.m0);
+                const ZVector3& view = pCorners[i];
                 float ndcX;
                 float ndcY;
                 if (view.z > 0.0f)
@@ -139,9 +163,17 @@ namespace Glacier
                         + projection.data[9] * view.z + projection.data[13];
                     const float clipW = projection.data[3] * view.x + projection.data[7] * view.y
                         + projection.data[11] * view.z + projection.data[15];
-                    const float invW = clipW != 0.0f ? 1.0f / clipW : 1.0f;
-                    ndcX = (std::max)(-1.0f, (std::min)(1.0f, clipX * invW));
-                    ndcY = (std::max)(-1.0f, (std::min)(1.0f, clipY * invW));
+                    ndcX = clipX;
+                    ndcY = clipY;
+                    if (clipW != 0.0f)
+                    {
+                        ndcX /= clipW;
+                        ndcY /= clipW;
+                    }
+                    if (ndcX < -1.0f) ndcX = -1.0f;
+                    else if (ndcX > 1.0f) ndcX = 1.0f;
+                    if (ndcY < -1.0f) ndcY = -1.0f;
+                    else if (ndcY > 1.0f) ndcY = 1.0f;
                 }
                 else
                 {
@@ -155,7 +187,8 @@ namespace Glacier
                 minY = (std::min)(minY, screenY);
                 maxY = (std::max)(maxY, screenY);
             }
-            bounds = ZVector4(minX, maxX, height - minY, height - maxY);
+            const float renderHeight = static_cast<float>(render->GetSizeY());
+            bounds = ZVector4(minX, maxX, renderHeight - minY, renderHeight - maxY);
             return minX != maxX && minY != maxY;
         }
     }
@@ -177,8 +210,9 @@ namespace Glacier
         if ((pCameraEntry->m_lDrawConForbid & 2u) != 0)
             return;
 
-        const auto* pLight = this->m_hPrimLight.Get<SPrimLight>();
-        if (!pLight || (pLight->lType & 2u) == 0 || !ZSharedResourcesD3D::g_pInstance
+        // PC 0x4B65A1: F6 40 0E 02 tests light control, not PTLIGHT (12).
+        const auto* pLight = GetPrimLight().Get<SPrimLight>();
+        if (!pLight || (pLight->lLightControl & 2u) == 0 || !ZSharedResourcesD3D::g_pInstance
             || ZSharedResourcesD3D::g_pInstance->m_lShaderQuality < 2u)
             return;
 
@@ -189,95 +223,126 @@ namespace Glacier
             return;
 
         const auto lightType = pLight->lLightType;
-        const float farRange = (lightType <= LTSPOTSQUARE)
+        const bool directional = lightType == LTENVIRONMENT || lightType == LTDIRECTIONAL;
+        const bool castShadows = g_pSysInterface->m_lShadowDetail > 0
+            && (!m_pBaseGeom || (m_pBaseGeom->m_lControl & 0x10000u) != 0);
+        const float farRange = lightType <= LTSPOTSQUARE
             ? static_cast<const SPrimLightOmni*>(pLight)->fFarRange : 100000.0f;
-        const float nearRange = (lightType <= LTSPOTSQUARE)
-            ? static_cast<const SPrimLightOmni*>(pLight)->fNearRange : 5.0f;
-        const float cone = (lightType == LTOMNI)
-            ? 1.5707964f : static_cast<const SPrimLightSpot*>(pLight)->fFallOff * 2.0f;
-        const float aspect = (lightType == LTSPOTSQUARE)
-            ? static_cast<const SPrimLightSpotSquare*>(pLight)->fAspect : 1.0f;
-
+        const ZVector3 observer = pGeomEntry->m_ObjectToWorldMatrix.p0;
         ZMatrix lightToWorld = m_ObjectToWorldMatrix;
-        if (lightType == LTENVIRONMENT || lightType == LTDIRECTIONAL)
-            lightToWorld.p0 = pCameraEntry->m_ObjectToWorldMatrix.p0 - lightToWorld.m0.ZAxis() * 50000.0f;
-        ZMatrix worldToLight;
-        tmat(worldToLight.m0, lightToWorld.m0);
-        worldToLight.p0 = lightToWorld.p0;
-        TransformLocalVector(worldToLight.p0, worldToLight.m0);
-        worldToLight.p0.x = -worldToLight.p0.x;
-        worldToLight.p0.y = -worldToLight.p0.y;
-        worldToLight.p0.z = -worldToLight.p0.z;
+        if (directional)
+            vaddscalar(lightToWorld.p0.Get(), observer.Get(), lightToWorld.m0.ZAxis().Get(), -50000.0f);
+        const ZVector3 clippingReference = directional ? lightToWorld.m0.ZAxis() : lightToWorld.p0;
+        const ZMatrix worldToCamera = InverseTransform(pGeomEntry->m_ObjectToWorldMatrix);
+        float cameraPlanes[6][4];
+        for (uint32_t i = 0; i < 6; ++i)
+            pViewSpace->GetClipPlane(i, cameraPlanes[i]);
 
-        ZMat4x4 projection;
-        BuildPerspective(projection, cone, aspect, (std::max)(nearRange, 5.0f), farRange);
-
-        // The PC tests the light volume against all six camera planes before
-        // it mutates the view space. Reject only when every volume vertex is
-        // outside a plane, which preserves intersection at the frustum edge.
-        ZVector3 half(farRange * std::tan(cone * 0.5f) * aspect,
-            farRange * std::tan(cone * 0.5f), farRange);
+        float lightPlanes[6][4] {};
+        uint32_t lightPlaneCount = 0;
+        ZVector4 scissor(0.0f, 0.0f, 0.0f, 0.0f);
+        bool scissorEnabled = true;
         if (lightType == LTOMNI)
-            half = ZVector3(farRange, farRange, farRange);
-        ZVector3 corners[8];
-        uint32_t cornerCount = 0;
-        if (lightType <= LTSPOTSQUARE)
         {
-            for (int x = -1; x <= 1; x += 2)
-                for (int y = -1; y <= 1; y += 2)
-                {
-                    if (lightType == LTOMNI)
-                        corners[cornerCount++] = TransformPoint(lightToWorld, ZVector3(x * half.x, y * half.y, -half.z));
-                    else if (cornerCount == 0)
-                        corners[cornerCount++] = lightToWorld.p0;
-                    corners[cornerCount++] = TransformPoint(lightToWorld, ZVector3(x * half.x, y * half.y, half.z));
-                }
-            for (uint32_t plane = 0; plane < 6; ++plane)
+            const ZVector3 center = TransformPoint(worldToCamera, lightToWorld.p0);
+            if (center.z + farRange < 0.0f)
+                return;
+
+            const uint32_t axes[6] = {6, 3, 0, 6, 3, 0};
+            for (uint32_t i = 0; i < 6; ++i)
             {
-                float p[4];
-                pViewSpace->GetClipPlane(plane, p);
-                bool outside = true;
-                for (uint32_t i = 0; i < cornerCount; ++i)
-                    outside &= vdot(p, corners[i].Get()) + p[3] < 0.0f;
-                if (outside)
-                    return;
+                const float sign = i < 3 ? 1.0f : -1.0f;
+                for (uint32_t component = 0; component < 3; ++component)
+                    lightPlanes[i][component] = lightToWorld.m0.data[axes[i] + component] * sign;
+                ZVector3 point;
+                vaddscalar(point.Get(), lightToWorld.p0.Get(), lightPlanes[i], farRange);
+                lightPlanes[i][3] = -vdot(lightPlanes[i], point.Get());
             }
+            lightPlaneCount = 6;
+
+            ZVector3 points[4] = {center, center, center, center};
+            const double radius = farRange;
+            const double horizontalDistance = std::sqrt(center.x * center.x + center.z * center.z);
+            if (radius >= horizontalDistance)
+            {
+                points[0].x = -9.9999997e37f;
+                points[1].x = 9.9999997e37f;
+            }
+            else
+            {
+                const double angle = std::atan2(static_cast<double>(center.x) / center.z, 1.0);
+                const double tangent = std::asin(radius / horizontalDistance);
+                points[0].x = static_cast<float>(center.x - std::cos(tangent - angle) * radius);
+                points[0].z = static_cast<float>(center.z - std::sin(tangent - angle) * radius);
+                points[1].x = static_cast<float>(center.x + std::cos(tangent + angle) * radius);
+                points[1].z = static_cast<float>(center.z - std::sin(tangent + angle) * radius);
+            }
+            const double verticalDistance = std::sqrt(center.y * center.y + center.z * center.z);
+            if (radius >= verticalDistance)
+            {
+                points[2].y = -9.9999997e37f;
+                points[3].y = 9.9999997e37f;
+            }
+            else
+            {
+                const double angle = std::atan2(static_cast<double>(center.y) / center.z, 1.0);
+                const double tangent = std::asin(radius / verticalDistance);
+                points[2].y = static_cast<float>(center.y - std::cos(tangent - angle) * radius);
+                points[2].z = static_cast<float>(center.z - std::sin(tangent - angle) * radius);
+                points[3].y = static_cast<float>(center.y + std::cos(tangent + angle) * radius);
+                points[3].z = static_cast<float>(center.z - std::sin(tangent + angle) * radius);
+            }
+            if (!ProjectBounds(scissor, points, 4, pCamera, pView))
+                return;
         }
+        else if (lightType == LTSPOT || lightType == LTSPOTSQUARE)
+        {
+            const auto* spot = static_cast<const SPrimLightSpot*>(pLight);
+            const double aspect = lightType == LTSPOTSQUARE
+                ? static_cast<const SPrimLightSpotSquare*>(pLight)->fAspect : 1.0;
+            const double halfWidth = std::tan(spot->fFallOff) * std::sqrt(aspect) * farRange;
+            const ZVector3 extent(static_cast<float>(halfWidth),
+                static_cast<float>(halfWidth / aspect), farRange);
+            // PC 0x766354 / 0x766318: apex, then four corners in perimeter order.
+            const int signs[5][3] = {{0, 0, 0}, {-1, -1, 1}, {-1, 1, 1}, {1, 1, 1}, {1, -1, 1}};
+            const uint32_t faces[5][3] = {{0, 1, 2}, {0, 2, 3}, {0, 3, 4}, {0, 4, 1}, {1, 3, 2}};
+            ZVector3 worldPoints[5], cameraPoints[5];
+            for (uint32_t i = 0; i < 5; ++i)
+            {
+                worldPoints[i] = TransformPoint(lightToWorld,
+                    ZVector3(extent.x * signs[i][0], extent.y * signs[i][1], extent.z * signs[i][2]));
+                cameraPoints[i] = TransformPoint(worldToCamera, worldPoints[i]);
+            }
+            uint32_t insideFaces = 0;
+            for (uint32_t i = 0; i < 5; ++i)
+            {
+                const auto* face = faces[i];
+                ZVector3 a = cameraPoints[face[0]] - cameraPoints[face[1]];
+                ZVector3 b = cameraPoints[face[2]] - cameraPoints[face[1]];
+                ZVector3 normal;
+                vcross(normal.Get(), a.Get(), b.Get());
+                vnorm(normal);
+                if (-vdot(normal.Get(), cameraPoints[face[0]].Get()) > 0.0f)
+                    ++insideFaces;
+                a = worldPoints[face[0]] - worldPoints[face[1]];
+                b = worldPoints[face[2]] - worldPoints[face[1]];
+                vcross(lightPlanes[i], b.Get(), a.Get());
+                vnorm(lightPlanes[i]);
+                lightPlanes[i][3] = -vdot(lightPlanes[i], worldPoints[face[0]].Get());
+            }
+            lightPlaneCount = 5;
+            scissorEnabled = insideFaces != 5;
+            if (scissorEnabled && !ProjectBounds(scissor, cameraPoints, 5, pCamera, pView))
+                return;
+        }
+        else
+            scissorEnabled = false;
 
         ZVector3 oldPosition, oldInnerRoom;
         pViewSpace->GetPosition(oldPosition);
         pViewSpace->GetPositionInnerRoom(oldInnerRoom);
         pViewSpace->SetPosition(lightToWorld.p0);
-        pViewSpace->SetPositionInnerRoom(oldInnerRoom);
-
-        float lightPlanes[6][4] {};
-        uint32_t lightPlaneCount = 0;
-        float oldPlanes[12][4] {};
-        bool oldPlaneEnabled[12] {};
-        for (uint32_t i = 0; i < 12; ++i)
-        {
-            pViewSpace->GetClipPlane(i, oldPlanes[i]);
-            oldPlaneEnabled[i] = pViewSpace->SetClipPlaneEnabled(i, true);
-            pViewSpace->SetClipPlaneEnabled(i, oldPlaneEnabled[i]);
-        }
-        if (lightType == LTOMNI)
-        {
-            static constexpr int faces[6][3] = {{0, 1, 3}, {4, 6, 7}, {0, 4, 5}, {2, 3, 7}, {0, 2, 6}, {1, 5, 7}};
-            const ZVector3 inside = lightToWorld.p0;
-            for (uint32_t i = 0; i < 6; ++i)
-                MakePlane(lightPlanes[i], corners[faces[i][0]], corners[faces[i][1]], corners[faces[i][2]], inside);
-            lightPlaneCount = 6;
-        }
-        else if (lightType == LTSPOT || lightType == LTSPOTSQUARE)
-        {
-            const ZVector3 inside = TransformPoint(lightToWorld, ZVector3(0.0f, 0.0f, farRange * 0.5f));
-            MakePlane(lightPlanes[0], corners[0], corners[1], corners[2], inside);
-            MakePlane(lightPlanes[1], corners[0], corners[2], corners[4], inside);
-            MakePlane(lightPlanes[2], corners[0], corners[4], corners[3], inside);
-            MakePlane(lightPlanes[3], corners[0], corners[3], corners[1], inside);
-            MakePlane(lightPlanes[4], corners[1], corners[3], corners[4], inside);
-            lightPlaneCount = 5;
-        }
+        pViewSpace->SetPositionInnerRoom(oldPosition);
         for (uint32_t i = 0; i < 6; ++i)
         {
             if (i < lightPlaneCount)
@@ -285,70 +350,73 @@ namespace Glacier
             pViewSpace->SetClipPlaneEnabled(6 + i, i < lightPlaneCount);
         }
 
-        ZVolumeList volumeList {};
-        pViewSpace->GetVisibleVolumes(&volumeList, false, nullptr);
-        ZRenderEntry* entries[ZVolumeList::MAX_NUM_VISIBLE_RENDER_ENTRIES] {};
-        ZRenderEntryLists lists;
-        const ZVector3 observer = pGeomEntry->m_ObjectToWorldMatrix.p0;
-        const float lodScale = pCameraEntry->m_matProjection._11;
-        const uint32_t count = pDraw->CreateRenderEntries(entries, ZVolumeList::MAX_NUM_VISIBLE_RENDER_ENTRIES,
-            &volumeList, &lists, this, const_cast<float*>(observer.Get()), lodScale);
-
-        ZVector4 scissor;
-        if (!ProjectBounds(scissor, corners, cornerCount, pCameraEntry->m_ObjectToWorldMatrix,
-            *reinterpret_cast<const ZMat4x4*>(&pCameraEntry->m_matProjection), pView->Viewport()))
+        const float lodScale = pCameraEntry->m_fLODScale;
+        ZRenderEntry* casters[2048] {};
+        uint32_t casterCount = 0;
+        if (castShadows)
         {
-            pViewSpace->SetPosition(oldPosition);
-            pViewSpace->SetPositionInnerRoom(oldInnerRoom);
-            for (uint32_t i = 0; i < 12; ++i)
-            {
-                pViewSpace->SetClipPlane(i, oldPlanes[i]);
-                pViewSpace->SetClipPlaneEnabled(i, oldPlaneEnabled[i]);
-            }
-            return;
+            ZVolumeList casterVolumes {};
+            pViewSpace->GetVisibleVolumes(&casterVolumes, false, nullptr);
+            casterCount = pDraw->CreateRenderEntries(casters, 2048, &casterVolumes,
+                pEntryList, this, const_cast<float*>(observer.Get()), lodScale);
         }
+        for (uint32_t i = 0; i < 6; ++i)
+            pViewSpace->SetClipPlaneEnabled(i, true);
+        ZVolumeList receiverVolumes {};
+        pViewSpace->GetVisibleVolumes(&receiverVolumes, false, nullptr);
+        ZRenderEntry* receivers[2048] {};
+        const uint32_t receiverCount = pDraw->CreateRenderEntries(receivers, 2048, &receiverVolumes,
+            pEntryList, this, const_cast<float*>(observer.Get()), lodScale);
+
+        // PC 0x90DE48 is -1 with only one reader (0x4B705D), no code writers.
+        // Its optional trapezoid-fit arm is unreachable in the inspected executable.
+        // The live path retains the original light projection for both packets.
+        lightToWorld = m_ObjectToWorldMatrix;
+        if (directional)
+            vaddscalar(lightToWorld.p0.Get(), observer.Get(), lightToWorld.m0.ZAxis().Get(), -50000.0f);
+        const ZMatrix worldToLight = InverseTransform(lightToWorld);
+        ZMat4x4 projection;
+        BuildLightProjection(projection, pLight);
 
         LightSetupPayload setup {};
-        setup.lShadow = g_pSysInterface && g_pSysInterface->m_lShadowDetail > 0 ? 1 : 0;
-        setup.pLight = pLight;
-        setup.vMin = ZVector3(-half.x, -half.y, nearRange);
-        setup.vMax = ZVector3(half.x, half.y, farRange);
+        setup.lShadow = castShadows ? 1 : 0;
+        setup.pLight = GetPrimLight().Get<SPrimLight>();
+        setup.vDirection = m_ObjectToWorldMatrix.m0.ZAxis();
+        setup.vRange = ZVector3(5.0f, farRange, 0.0f);
         setup.worldToLight = worldToLight;
         setup.projection = projection;
-        LightPassPayload pass {{ scissor.x, scissor.y, scissor.z, scissor.w }, 1, { 0, 0, 0 }};
-        auto* pPass = BeginLightCommand(pCmdList, pView, static_cast<ZCmdList::CMD>(16));
+        LightPassPayload pass {{ scissor.x, scissor.y, scissor.z, scissor.w },
+            static_cast<uint8_t>(scissorEnabled), { 0, 0, 0 }};
+        auto* pPass = BeginLightCommand(pCmdList, pView, ZCmdList::CMD_SCISSOR_SETUP);
         pPass->AddData(&pass, sizeof(pass));
-        auto* pLightSetup = BeginLightCommand(pCmdList, pView, static_cast<ZCmdList::CMD>(3));
+        auto* pLightSetup = BeginLightCommand(pCmdList, pView, ZCmdList::CMD_LIGHT_SETUP);
         pLightSetup->AddData(&setup, sizeof(setup));
-        if (setup.lShadow)
+        if (castShadows)
         {
-            auto* pShadow = BeginLightCommand(pCmdList, pView, static_cast<ZCmdList::CMD>(6));
-            LightShadowPayload shadow { worldToLight, projection, 0 };
-            pShadow->AddData(&shadow, sizeof(shadow));
-            auto* pHandle = BeginLightCommand(pCmdList, nullptr, static_cast<ZCmdList::CMD>(8));
+            for (uint32_t i = 0; i < 6; ++i)
+            {
+                pViewSpace->SetClipPlaneEnabled(i,
+                    vdot(cameraPlanes[i], clippingReference.Get()) + cameraPlanes[i][3] < 0.0f);
+            }
+        }
+        auto* pShadow = BeginLightCommand(pCmdList, pView, ZCmdList::CMD_LIGHT_CAST_SHADOWS);
+        LightShadowPayload shadow { worldToLight, projection, 0 };
+        pShadow->AddData(&shadow, sizeof(shadow));
+        if (castShadows)
+        {
+            auto* pHandle = BeginLightCommand(pCmdList, nullptr, ZCmdList::CMD_DROP_SHADOW_SETUP);
             LightHandlePayload handle { pLight, 0, { 0, 0, 0 } };
             pHandle->AddData(&handle, sizeof(handle));
-            AddLightDraw(pCmdList, pView, entries, count, observer, lodScale, 2);
-            BeginLightCommand(pCmdList, pView, static_cast<ZCmdList::CMD>(10));
+            AddLightDraw(pCmdList, pView, casters, casterCount, observer, lodScale, 2, 3);
+            BeginLightCommand(pCmdList, pView, ZCmdList::CMD_SHADOW_CASTERS_START_2);
         }
-        else
-        {
-            auto* pShadow = BeginLightCommand(pCmdList, pView, static_cast<ZCmdList::CMD>(6));
-            LightShadowPayload shadow { worldToLight, projection, 0 };
-            pShadow->AddData(&shadow, sizeof(shadow));
-        }
-        AddLightDraw(pCmdList, pView, entries, count, observer, lodScale, 5);
-        BeginLightCommand(pCmdList, pView, static_cast<ZCmdList::CMD>(11));
+        AddLightDraw(pCmdList, pView, receivers, receiverCount, observer, lodScale, 5, 7);
+        BeginLightCommand(pCmdList, pView, ZCmdList::CMD_SHADOW_RECEIVERS_START);
         LightPassPayload reset {};
-        auto* pReset = BeginLightCommand(pCmdList, pView, static_cast<ZCmdList::CMD>(16));
+        auto* pReset = BeginLightCommand(pCmdList, pView, ZCmdList::CMD_SCISSOR_SETUP);
         pReset->AddData(&reset, sizeof(reset));
         pViewSpace->SetPosition(oldPosition);
         pViewSpace->SetPositionInnerRoom(oldInnerRoom);
-        for (uint32_t i = 0; i < 12; ++i)
-        {
-            pViewSpace->SetClipPlane(i, oldPlanes[i]);
-            pViewSpace->SetClipPlaneEnabled(i, oldPlaneEnabled[i]);
-        }
     }
 
     ZRenderEntryLightD3D* ZRenderEntryLightD3D::Create(const ZRenderEntryGeomCreateInfo& sInfo)

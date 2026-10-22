@@ -5,7 +5,12 @@
 #include <Glacier/Geom/ZGeomBuffer.h>
 #include <Glacier/Geom/ZGeomEventList.h>
 #include <Glacier/Geom/ZROOM.h>
+#include <Glacier/GUI/ZWINOBJ.h>
+#include <Glacier/GUI/ZWINOBJSPRITEHOLDER.h>
+#include <Glacier/Render/Draw/ZRenderDrawBase.h>
 #include <Glacier/Render/Prim/ZPrimControlWintel.h>
+#include <Glacier/Render/Sprite/SSpriteArray.h>
+#include <Glacier/Render/Sprite/SSpriteArrayElementUV.h>
 #include <Glacier/Render/Sprite/SPRITETYPE.h>
 #include <Glacier/Render/ZRenderBaseDll.h>
 #include <Glacier/Render/ZRender.h>
@@ -14,6 +19,8 @@
 #include <Glacier/Serializer/ISerializerStream.h>
 #include <Tests/EngineFixture.h>
 #include <cstring>
+#include <stdexcept>
+#include <string>
 #include <type_traits>
 #include <utility>
 
@@ -497,4 +504,210 @@ TEST_F(SpriteCreatorTest, DestructorDoesNotFreeSceneOwnedPrimitivesOrClearSceneR
     int publishedRef = 0;
     EngineData().GetSceneCom()->GetVal("rSpriteCreator", &publishedRef);
     EXPECT_EQ(static_cast<uint32_t>(publishedRef), reference);
+}
+
+namespace
+{
+    class WinObjReleaseDraw final : public ZRenderDrawBase
+    {
+    public:
+        void FreeSprites(void* memory, int size) override
+        {
+            EXPECT_LT(Frees, 3u);
+            if (Frees < 3)
+            {
+                Freed[Frees] = memory;
+                Sizes[Frees] = size;
+            }
+            ++Frees;
+            ZRenderDrawBase::FreeSprites(memory, size);
+        }
+        uint32_t AddMark(const float*, const float*, uint32_t, uint32_t, float, float,
+            const float*, bool, float) override { ADD_FAILURE(); return 0; }
+        void RemoveMark(uint32_t) override { ADD_FAILURE(); }
+        void ModifyMark(uint32_t, float) override { ADD_FAILURE(); }
+        void SetMarkCallBack(uint32_t, DecalViewCallback_t, void*, uint32_t) override { ADD_FAILURE(); }
+        uint32_t GetVisibleBoneObjects(ZBaseGeom**, int) override { ADD_FAILURE(); return 0; }
+        void RemoveBaseGeom(ZBaseGeom*, bool) override { ADD_FAILURE(); }
+        ZRenderViewBase* NewView(ZRender*, uint32_t, uint32_t) override { ADD_FAILURE(); return nullptr; }
+
+        void* Freed[3]{};
+        int Sizes[3]{};
+        unsigned Frees = 0;
+    };
+
+    class WinObjSpriteReleaseTest : public SpriteCreatorTest
+    {
+    protected:
+        void SetUp() override
+        {
+            SpriteCreatorTest::SetUp();
+            Draw = ZUniMemory::New<WinObjReleaseDraw>();
+            Window->m_pRenderDraw = Draw;
+            Holder = static_cast<ZWINOBJSPRITEHOLDER*>(Root->CreateGeom(
+                "ReleaseHolder", ZWINOBJSPRITEHOLDER::m_TypeId, false));
+            ASSERT_NE(Holder, nullptr);
+            HolderRef = Holder->GetRef();
+            ASSERT_NE(HolderRef, 0u);
+            Owner = static_cast<ZWINOBJ*>(Root->CreateGeom("ReleaseOwner", ZWINOBJ::m_TypeId, false));
+            ASSERT_NE(Owner, nullptr);
+            Owner->m_iNumSprites = 3;
+            Owner->m_iNumSpriteArrays = 2;
+            Owner->m_pSprites = Control->AllocSpriteArrayUV(Owner->m_iNumSprites);
+            Owner->m_pPrims = Control->AllocPrimList(Owner->m_iNumSpriteArrays);
+            Owner->m_pSpriteArrays = Control->AllocSpriteArrays(Owner->m_iNumSpriteArrays);
+            Owner->m_pPrims[0] = 41;
+            Owner->m_pPrims[1] = 42;
+            Elements = Owner->m_pSprites;
+            PrimList = Owner->m_pPrims;
+            Arrays = Owner->m_pSpriteArrays;
+        }
+
+        void TearDown() override
+        {
+            if (Owner)
+            {
+                // Restore only fixture state after tests that deliberately assert or borrow.
+                Owner->m_bStaticSprites = false;
+                EngineData().GetSceneCom()->SetVal("rWINOBJSPRITEHOLDER", HolderRef, CCOM_TYPE_REF);
+                if (Holder)
+                    Holder->m_rtFreeSpriteArrays.Clear();
+                Owner->Delete();
+                Owner = nullptr;
+            }
+            Window->m_pRenderDraw = nullptr;
+            ZUniMemory::Delete(Draw);
+            SpriteCreatorTest::TearDown();
+        }
+
+        void DestroyHolder()
+        {
+            Holder->Delete();
+            Holder = nullptr;
+            EXPECT_EQ(ZGEOM::RefToPtr(HolderRef), nullptr);
+            int publishedRef = 0;
+            EngineData().GetSceneCom()->GetVal("rWINOBJSPRITEHOLDER", &publishedRef);
+            EXPECT_EQ(static_cast<ZREF>(publishedRef), HolderRef);
+        }
+
+        void ExpectReleased()
+        {
+            EXPECT_FALSE(Owner->m_bModified);
+            EXPECT_EQ(Owner->m_pSprites, nullptr);
+            EXPECT_EQ(Owner->m_iNumSprites, 0u);
+            EXPECT_EQ(Owner->m_pPrims, nullptr);
+            EXPECT_EQ(Owner->m_pSpriteArrays, nullptr);
+            EXPECT_EQ(Owner->m_iNumSpriteArrays, 0u);
+            ExpectFreedBuffers();
+        }
+
+        void ExpectFreedBuffers()
+        {
+            ASSERT_EQ(Draw->Frees, 3u);
+            EXPECT_EQ(Draw->Freed[0], Elements);
+            EXPECT_EQ(Draw->Sizes[0], static_cast<int>(sizeof(SSpriteArrayElementUV) * 3));
+            EXPECT_EQ(Draw->Freed[1], PrimList);
+            EXPECT_EQ(Draw->Sizes[1], static_cast<int>(sizeof(uint32_t) * 2));
+            EXPECT_EQ(Draw->Freed[2], Arrays);
+            EXPECT_EQ(Draw->Sizes[2], static_cast<int>(sizeof(SSpriteArray) * 2));
+            EXPECT_EQ(Control->Frees, 0u);
+        }
+
+        WinObjReleaseDraw* Draw = nullptr;
+        ZWINOBJSPRITEHOLDER* Holder = nullptr;
+        ZWINOBJ* Owner = nullptr;
+        ZREF HolderRef = 0;
+        SSpriteArrayElementUV* Elements = nullptr;
+        uint32_t* PrimList = nullptr;
+        SSpriteArray* Arrays = nullptr;
+    };
+}
+
+TEST_F(WinObjSpriteReleaseTest, LiveHolderReceivesEachHandleAndRepeatedReleaseIsEmpty)
+{
+    ASSERT_NO_THROW(Owner->RemoveGeometry());
+    ExpectReleased();
+    EXPECT_EQ(Holder->m_rtFreeSpriteArrays.Count(), 2);
+    EXPECT_TRUE(Holder->m_rtFreeSpriteArrays.Find(41));
+    EXPECT_TRUE(Holder->m_rtFreeSpriteArrays.Find(42));
+
+    ASSERT_NO_THROW(Owner->RemoveGeometry());
+    ExpectReleased();
+    EXPECT_EQ(Holder->m_rtFreeSpriteArrays.Count(), 2);
+}
+
+TEST_F(WinObjSpriteReleaseTest, DestroyedHolderSkipsCacheReturnButReleasesAndClearsOwnedBuffers)
+{
+    DestroyHolder();
+    ASSERT_NO_THROW(Owner->RemoveGeometry());
+    ExpectReleased();
+    ASSERT_NO_THROW(Owner->RemoveGeometry());
+    ExpectReleased();
+}
+
+TEST_F(WinObjSpriteReleaseTest, DestructorReleasesOwnedBuffersAfterHolderDestruction)
+{
+    DestroyHolder();
+    ASSERT_NO_THROW(Owner->Delete());
+    Owner = nullptr;
+    ExpectFreedBuffers();
+}
+
+TEST_F(WinObjSpriteReleaseTest, ZeroHolderReferenceStillAssertsAfterClearingElements)
+{
+    EngineData().GetSceneCom()->SetVal("rWINOBJSPRITEHOLDER", 0u, CCOM_TYPE_REF);
+    try
+    {
+        Owner->RemoveGeometry();
+        FAIL() << "RemoveGeometry accepted a zero holder reference";
+    }
+    catch (const std::runtime_error& error)
+    {
+        EXPECT_NE(std::string(error.what()).find("ZASSERT failed: rHolder != 0"), std::string::npos);
+    }
+    EXPECT_EQ(Draw->Frees, 1u);
+    EXPECT_EQ(Owner->m_pSprites, nullptr);
+    EXPECT_EQ(Owner->m_iNumSprites, 0u);
+    EXPECT_EQ(Owner->m_pPrims, PrimList);
+    EXPECT_EQ(Owner->m_pSpriteArrays, Arrays);
+    EXPECT_EQ(Owner->m_iNumSpriteArrays, 2u);
+    EXPECT_EQ(Holder->m_rtFreeSpriteArrays.Count(), 0);
+}
+
+TEST_F(WinObjSpriteReleaseTest, LiveHolderDuplicateReturnStillAssertsWithoutFreeingIdList)
+{
+    Holder->m_rtFreeSpriteArrays.Add(41);
+    try
+    {
+        Owner->RemoveGeometry();
+        FAIL() << "RemoveGeometry masked a duplicate sprite handle return";
+    }
+    catch (const std::runtime_error& error)
+    {
+        EXPECT_NE(std::string(error.what()).find("ZASSERT failed: !pFreeSpriteArrays->Find(iPrimId)"),
+            std::string::npos);
+    }
+    EXPECT_EQ(Draw->Frees, 1u);
+    EXPECT_EQ(Owner->m_pSprites, nullptr);
+    EXPECT_EQ(Owner->m_iNumSprites, 0u);
+    EXPECT_EQ(Owner->m_pPrims, PrimList);
+    EXPECT_EQ(Owner->m_pSpriteArrays, Arrays);
+    EXPECT_EQ(Owner->m_iNumSpriteArrays, 2u);
+    EXPECT_EQ(Holder->m_rtFreeSpriteArrays.Count(), 1);
+    EXPECT_FALSE(Holder->m_rtFreeSpriteArrays.Find(42));
+}
+
+TEST_F(WinObjSpriteReleaseTest, StaticSpritesPreserveBorrowedStateEvenWithZeroHolderReference)
+{
+    Owner->m_bStaticSprites = true;
+    EngineData().GetSceneCom()->SetVal("rWINOBJSPRITEHOLDER", 0u, CCOM_TYPE_REF);
+    ASSERT_NO_THROW(Owner->RemoveGeometry());
+    EXPECT_FALSE(Owner->m_bModified);
+    EXPECT_EQ(Owner->m_pSprites, Elements);
+    EXPECT_EQ(Owner->m_iNumSprites, 3u);
+    EXPECT_EQ(Owner->m_pPrims, PrimList);
+    EXPECT_EQ(Owner->m_pSpriteArrays, Arrays);
+    EXPECT_EQ(Owner->m_iNumSpriteArrays, 2u);
+    EXPECT_EQ(Draw->Frees, 0u);
+    EXPECT_EQ(Holder->m_rtFreeSpriteArrays.Count(), 0);
 }

@@ -40,6 +40,18 @@ namespace Glacier
 
     namespace  // Tree traversal callbacks
     {
+        struct SOctreeObjectData
+        {
+            uint32_t unk0;
+            ZMat3x3 transform;
+            ZVector3 unkVec3F;
+            ZVector3 unkVec34;
+            ZVector3 position;
+            uint32_t roomREF;
+            uint32_t objectREF;
+        };
+        RE_VERIFY_OFFSET(SOctreeObjectData, roomREF, 0x4C);
+
         ZOctree* GetOctreePtr(uint32_t lColiId)
         {
             if ((lColiId & 1) != 0)
@@ -53,11 +65,13 @@ namespace Glacier
         bool CalcRoomLineCallBack(uint32_t lID, SOctreeChk* pDat)
         {
             auto* pData = reinterpret_cast<SRoomLineChk*>(pDat);
-            auto* pBaseGeom = ZGeomBuffer::Instance().GeomRefToBasePtr(lID);
+            const auto* pObject = reinterpret_cast<const SOctreeObjectData*>(pData->m_pRoomTreePtr + lID);
+            auto* pBaseGeom = ZGeomBuffer::Instance().GeomRefToBasePtr(pObject->roomREF);
 
+            ZASSERT(pBaseGeom);
             ZASSERT(pBaseGeom->IsDerivedFrom<ZROOM>());
 
-            if ((pBaseGeom->GetColiBits() & 0xC00) == 0)
+            if ((pBaseGeom->GetColiBits() & 0xC00) != 0)
             {
                 return false;
             }
@@ -87,7 +101,8 @@ namespace Glacier
                 return false;
             }
 
-            ZVector3 vPoint, vVect;
+            ZVector3 vPoint = pData->vStart;
+            ZVector3 vVect = pData->vVect;
             pBaseGeom->GetLocalPointVect(vPoint, vVect);
 
             vVect += vPoint; // v3add(&vVect, &vPoint)
@@ -105,7 +120,7 @@ namespace Glacier
         {
             auto* pData = reinterpret_cast<SGeomLineChk*>(pDat);
             auto* pBaseGeom = ZGeomBuffer::Instance().GeomRefToBasePtr(lID);
-            if (!pBaseGeom || (pBaseGeom->GetColiBits() & 0xC00) == 0 || (pBaseGeom->GetColiBits() & pData->GeomConMask) == 0 || !pBaseGeom->Prim())
+            if (!pBaseGeom || (pBaseGeom->GetColiBits() & 0xC00) != 0 || (pBaseGeom->GetColiBits() & pData->GeomConMask) == 0 || !pBaseGeom->Prim())
             {
                 return false;
             }
@@ -126,8 +141,11 @@ namespace Glacier
 
             if (pOctree)
             {
-                ZVector3 vPoint, vVect;
+                ZVector3 vPoint = pData->vStart;
+                ZVector3 vVect = pData->vVect;
                 pBaseGeom->GetLocalPointVect(vPoint, vVect);
+                vcpy(pData->pStripLineChk->vStart, vPoint);
+                vcpy(pData->pStripLineChk->vVect, vVect);
 
                 vVect += vPoint; // vadd(&vVect, &vPoint)
 
@@ -245,17 +263,6 @@ namespace Glacier
             }
             return true;
         }
-
-        struct SOctreeObjectData
-        {
-            uint32_t unk0;
-            ZMat3x3 transform;
-            ZVector3 unkVec3F;
-            ZVector3 unkVec34;
-            ZVector3 position;
-            uint32_t roomREF;
-            uint32_t objectREF;
-        };
 
         struct SInnerRooms : SRecurseInfoCompiled
         {
@@ -680,6 +687,18 @@ namespace Glacier
             relativePoint.x, relativePoint.y, relativePoint.z, localVect.x, localVect.y, localVect.z, &fPercent) ||
             fPercent >= Impact->fPercent)
             return false;
+        if (pDynBaseGeom->IsDerivedFrom<ZGROUP>())
+        {
+            bool hit = false;
+            auto* group = geom_cast<ZGROUP>(pDynBaseGeom->GetGeom());
+            for (auto* child = group->FirstChild(); child; child = child->Next())
+            {
+                const uint32_t control = child->Control();
+                if ((control & 0xC00u) == 0 && (control & 0xFFu) != 0)
+                    hit = CalcColiLort(Impact, child, eGTT, vLineStart, vLineDirection, GeomConMask, bBothSides) || hit;
+            }
+            return hit;
+        }
         if ((pDynBaseGeom->Control() & GeomConMask) == 0 || pDynBaseGeom->GetBoundTreeType() != eGTT)
             return false;
         Impact->m_HitCache.___u0.__s0.lIdLo = 0;
@@ -781,6 +800,8 @@ namespace Glacier
         if (!pBaseGeom || !pBaseGeom->Prim())
             return false;
         const auto* hdr = ZPrimControlBase::GetPrimitive<const SPrimHeader>(pBaseGeom->Prim());
+        if (!hdr)
+            return false;
         ZOctree* octree = nullptr;
         if (hdr->lType == EPrimType::PTSTRIP || hdr->lType == EPrimType::PTDOT3STRIP)
             octree = GetOctreePtr(reinterpret_cast<const SPrimStrips*>(hdr)->lColiId);
@@ -789,6 +810,7 @@ namespace Glacier
         if (!octree)
             return false;
         SStripLineChk info {};
+        info.fResT = pImpact->fPercent;
         info.pImpact = pImpact;
         info.pUniqueSubStripInfo = reinterpret_cast<char*>(m_pUniqueSubStripInfo);
         vcpy(info.vStart, vLineStart);
@@ -966,6 +988,7 @@ namespace Glacier
 
     bool ZCollisionBase::CalcLineColi_(SExtendedImpactInfo *pImpact, eGlobalTreeType eGTT, const float* vPos, const float* vVect, bool bBothSides, uint32_t GeomConMask, bool bCheckStatic, bool bCheckDynamic)
     {
+        pImpact->m_HitCache.___u0.lId = 0;
         bool bResult = false;
         if (bCheckStatic)
         {
@@ -973,16 +996,21 @@ namespace Glacier
 
             SRoomLineChk roomInfo {};
             SGeomLineChk geomInfo {};
+            roomInfo.fResT = pImpact->fPercent;
+            geomInfo.fResT = pImpact->fPercent;
             roomInfo.pChkFunc = CalcRoomLineCallBack;
+            roomInfo.vStart = vPos;
+            roomInfo.vVect = vVect;
             roomInfo.eGTT = eGTT;
             roomInfo.pGeomLineChk = &geomInfo;
-            roomInfo.m_pRoomTreePtr = reinterpret_cast<char*>(m_pRoomColiTree->GetBasePtrObjects());
+            roomInfo.m_pRoomTreePtr = static_cast<char*>(m_pRoomColiTree->GetTreeDataPtr());
             geomInfo.pChkFunc = CalcGeomLineCallBack;
             geomInfo.GeomConMask = GeomConMask;
             geomInfo.vStart = vPos;
             geomInfo.vVect = vVect;
             geomInfo.pStripLineChk = nullptr;
             SStripLineChk stripInfo {};
+            stripInfo.fResT = pImpact->fPercent;
             stripInfo.pChkFunc = CalcStripLineCallBack;
             stripInfo.pImpact = pImpact;
             stripInfo.pUniqueSubStripInfo = reinterpret_cast<char*>(m_pUniqueSubStripInfo);
@@ -993,9 +1021,13 @@ namespace Glacier
             geomInfo.pStripLineChk = &stripInfo;
             ZVector3 end = ZVector3(vPos) + ZVector3(vVect);
             bResult = m_pRoomColiTree->CheckLinesegment(&roomInfo, ZVector3(vPos), end);
+            const uint32_t roomCount = roomInfo.m_bWorkRoomsWrapAround
+                ? SRoomLineChk::MAX_WORK_ROOM_NR : roomInfo.m_lCurWorkRoom;
+            for (uint32_t i = 0; i < roomCount; ++i)
+                roomInfo.m_pWorkRoomList[i]->SetRoomControl(0, 1u);
         }
 
-        if (bCheckDynamic)
+        if (bCheckDynamic && g_pEngineData->m_pRoot->IsDynamicContainer())
             bResult = CalcDynamicLineCollision(pImpact, g_pEngineData->m_pRoot, eGTT, vPos, vVect, bBothSides, GeomConMask) || bResult;
         if (!bResult)
             return false;

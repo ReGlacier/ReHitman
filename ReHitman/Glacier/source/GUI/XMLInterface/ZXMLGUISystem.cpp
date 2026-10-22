@@ -90,8 +90,6 @@ namespace Glacier
         m_pWinGroupResources->Hide(true);
 
         m_pMenuElements->m_pXMLGUISystem = this;
-        m_pMenuElements->Init();
-        m_pMenuElements->ReadXML();
         GetSystem()->SetShowMouse(false);
         g_pEngineData->m_bPause = false;
 
@@ -264,7 +262,9 @@ namespace Glacier
 
     void ZXMLGUISystem::SetFocus()
     {
-        GetSystem()->SetFocusedControl(static_cast<ZWINGROUP*>(GetGeom()));
+        auto* system = GetSystem();
+        ZASSERT(m_pBaseGeom != nullptr);
+        system->SetFocusedControl(static_cast<ZWINGROUP*>(m_pBaseGeom));
     }
 
     void ZXMLGUISystem::AddOtherWindowCount(int iAmount)
@@ -325,7 +325,7 @@ namespace Glacier
                 pBgCam->CameraCon |= 0x200000u;
                 if (m_bGot3dBackground)
                     pBgCam->CameraCon |= 0x8000u;
-                pBgCam->MakeActive();
+                pBgCam->DeactivateCam();
             }
         }
 
@@ -342,8 +342,8 @@ namespace Glacier
             pView->SetViewport(aViewport);
             ZASSERT(pMenuCam->IsDerivedFrom<ZCAMERA>());
             pView->AddCamera(pMenuCam);
-            pMenuCam->MakeActive();
-            ZASSERT(GetSystem()->m_pSystem != nullptr);
+            pMenuCam->DeactivateCam();
+            ZASSERT(m_pBaseGeom != nullptr);
             m_aMenuLayer[EMENU].pParent = static_cast<ZWINGROUP*>(m_pBaseGeom);
         }
 
@@ -358,7 +358,7 @@ namespace Glacier
             pView->SetViewport(aViewport);
             ZASSERT(pDialogCam->IsDerivedFrom<ZCAMERA>());
             pView->AddCamera(pDialogCam);
-            pDialogCam->MakeActive();
+            pDialogCam->DeactivateCam();
 
             ZGROUP* pParentGroup = pDialogCam->BaseGeom()->ParentGroup();
             if (pParentGroup)
@@ -380,7 +380,7 @@ namespace Glacier
             pView->SetViewport(aViewport);
             ZASSERT(pTRCCam->IsDerivedFrom<ZCAMERA>());
             pView->AddCamera(pTRCCam);
-            pTRCCam->MakeActive();
+            pTRCCam->DeactivateCam();
 
             ZGROUP* pParentGroup = pTRCCam->BaseGeom()->ParentGroup();
             if (pParentGroup)
@@ -402,7 +402,7 @@ namespace Glacier
             pView->SetViewport(aViewport);
             ZASSERT(pMouseCam->IsDerivedFrom<ZCAMERA>());
             pView->AddCamera(pMouseCam);
-            pMouseCam->MakeActive();
+            pMouseCam->DeactivateCam();
 
             ZGROUP* pParentGroup = pMouseCam->BaseGeom()->ParentGroup();
             if (pParentGroup)
@@ -807,8 +807,7 @@ namespace Glacier
                 if (pTopWindow->IsTRC())
                     ZASSERT(false);
 
-                ZWINDOWS* pWindows = GetSystem();
-                ZASSERT(pWindows->m_pSystem != nullptr);
+                ZASSERT(m_pBaseGeom != nullptr);
                 SetFocus();
                 pTopWindow->CloseWindow(GetResourceManager(), false);
 
@@ -960,7 +959,7 @@ namespace Glacier
 
             if (bCloseAll)
             {
-                ZSDOwner& rOSD = g_pGameData->GetAudioOSDInterface();
+                m_pMenuElements->WindowClosed(m_apWindowStack[0]->GetName());
                 if (pTopWindow->m_bPopOnBack)
                 {
                     if (m_iNumOfWindows - 1 > 0)
@@ -971,6 +970,7 @@ namespace Glacier
             }
             else
             {
+                m_pMenuElements->WindowClosed(pTopWindow->GetName());
                 --m_iNumOfWindows;
                 if (g_pGameData->m_pSoundDef_Effects)
                     g_pGameData->GetAudioEffectsInterface().PlaySound(13);
@@ -978,8 +978,7 @@ namespace Glacier
 
             if (m_iNumOfWindows > 0)
             {
-                ZWINDOWS* pTopUI = GetSystem();
-                ZASSERT(pTopUI->m_pSystem != nullptr);
+                ZASSERT(m_pBaseGeom != nullptr);
                 SetFocus();
 
                 IWindowInterface* pNewTop = m_apWindowStack[m_iNumOfWindows - 1];
@@ -1032,8 +1031,8 @@ namespace Glacier
 
         if (m_bCloseSystem && m_iNumOfWindows == 0 && m_iNumOfTRCWindows <= 0)
         {
-            m_ResourceManager.ReleaseTextGroup(m_pWinGroupResources);
-            m_pWinGroupResources = nullptr;
+            m_ResourceManager.ReleaseTextGroup(m_pWinGroupHeader);
+            m_pWinGroupHeader = nullptr;
 
             ZWINDOWS* pWindows = GetSystem();
             pWindows->m_pExternalMouseColiGroup = nullptr;

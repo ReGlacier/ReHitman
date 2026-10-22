@@ -1,4 +1,6 @@
 #include <BloodMoney/Game/UI/ZHM3MenuElements.h>
+#include <BloodMoney/Engine/ZGui.h>
+#include <BloodMoney/Game/ZHM3GameData.h>
 
 #include <BloodMoney/Game/UI/ZHM3MenuFactory.h>
 #include <BloodMoney/Game/UI/ZHM3Options.h>
@@ -11,6 +13,7 @@
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/ZSTL/StringUtils.h>
 #include <Glacier/ZUniMemory.h>
+#include <cstring>
 
 
 namespace Hitman
@@ -83,7 +86,22 @@ namespace Hitman
 
     void ZHM3MenuElements::WindowClosed(const char* pszWindowName)
     {
-        Glacier::ZMenuElements::WindowClosed(pszWindowName);
+        if (!pszWindowName)
+            return;
+
+        auto* gui = static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_Gui;
+        if (std::strcmp(pszWindowName, "MissionBriefing") == 0 ||
+            std::strcmp(pszWindowName, "TrainingBriefing") == 0)
+            gui->MenuOpened(false, Briefing);
+        if (std::strcmp(pszWindowName, "IngameMenu") == 0)
+            gui->MenuOpened(false, InGameMenu);
+        if (std::strcmp(pszWindowName, "TutorialMenu") == 0)
+            gui->MenuOpened(false, TutorialMenu);
+        if (std::strcmp(pszWindowName, "InventoryMenu") == 0)
+            gui->MenuOpened(false, InventoryMenu);
+        if (std::strcmp(pszWindowName, "LoadSuccessMenu") == 0 ||
+            std::strcmp(pszWindowName, "LoadErrorMenu") == 0)
+            gui->MenuOpened(false, LoadResultMenu);
     }
 
     Glacier::IOptionsInterface* ZHM3MenuElements::GetOptionsInterface()

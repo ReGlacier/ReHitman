@@ -46,6 +46,8 @@ namespace Glacier
         // members
         void* Alloc(unsigned int iSize);
         void Free(void *p);
+        // Predicts this ordered allocation sequence on a private copy; does not reserve space.
+        bool CanAllocate(const unsigned int* sizes, size_t count) const;
 
         // Typed pool allocation: reserves sizeof(T) bytes from this allocator and constructs a T
         // in place, forwarding the remaining arguments to T's constructor. The raw byte-allocation

@@ -16,15 +16,15 @@ namespace Glacier::Locomotion
     {
     }
 
-    ZEntry* ZEntry::Init(ZAnimTemplatesNames& names, float fMinSpeed, float fMaxSpeed,
+    ZEntry* ZEntry::Init(ZAnimTemplatesNames& names, float fDirectionX, float fDirectionY,
         float fMinDistance, float fMaxDistance, const char* pszAnimation)
     {
-        m_SpeedThreshold[0] = fMinSpeed;
-        m_SpeedThreshold[1] = fMaxSpeed;
+        m_SpeedThreshold[0] = 0.0f;
+        m_SpeedThreshold[1] = 10000.0f;
         m_DistanceThreshold[0] = fMinDistance;
         m_DistanceThreshold[1] = fMaxDistance;
-        m_Direction[0] = 0.0f;
-        m_Direction[1] = 10000.0f;
+        m_Direction[0] = fDirectionX;
+        m_Direction[1] = fDirectionY;
         names.FindAnimVariationHandle(m_AnimHandle, pszAnimation);
         m_Flags = 0;
         m_CompanionEntryTo = -1;

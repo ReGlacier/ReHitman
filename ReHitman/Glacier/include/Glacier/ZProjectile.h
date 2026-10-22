@@ -22,7 +22,9 @@ namespace Glacier
         ZProjectile();
         const RTP::ZPropertyInfo& GetProperties() const override;
         void SetProjectileInfo(CProjectileActivate const* pInfo) override;
+        void ShotImpact(COLI* pColi) override;
         void FrameUpdate() override;
+        void Reset() override;
 
         // RTP virtual can-penetrate accessors (PC 0x816BF0, bool).
         void GetCanPenetrate(bool& value);

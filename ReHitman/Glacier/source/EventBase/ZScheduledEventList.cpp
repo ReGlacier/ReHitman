@@ -99,7 +99,7 @@ namespace Glacier
 
     void ZScheduledEventList::InsertSorted(ZScheduledEvent* pEvent, TIMETYPE timeDelta)
     {
-        ZASSERT(m_pLast->m_pNxt->m_tNextRun <= m_pLast->m_tNextRun);
+        ZASSERT(!m_pLast || m_pLast->m_bChanged || m_pLast->m_pNxt->m_tNextRun <= m_pLast->m_tNextRun);
 
         pEvent->m_tNextRun.secs += timeDelta.secs; 
         TIMETYPE targetTime = pEvent->m_tNextRun;

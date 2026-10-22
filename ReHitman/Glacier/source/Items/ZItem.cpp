@@ -44,6 +44,14 @@ namespace Glacier
     static ZMessageResolver s_RemoveFromInventory("MSG_REMOVEITEMFROMINVENTORY");
     static ZMessageResolver s_AddToInventory("MSG_ADDITEMTOINVENTORY");
 
+    bool ZItem::CanAllocateItemTables()
+    {
+        const unsigned int sizes[] = {
+            sizeof(ZPoolAllocLinkSortRefTab), sizeof(ZPoolAllocLinkSortRefTab),
+            sizeof(ZPoolAllocRefTab), sizeof(ZPoolAllocRefTab)};
+        return s_ZItemPool.CanAllocate(sizes, sizeof(sizes) / sizeof(sizes[0]));
+    }
+
     // vtbl slot - (constructor)  PC 0x50EAD0
     ZItem::ZItem(const char* psName, ZBaseGeom* pBaseGeom)
         : ZGROUP(psName, pBaseGeom)
@@ -264,14 +272,15 @@ namespace Glacier
         ZBaseGeom* pBaseGeom = m_baseGeom;
         if ((pBaseGeom->m_lControl & 0x200000u) != 0)
         {
-            ZGEOM* pMain = GetMain();
+            // PC 0x511220 calls slot 160 (+0x280), GetItemOwner, not GetMain.
+            ZGEOM* pMain = GetItemOwner();
             if (pMain != nullptr)
             {
                 ZBaseGeom* pMainBaseGeom = pBaseGeom;
                 if (pMain->IsDerivedFrom<ZItemContainer>())
                 {
                     pMainBaseGeom = pMain->BaseGeom();
-                    pMain = static_cast<ZItemContainer*>(pMain)->GetMain();
+                    pMain = static_cast<ZItemContainer*>(pMain)->GetItemOwner();
                 }
 
                 const ZLNKOBJ* pLinkObject = geom_cast<ZLNKOBJ>(pMain);
@@ -352,9 +361,9 @@ namespace Glacier
         ZMat3x3 mResult = mTransposed;
         mmmul(mResult, mMat);
 
+        TransformRootVector(vMain, mResult);
         ZVector3 vResult = vPos - vMain;
-        TransformRootVector(vResult, mResult);
-        GetItemRootTM(mResult, vResult);
+        SetMatPos(mResult, vResult);
     }
 
     // vtbl slot 153  PC 0x50F070

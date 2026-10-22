@@ -7,6 +7,47 @@ namespace Hitman
 {
     namespace
     {
+        // PC 0x7474E0: 0x803E50 -> 0x79EAD0.
+        Glacier::Action::ZStaticBinds GuiInputBindings(
+            "HMControl={"
+            "CycleInventory=tap(kb,i);"
+            "Holster=fasttap(ms,right);"
+            "IMOSanitycheck=tap(ms,right);"
+            "InventoryMenuOpen=holddown(ms,right);"
+            "InventoryMenuClose=release(ms,right);"
+            "MenuRight=tap(kb,right);"
+            "MenuLeft=tap(kb,left);"
+            "MenuUp=|tap(ms,wheelup) tap(kb,up);"
+            "MenuDown=|tap(ms,wheeldown) tap(kb,down);"
+            "Stick1h=ana(gc,leftx);"
+            "Stick1v=ana(gc,lefty);"
+            "PickupFast=fasttap(kb,spc);"
+            "PickupMenuOpen=holddown(kb,spc);"
+            "PickupMenuClose=release(kb,spc);"
+            "ActionMenuFast=fasttap(kb,e);"
+            "ActionMenuOpen=holddown(kb,e);"
+            "ActionMenuClose=release(kb,e);"
+            "IngameMenu=fasttap(kb,esc);"
+            "PauseNoOSD=fasttap(kb,8);"
+            "CheatsMenu=fasttap(kb,c);"
+            "CheatsMenuGC=seq(tap(gc,left1),tap(gc,right1),tap(gc,right2));"
+            "Briefing=tap(kb,b);"
+            "Map=tap(kb,m);"
+            "Back=tap(kb,esc);"
+            "Accept=tap(kb,e);"
+            "Enter=tap(kb,return);"
+            "MouseClick=tap(ms,left);"
+            "ContainerMenuClose=release(kb,e);"
+            "CycleCCs=tap(kb,1);"
+            "CyclePistols=tap(kb,2);"
+            "CycleSmgs=tap(kb,3);"
+            "CycleAssaultRifles=tap(kb,4);"
+            "CycleSnipers=tap(kb,5);"
+            "CycleBinoculars=tap(kb,6);"
+            "CycleCoins=tap(kb,7);"
+            "ScopeHolster=release(ms,right);"
+            "};");
+
         // PC static handle constructors 0x747500..0x747960.
         Glacier::Action::ZHandle CycleInventory("CycleInventory");
         Glacier::Action::ZHandle Holster("Holster");

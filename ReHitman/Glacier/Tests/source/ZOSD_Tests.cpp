@@ -5,6 +5,8 @@
 #include <BloodMoney/Game/ZCheatMenu.h>
 #include <BloodMoney/Game/ZHM3GameData.h>
 #include <BloodMoney/Engine/ZHM3CameraClass.h>
+#include <Glacier/Camera/ZCameraSpace.h>
+#include <Glacier/Debug/ZMemReadOut.h>
 #include <Glacier/EventBase/ZEventBuffer.h>
 #include <Glacier/Geom/ZGeomEventList.h>
 #include <Glacier/Geom/ZGeomBuffer.h>
@@ -12,13 +14,22 @@
 #include <Glacier/GUI/ZLINEOBJ.h>
 #include <Glacier/GUI/ZWINPIC.h>
 #include <Glacier/Render/Draw/ZDrawBuffer.h>
+#include <Glacier/Render/Draw/ZRenderDrawD3D.h>
+#include <Glacier/Render/Entry/ZRenderEntryGeom.h>
+#include <Glacier/Render/Entry/ZRenderEntryLists.h>
 #include <Glacier/Render/ZRender.h>
 #include <Glacier/Render/ZRenderBaseDll.h>
+#include <Glacier/Render/ZRenderWintelD3D.h>
+#include <Glacier/Render/ZSharedResourcesD3D.h>
+#include <Glacier/Render/View/ZRenderView.h>
+#include <Glacier/Render/View/ZRenderViewBase.h>
 #include <Glacier/Render/Prim/ZPrimControlWintel.h>
 #include <Glacier/ResourceCollection.h>
 #include <Glacier/RTP/VirtualTables.h>
 #include <Glacier/Serializer/ISerializerStream.h>
 #include <Glacier/System/CConfiguration.h>
+#include <Glacier/System/ZSysMem.h>
+#include <Glacier/ZSTL/ZRTStringObject.h>
 #include <Tests/EngineFixture.h>
 #include <bit>
 #include <cstring>
@@ -63,9 +74,9 @@ namespace
             bool Local;
             uint32_t Mask;
         };
-        int GetSizeX() const override { return 640; }
-        int GetSizeY() const override { return 480; }
-        float ViewAspectXY() const override { return 640.0f / 480.0f; }
+        int GetSizeX() const override { return Width; }
+        int GetSizeY() const override { return Height; }
+        float ViewAspectXY() const override { return static_cast<float>(Width) / Height; }
         ZRenderEntry* DrawBonesArray(uint32_t, const SBonesArray*) override { ADD_FAILURE(); return nullptr; }
         ZRenderEntry* DrawSpriteArray(uint32_t primitive, const SSpriteArray* array,
             const float*, const float* position, uint8_t priority, bool local, uint32_t mask) override
@@ -77,17 +88,25 @@ namespace
         }
         Submission Calls[32]{};
         int Count = 0;
+        int Width = 640;
+        int Height = 480;
     };
 
     class OSDSceneRender final : public ZRender
     {
     public:
         OSDSceneRender() : ZRender(0, nullptr) {}
+        ~OSDSceneRender() override { ZUniMemory::Delete(MainView); }
+        IView* FindView(unsigned int id) override
+        {
+            return MainView && MainView->m_lViewId == id ? MainView : nullptr;
+        }
         void Flip() override { ADD_FAILURE() << "Headless fixture must not present frames"; }
         void DrawMouse(int) override { ADD_FAILURE() << "Headless fixture must not draw a mouse"; }
         void UpdateBaseGeom(ZBaseGeom* geom) override { EXPECT_NE(geom, nullptr); ++Updates; }
         void RemoveBaseGeom(ZBaseGeom* geom) override { EXPECT_NE(geom, nullptr); }
         uint32_t Updates = 0;
+        ZRenderViewBase* MainView = nullptr;
     };
 
     class OSDBoundsPrimControl final : public ZPrimControlWintel
@@ -338,6 +357,27 @@ namespace
             SerializationPickup = nullptr;
         }
 
+        void PrepareCompassLoad()
+        {
+            Window->SetSize(640, 480);
+            SysInterface().m_lResolution[0] = 640;
+            SysInterface().m_lResolution[1] = 480;
+            // Supply only the headless view lookup; camera registration/initialization stay real.
+            Window->MainView = ZUniMemory::New<ZRenderViewBase>(Window, nullptr, 0u, 0u);
+            ASSERT_NE(Window->FindView(0), nullptr);
+            EngineData().GetSceneCom()->SetVal("OsdCamera", 0);
+            auto* frame = static_cast<ZWINPIC*>(Root->CreateGeom("CompassLoadFrame", ZWINPIC::m_TypeId, false));
+            ASSERT_NE(frame, nullptr);
+            OSD->m_rSubtitles = Front->GetRef();
+            OSD->m_rSubtitleOutline = Outline->GetRef();
+            OSD->m_rHealthFrame = frame->GetRef();
+            OSD->m_rCompassFrame = frame->GetRef();
+            for (int index = 0; index < 8; ++index)
+                OSD->m_arCompassLabels[index] = index < 4 ? Front->GetRef() : Outline->GetRef();
+            OSD->LoadInit();
+            OSD->m_pCompassCamera = nullptr; // Remove the fixture's Root fallback.
+        }
+
         OSDLineProbe* CreateLine(const char* name)
         {
             auto* base = znew_placement(EngineData().m_pGeomBuffer->AllocBaseGeom());
@@ -384,6 +424,180 @@ namespace
         ZBaseGeom* PreviousBaseGeom = nullptr;
         ZOSD::SSpriteResource Resources[17]{};
     };
+
+    class OSDProjectionRender final : public ZRenderWintelD3D
+    {
+    public:
+        OSDProjectionRender() : ZRenderWintelD3D(0, nullptr) {}
+        float PixelAspectXY() override { ++PixelAspectQueries; return PixelAspect; }
+        float ScreenAspectXY() override { ++ScreenAspectQueries; return ZRender::ScreenAspectXY(); }
+        float PixelAspect = 1.0f;
+        int PixelAspectQueries = 0;
+        int ScreenAspectQueries = 0;
+    };
+
+    struct OSDProjectionMemory
+    {
+        ZSysMem SysMem;
+        // The readout constructor registers itself but leaves bookkeeping uninitialized.
+        alignas(ZMemReadOut) unsigned char ReadoutStorage[sizeof(ZMemReadOut)]{};
+        ZMemReadOut* Readout{znew_placement(reinterpret_cast<ZMemReadOut*>(ReadoutStorage))};
+
+        ~OSDProjectionMemory()
+        {
+            SysMem.RemoveDebugHandler(Readout);
+            Readout->~ZMemReadOut();
+        }
+    };
+
+    class OSDProjectionTest : public OSDTest
+    {
+    protected:
+        void SetUp() override
+        {
+            ASSERT_FALSE(ISysMem::Exists());
+            ASSERT_FALSE(ZMemReadOut::Exists());
+            // This pool outlives the fixture: allocate it before scoped SysMem so its
+            // atexit destructor uses the same fallback allocator that created its buffer.
+            (void)ZStringMemoryManager::Instance();
+            // BeginFrame uses the real memory-color singleton; keep allocation ownership
+            // consistent from base-fixture setup through all renderer/geometry teardown.
+            Memory = znew_placement(reinterpret_cast<OSDProjectionMemory*>(MemoryStorage));
+            BaseSetupStarted = true;
+            OSDTest::SetUp();
+            if (::testing::Test::HasFatalFailure())
+                return;
+            PreviousShared = ZSharedResourcesD3D::g_pInstance;
+            ZSharedResourcesD3D::g_pInstance = nullptr;
+            SharedIsolated = true;
+            // Construction only: no window/device initialization or GPU allocation.
+            ProjectionRender = ZUniMemory::New<OSDProjectionRender>();
+            Draw = ZSharedResourcesD3D::g_pInstance->m_pRenderDrawShared;
+            ProjectionCamera = static_cast<ZCAMERA*>(Root->CreateGeom(
+                "HUDProjectionCamera", ZCAMERA::m_TypeId, false));
+            ASSERT_NE(ProjectionCamera, nullptr);
+            ZMat3x3 transform;
+            mreset(transform.data);
+            ProjectionCamera->SetRootTM(transform, ZVector3(0, 0, 0));
+            ProjectionCamera->CameraCon = 0x298020u;
+            ProjectionCamera->FOV = 0.7853981852531433f;
+            ProjectionCamera->Near = 1.0f;
+            ProjectionCamera->Far = 3000.0f;
+            ProjectionCamera->m_fViewAspect = 1.0f;
+            ProjectionCamera->m_viewport = ZVector4(0, 0, 1, 1);
+            // Use a real preinstalled camera entry, leaving only GPU setup out of this path.
+            const ZRenderEntryGeomCreateInfo info{nullptr, ProjectionCamera->BaseGeom(), 0u};
+            auto* entry = ZUniMemory::New<ZRenderEntryGeom>(info);
+            ProjectionCamera->BaseGeom()->m_lDrawId = 1;
+            Draw->m_apRenderEntryLookup[1] = entry;
+            Draw->m_apRenderEntries[0] = entry;
+            Draw->m_lRenderEntriesCount = 1;
+        }
+
+        void TearDown() override
+        {
+            if (Draw)
+            {
+                Draw->Flush();
+                Draw->m_Views.Clear();
+            }
+            ZUniMemory::Delete(View);
+            ZUniMemory::Delete(ProjectionRender);
+            if (SharedIsolated)
+            {
+                ZUniMemory::Delete(ZSharedResourcesD3D::g_pInstance);
+                ZSharedResourcesD3D::g_pInstance = PreviousShared;
+            }
+            if (BaseSetupStarted)
+                OSDTest::TearDown();
+            if (Memory)
+            {
+                Memory->~OSDProjectionMemory();
+                Memory = nullptr;
+            }
+        }
+
+        void CheckHealthProjection(int width, int height, float pixelAspect)
+        {
+            ProjectionRender->SetSize(width, height);
+            ProjectionRender->PixelAspect = pixelAspect;
+            View = ZUniMemory::New<ZRenderView>(ProjectionRender, Draw, 0u, 666u);
+            View->m_Cameras.Add(&ProjectionCamera, 0);
+            ZRenderViewBase* view = View;
+            Draw->m_Views.Add(&view, 0);
+            ProjectionRender->PixelAspectQueries = ProjectionRender->ScreenAspectQueries = 0;
+
+            Draw->BeginFrame();
+            EXPECT_EQ(ProjectionRender->PixelAspectQueries, 1);
+            EXPECT_EQ(ProjectionRender->ScreenAspectQueries, 0);
+            EXPECT_FLOAT_EQ(ProjectionCamera->m_vScale.y,
+                static_cast<float>(width) / (height * pixelAspect));
+            EXPECT_EQ(ProjectionCamera->ScrSize, ZVector2(width, height));
+            EXPECT_NE(Draw->m_apRenderEntryLookup[1]->m_lControl & ZRenderEntry::RE_NOTIFIED, 0u);
+
+            ZCameraSpace camera{};
+            camera = ProjectionCamera;
+            ZMat4x4 projection;
+            ProjectionRender->CreateFrustumFromCameraSpace(&projection, &camera, View->Viewport(), true, false);
+            SysInterface().m_lResolution[0] = width;
+            SysInterface().m_lResolution[1] = height;
+            OSD->InitElementPositions();
+            Resources[5].m_iWidth = Resources[5].m_iHeight = 64;
+            OSD->CreateSprite(5, OSD->m_HealthSpriteArray, OSD->m_HealthSprite, 8, 38, 1);
+            OSD->m_bDrawOSD = false;
+            OSD->m_bDrawingLocked = true;
+            g_lShowOsd = 1;
+            OSDDrawBuffer buffer;
+            buffer.Width = width;
+            buffer.Height = height;
+            ASSERT_TRUE(OSD->DrawBufferViewUpdate(&buffer, &camera));
+            ASSERT_EQ(buffer.Count, 1);
+            const auto& call = buffer.Calls[0];
+            ASSERT_EQ(call.Array, &OSD->m_HealthSpriteArray);
+            ASSERT_EQ(call.Array->pSpritesRaw, &OSD->m_HealthSprite);
+            EXPECT_EQ(call.Primitive, Resources[5].m_lPrimitive);
+            EXPECT_TRUE(call.Local);
+            EXPECT_EQ(call.Priority, 11);
+            EXPECT_FLOAT_EQ(OSD->m_fCurrentHitpointsFactor, 1.0f);
+
+            // Shader recovered from the dump: mul(IN.v4Position, m44Proj).
+            // Evaluate the submitted raw quad, not a separately invented camera-space scale.
+            const auto& sprite = *call.Array->pSpritesRaw;
+            for (int i = 0; i < 4; ++i)
+            {
+                SCOPED_TRACE(i);
+                const float point[4] = {
+                    call.Position.x + sprite.vertex[i].x * sprite.fScale.x,
+                    call.Position.y + sprite.vertex[i].y * sprite.fScale.y,
+                    call.Position.z + sprite.vertex[i].z, 1.0f};
+                float clip[4]{};
+                for (int column = 0; column < 4; ++column)
+                    for (int row = 0; row < 4; ++row)
+                        clip[column] += point[row] * projection.data[row * 4 + column];
+                ASSERT_GT(clip[3], 0.0f);
+                EXPECT_GE(clip[2], 0.0f);
+                EXPECT_LE(clip[2], clip[3]);
+                const float x = (clip[0] / clip[3] + 1.0f) * width * 0.5f;
+                const float y = (1.0f - clip[1] / clip[3]) * height * 0.5f;
+                EXPECT_NEAR(x, 61.5f + sprite.vertex[i].x * 8.0f, 0.002f);
+                EXPECT_NEAR(y, height - 58.5f - sprite.vertex[i].y * 38.0f, 0.002f);
+                EXPECT_GE(x, 0.0f);
+                EXPECT_LT(x, width);
+                EXPECT_GE(y, 0.0f);
+                EXPECT_LT(y, height);
+            }
+        }
+
+        alignas(OSDProjectionMemory) unsigned char MemoryStorage[sizeof(OSDProjectionMemory)]{};
+        OSDProjectionMemory* Memory = nullptr;
+        bool BaseSetupStarted = false;
+        ZSharedResourcesD3D* PreviousShared = nullptr;
+        OSDProjectionRender* ProjectionRender = nullptr;
+        ZRenderDrawD3D* Draw = nullptr;
+        ZRenderView* View = nullptr;
+        ZCAMERA* ProjectionCamera = nullptr;
+        bool SharedIsolated = false;
+    };
 }
 
 TEST_F(OSDTest, RegistersPcIdentityAndPreservesNativeLayout)
@@ -403,6 +617,34 @@ TEST_F(OSDTest, RegistersPcIdentityAndPreservesNativeLayout)
     EXPECT_EQ(ZOSD::Info.Name, nullptr);
 }
 
+TEST_F(OSDTest, VirtualDrawBufferControlOptsIntoPcSlot53)
+{
+    const ZGEOM* geom = OSD;
+    EXPECT_TRUE(geom->WantDrawBufferControl());
+}
+
+TEST_F(OSDTest, RenderEntrySchedulesOsdForPerViewDrawUpdates)
+{
+    const ZRenderEntryGeomCreateInfo info{nullptr, OSD->BaseGeom(), 0u};
+    ZRenderEntryGeom entry(info);
+    EXPECT_NE(entry.m_lGeomListsControl & (1u << ZRenderEntryLists::LT_DRAWUPDATE), 0u);
+
+    ZRenderEntryLists frameLists;
+    ZRenderEntryLists viewLists;
+    frameLists.m_pViewList = &viewLists;
+    viewLists.m_pParent = &frameLists;
+    frameLists.Add(&entry);
+    frameLists.Add(&entry);
+
+    auto* frameUpdates = frameLists.GetList(ZRenderEntryLists::LT_DRAWUPDATE);
+    ASSERT_EQ(frameUpdates->Count(), 1u);
+    EXPECT_EQ(*frameUpdates->Get(0), &entry);
+    auto* viewUpdates = viewLists.GetList(ZRenderEntryLists::LT_DRAWUPDATE);
+    ASSERT_EQ(viewUpdates->Count(), 1u);
+    EXPECT_EQ(*viewUpdates->Get(0), &entry);
+    EXPECT_EQ((*viewUpdates->Get(0))->GetBaseGeom()->GetGeom(), OSD);
+}
+
 TEST_F(OSDTest, ConstructorPublishesNativeDefaultsAndAudioInterface)
 {
     EXPECT_EQ(Game->m_OSD, OSD);
@@ -416,6 +658,13 @@ TEST_F(OSDTest, ConstructorPublishesNativeDefaultsAndAudioInterface)
     EXPECT_FALSE(OSD->m_bEventsInitialized);
     EXPECT_EQ(OSD->m_iWeaponSprite, 18);
     EXPECT_EQ(OSD->m_fCurrentHitpointsFactor, 1.0f);
+    EXPECT_EQ(OSD->m_fHealthBarScaleX, 0.0f);
+    EXPECT_EQ(OSD->m_fHealthBarScaleY, 0.0f);
+    EXPECT_EQ(OSD->m_fPixelScaleX, 0.0f);
+    EXPECT_EQ(OSD->m_fPixelScaleY, 0.0f);
+    EXPECT_EQ(OSD->m_fDrawBufferWidth, 0.0f);
+    EXPECT_EQ(OSD->m_fDrawBufferHeight, 0.0f);
+    EXPECT_EQ(OSD->m_vProjectionOrigin, ZVector3(0, 0, 0));
     EXPECT_EQ(OSD->m_fTargetTension, 0.0f);
     EXPECT_EQ(OSD->m_fTargetDisguise, 0.0f);
 }
@@ -738,6 +987,157 @@ TEST_F(OSDTest, InitPositionsUsesResolutionAndReordersCardinalRows)
     EXPECT_EQ(OSD->m_pCheatsPos, ZVector3(200, 100, 0));
 }
 
+TEST_F(OSDTest, WindowPriorityRegistersTargetCameraAndInitializesScreenSize)
+{
+    Window->SetSize(640, 480);
+    ASSERT_EQ(Game->m_pMainCamera, Camera);
+    ASSERT_EQ(Window->GetCameraList()->Count(), 0);
+    ASSERT_EQ(Camera->m_SubWindow, nullptr);
+    ASSERT_FLOAT_EQ(Camera->ScrSize.x, 0.0f);
+    ASSERT_FLOAT_EQ(Camera->ScrSize.y, 0.0f);
+
+    Camera->SetTargetSubWindow(1);
+    EXPECT_EQ(Camera->m_SubWindow, Window);
+    EXPECT_EQ(Window->GetCameraList()->Count(), 0);
+    EXPECT_FLOAT_EQ(Camera->ScrSize.x, 0.0f);
+    EXPECT_FLOAT_EQ(Camera->ScrSize.y, 0.0f);
+
+    Camera->SetWindowListPri(17);
+    EXPECT_EQ(Camera->CameraListPri, 17);
+    ASSERT_EQ(Window->GetCameraList()->Count(), 1);
+    EXPECT_TRUE(Window->GetCameraList()->Exists(Camera->GetRef()));
+    EXPECT_EQ(Window->GetCamera(0), Camera->GetRef());
+    EXPECT_FLOAT_EQ(Camera->ScrSize.x, 640.0f);
+    EXPECT_FLOAT_EQ(Camera->ScrSize.y, 480.0f);
+}
+
+TEST_F(OSDTest, WindowPriorityWithoutTargetStoresValueWithoutRegisteringCamera)
+{
+    Window->SetSize(640, 480);
+    Camera->SetTargetSubWindow(0);
+    ASSERT_EQ(Camera->m_SubWindow, nullptr);
+    Camera->SetWindowListPri(-7);
+    EXPECT_EQ(Camera->CameraListPri, -7);
+    EXPECT_EQ(Window->GetCameraList()->Count(), 0);
+    EXPECT_FALSE(Window->GetCameraList()->Exists(Camera->GetRef()));
+    EXPECT_FLOAT_EQ(Camera->ScrSize.x, 0.0f);
+    EXPECT_FLOAT_EQ(Camera->ScrSize.y, 0.0f);
+
+    Camera->SetTargetSubWindow(1);
+    EXPECT_EQ(Camera->m_SubWindow, Window);
+    EXPECT_EQ(Camera->CameraListPri, -7);
+    EXPECT_EQ(Window->GetCameraList()->Count(), 0);
+    EXPECT_FLOAT_EQ(Camera->ScrSize.x, 0.0f);
+    EXPECT_FLOAT_EQ(Camera->ScrSize.y, 0.0f);
+}
+
+TEST_F(OSDTest, RepeatedWindowPrioritiesKeepOneCameraAndItsFirstSortAndInitialization)
+{
+    Window->SetSize(640, 480);
+    Camera->SetTargetSubWindow(1);
+    Camera->SetWindowListPri(10);
+    auto* cameras = Window->GetCameraList();
+    ASSERT_EQ(cameras->Count(), 1);
+    ASSERT_FLOAT_EQ(Camera->ScrSize.x, 640.0f);
+    ASSERT_FLOAT_EQ(Camera->ScrSize.y, 480.0f);
+    auto* firstEntry = cameras->GetRefPtrNr(0);
+    ASSERT_NE(firstEntry, nullptr);
+    ASSERT_FLOAT_EQ(cameras->GetSort(firstEntry), 10.0f);
+
+    Window->SetSize(800, 600);
+    constexpr int priorities[] = {30, -5, 30};
+    for (const int priority : priorities)
+    {
+        Camera->SetWindowListPri(priority);
+        EXPECT_EQ(Camera->CameraListPri, priority);
+        ASSERT_EQ(cameras->Count(), 1);
+        EXPECT_EQ(Window->GetCamera(0), Camera->GetRef());
+        EXPECT_EQ(cameras->GetRefPtrNr(0), firstEntry);
+        EXPECT_FLOAT_EQ(cameras->GetSort(cameras->GetRefPtrNr(0)), 10.0f);
+        EXPECT_FLOAT_EQ(Camera->ScrSize.x, 640.0f);
+        EXPECT_FLOAT_EQ(Camera->ScrSize.y, 480.0f);
+    }
+}
+
+TEST_F(OSDTest, RendererAddCameraUpdatesExistingPriorityWithoutReinsertingOrReinitializing)
+{
+    Window->SetSize(640, 480);
+    Window->AddCamera(Camera, 0, 10.0f);
+    auto* cameras = Window->GetCameraList();
+    ASSERT_EQ(cameras->Count(), 1);
+    ASSERT_FLOAT_EQ(Camera->ScrSize.x, 640.0f);
+    ASSERT_FLOAT_EQ(Camera->ScrSize.y, 480.0f);
+    auto* firstEntry = cameras->GetRefPtrNr(0);
+    ASSERT_NE(firstEntry, nullptr);
+
+    Window->SetSize(800, 600);
+    // Unlike the setter, this call must itself write CameraListPri even for an existing ref.
+    Window->AddCamera(Camera, 0, -12.0f);
+    EXPECT_EQ(Camera->CameraListPri, -12);
+    ASSERT_EQ(cameras->Count(), 1);
+    EXPECT_EQ(Window->GetCamera(0), Camera->GetRef());
+    EXPECT_EQ(cameras->GetRefPtrNr(0), firstEntry);
+    EXPECT_FLOAT_EQ(cameras->GetSort(cameras->GetRefPtrNr(0)), 10.0f);
+    EXPECT_FLOAT_EQ(Camera->ScrSize.x, 640.0f);
+    EXPECT_FLOAT_EQ(Camera->ScrSize.y, 480.0f);
+}
+
+TEST_F(OSDTest, LoadInit2FindsPriorityRegisteredMainCameraBeforeCompassAndFrameUpdates)
+{
+    ASSERT_NO_FATAL_FAILURE(PrepareCompassLoad());
+    ASSERT_EQ(Game->m_pMainCamera, Camera);
+    ASSERT_EQ(Window->GetCameraList()->Count(), 0);
+    ASSERT_EQ(OSD->m_pCompassCamera, nullptr);
+    ASSERT_NE(Window->FindView(0), nullptr);
+    Camera->SetTargetSubWindow(1);
+    Camera->SetWindowListPri(10);
+    ZMat3x3 transform;
+    mreset(transform.data);
+    Camera->SetRootTM(transform, ZVector3(0, 0, 0));
+
+    OSD->LoadInit2();
+    ASSERT_EQ(OSD->m_pCompassCamera, Camera);
+    EXPECT_EQ(OSD->m_pOSDCamera, nullptr);
+    EXPECT_FLOAT_EQ(OSD->m_fScreenWidth, 640.0f);
+    EXPECT_FLOAT_EQ(OSD->m_fScreenHeight, 480.0f);
+    EXPECT_FLOAT_EQ(Camera->ScrSize.x, 640.0f);
+    EXPECT_FLOAT_EQ(Camera->ScrSize.y, 480.0f);
+    OSD->UpdateCompass();
+    EXPECT_FLOAT_EQ(OSD->m_fCompassTextureOffset, 63.0f / 64.0f);
+    EXPECT_FLOAT_EQ(OSD->m_CompassSprite.uv[0], 63.0f / 64.0f);
+    EXPECT_FLOAT_EQ(OSD->m_avCompassLabelPositions[0].x, OSD->m_fCompassCenterX - 63.0f);
+
+    OSD->m_fCompassTextureOffset = -1.0f;
+    OSD->ClassFrameUpdate();
+    EXPECT_EQ(OSD->m_pCompassCamera, Camera);
+    EXPECT_FLOAT_EQ(OSD->m_fCompassTextureOffset, 63.0f / 64.0f);
+    EXPECT_EQ(OSD->m_vCrosshairPosition, ZVector3(304, 256, 0));
+}
+
+TEST_F(OSDTest, LoadInit2SelectsLastHm3CameraInRenderListRatherThanMainOrLastUntypedCamera)
+{
+    ASSERT_NO_FATAL_FAILURE(PrepareCompassLoad());
+    // The native event-camera name avoids replacing Game->m_pMainCamera in the constructor.
+    auto* lastHm3Camera = static_cast<ZHM3CameraClass*>(
+        Root->CreateGeom("HM3EventCamera", ZHM3CameraClass::m_TypeId, false));
+    auto* lastCamera = static_cast<ZCAMERA*>(Root->CreateGeom("NonHm3Camera", ZCAMERA::m_TypeId, false));
+    ASSERT_NE(lastHm3Camera, nullptr);
+    ASSERT_NE(lastCamera, nullptr);
+    Window->AddCamera(lastCamera, 0, 30.0f);
+    Window->AddCamera(Camera, 0, 10.0f);
+    Window->AddCamera(lastHm3Camera, 0, 20.0f);
+    ASSERT_EQ(Window->GetCameraList()->Count(), 3);
+    ASSERT_EQ(Window->GetCamera(0), Camera->GetRef());
+    ASSERT_EQ(Window->GetCamera(1), lastHm3Camera->GetRef());
+    ASSERT_EQ(Window->GetCamera(2), lastCamera->GetRef());
+    ASSERT_EQ(Game->m_pMainCamera, Camera);
+    ASSERT_EQ(OSD->m_pCompassCamera, nullptr);
+
+    OSD->LoadInit2();
+    EXPECT_EQ(OSD->m_pCompassCamera, lastHm3Camera);
+    EXPECT_EQ(Game->m_pMainCamera, Camera);
+}
+
 TEST_F(OSDTest, CompassQuantizesTextureScrollAndWrapsLabels)
 {
     // PC SetRootTM (0x433B40) is a no-op for parentless ROOT. Use the actual camera child.
@@ -832,6 +1232,137 @@ TEST_F(OSDTest, LockedHiddenOsdStillSubmitsHealthWithNativePriority)
     EXPECT_EQ(std::bit_cast<uint32_t>(buffer.Calls[0].Position.x), 0x3D4CCCE0u);
     EXPECT_EQ(std::bit_cast<uint32_t>(buffer.Calls[0].Position.y), 0xC0066666u);
     EXPECT_EQ(buffer.Calls[0].Position.z, 10.0f);
+}
+
+TEST_F(OSDProjectionTest, BeginFramePlacesFullHealthQuadInsideDumpResolution)
+{
+    CheckHealthProjection(1600, 1200, 1.0f);
+}
+
+TEST_F(OSDProjectionTest, BeginFramePlacesFullHealthQuadInsideWidescreenResolution)
+{
+    CheckHealthProjection(1920, 1080, 1.0f);
+}
+
+TEST_F(OSDProjectionTest, BeginFrameUsesNonUnitPixelAspectInsteadOfScreenAspect)
+{
+    CheckHealthProjection(800, 600, 1.25f);
+}
+
+TEST_F(OSDTest, FirstHealthDrawInitializesFullBarFromNativeConstructorDefaults)
+{
+    OSDDrawBuffer buffer;
+    ZCameraSpace camera{};
+    camera.m_fPers = 2.0f;
+    camera.m_fViewAspect = 0.75f;
+    camera.m_fScaleY = 1.0f;
+    OSD->CreateSprite(5, OSD->m_HealthSpriteArray, OSD->m_HealthSprite, 8.0f, 38.0f, 1);
+    OSD->m_bDrawOSD = false;
+    OSD->m_bDrawingLocked = true;
+    OSD->m_vHealthPosition = ZVector3(61, 421, 0);
+    g_lShowOsd = 1;
+
+    ASSERT_TRUE(OSD->DrawBufferViewUpdate(&buffer, &camera));
+    ASSERT_EQ(buffer.Count, 1);
+    EXPECT_FALSE(OSD->m_bInitProjection);
+    EXPECT_EQ(OSD->m_fCurrentHitpointsFactor, 1.0f);
+    EXPECT_EQ(OSD->m_fDrawBufferWidth, 640.0f);
+    EXPECT_EQ(OSD->m_fDrawBufferHeight, 480.0f);
+    EXPECT_EQ(OSD->m_vProjectionOrigin, ZVector3(-2.5f, 1.875f, 10));
+    EXPECT_EQ(OSD->m_fHealthBarScaleX, 1.0f / 128.0f);
+    EXPECT_EQ(OSD->m_fHealthBarScaleY, 1.0f / 128.0f);
+    EXPECT_EQ(OSD->m_fPixelScaleX, 1.0f / 128.0f);
+    EXPECT_EQ(OSD->m_fPixelScaleY, -1.0f / 128.0f);
+    const auto* array = buffer.Calls[0].Array;
+    ASSERT_EQ(array, &OSD->m_HealthSpriteArray);
+    ASSERT_EQ(array->pSpritesRaw, &OSD->m_HealthSprite);
+    EXPECT_EQ(array->lNumSprites, 1u);
+    EXPECT_EQ(array->pSpritesRaw->fScale.x, 8.0f / 128.0f);
+    EXPECT_EQ(array->pSpritesRaw->fScale.y, 38.0f / 128.0f);
+    EXPECT_EQ(array->pSpritesRaw->uv[1], 38.0f / 64.0f);
+    EXPECT_EQ(array->pSpritesRaw->uv[5], 38.0f / 64.0f - 38.0f / 128.0f);
+    EXPECT_EQ(array->pSpritesRaw->uv[7], array->pSpritesRaw->uv[5]);
+    EXPECT_EQ(buffer.Calls[0].Position, ZVector3(-2.01953125f, -1.41796875f, 10));
+    EXPECT_EQ(buffer.Calls[0].Primitive, Resources[5].m_lPrimitive);
+    EXPECT_EQ(buffer.Calls[0].Priority, 11);
+    EXPECT_TRUE(buffer.Calls[0].Local);
+    EXPECT_EQ(buffer.Calls[0].Mask, 0u);
+}
+
+TEST_F(OSDTest, FirstHealthDrawReappliesFactorPublishedBeforeSpriteCreation)
+{
+    OSDDrawBuffer buffer;
+    ZCameraSpace camera{};
+    camera.m_fPers = 2.0f;
+    camera.m_fViewAspect = 0.75f;
+    camera.m_fScaleY = 1.0f;
+    // Before projection exists, publication stores the factor but produces zero height.
+    OSD->m_HealthSprite.uv[1] = 0.0f;
+    OSD->SetHitpoints(50);
+    ASSERT_FLOAT_EQ(OSD->m_fCurrentHitpointsFactor, 0.5f);
+    ASSERT_EQ(OSD->m_HealthSprite.fScale.y, 0.0f);
+    OSD->CreateSprite(5, OSD->m_HealthSpriteArray, OSD->m_HealthSprite, 8.0f, 38.0f, 1);
+    OSD->m_bDrawOSD = false;
+    OSD->m_bDrawingLocked = true;
+    OSD->m_vHealthPosition = ZVector3(61, 421, 0);
+    g_lShowOsd = 1;
+
+    ASSERT_TRUE(OSD->DrawBufferViewUpdate(&buffer, &camera));
+    ASSERT_EQ(buffer.Count, 1);
+    const auto* sprite = buffer.Calls[0].Array->pSpritesRaw;
+    ASSERT_EQ(sprite, &OSD->m_HealthSprite);
+    EXPECT_FLOAT_EQ(sprite->fScale.y, 19.0f / 128.0f);
+    EXPECT_FLOAT_EQ(sprite->uv[5], 38.0f / 64.0f - 19.0f / 128.0f);
+    EXPECT_EQ(sprite->uv[7], sprite->uv[5]);
+    EXPECT_FLOAT_EQ(OSD->m_fCurrentHitpointsFactor, 0.5f);
+    EXPECT_FALSE(OSD->m_bInitProjection);
+}
+
+TEST_F(OSDTest, HealthSubmissionsUsePublishedDamageAndRecoveryWithoutReinitializingProjection)
+{
+    OSDDrawBuffer buffer;
+    ZCameraSpace camera{};
+    OSD->CreateSprite(5, OSD->m_HealthSpriteArray, OSD->m_HealthSprite, 8.0f, 38.0f, 1);
+    OSD->m_bInitProjection = false;
+    OSD->m_fHealthBarScaleX = OSD->m_fPixelScaleX = 1.0f / 128.0f;
+    OSD->m_fHealthBarScaleY = 1.0f / 128.0f;
+    OSD->m_fPixelScaleY = -1.0f / 128.0f;
+    OSD->m_vProjectionOrigin = ZVector3(-2.5f, 1.875f, 10);
+    OSD->m_vHealthPosition = ZVector3(61, 421, 0);
+    OSD->m_bDrawOSD = false;
+    OSD->m_bDrawingLocked = true;
+    g_lShowOsd = 1;
+    constexpr int hitpoints[] = {25, 75, 0, 100, -1, 190};
+    constexpr float factors[] = {0.25f, 0.75f, 0.0f, 1.0f, 1.0f, 1.0f};
+
+    for (int index = 0; index < 6; ++index)
+    {
+        SCOPED_TRACE(hitpoints[index]);
+        EXPECT_EQ(OSD->SetHitpoints(hitpoints[index]), hitpoints[index]);
+        ASSERT_TRUE(OSD->DrawBufferViewUpdate(&buffer, &camera));
+        ASSERT_EQ(buffer.Count, index + 1);
+        const auto& call = buffer.Calls[index];
+        ASSERT_EQ(call.Array, &OSD->m_HealthSpriteArray);
+        ASSERT_EQ(call.Array->pSpritesRaw, &OSD->m_HealthSprite);
+        const auto& sprite = *call.Array->pSpritesRaw;
+        EXPECT_FLOAT_EQ(OSD->m_fCurrentHitpointsFactor, factors[index]);
+        EXPECT_EQ(sprite.fScale.x, 8.0f / 128.0f);
+        EXPECT_FLOAT_EQ(sprite.fScale.y, factors[index] * 38.0f / 128.0f);
+        EXPECT_EQ(sprite.uv[1], 38.0f / 64.0f);
+        EXPECT_EQ(sprite.uv[3], sprite.uv[1]);
+        EXPECT_FLOAT_EQ(sprite.uv[5], 38.0f / 64.0f - factors[index] * 38.0f / 128.0f);
+        EXPECT_EQ(sprite.uv[7], sprite.uv[5]);
+        EXPECT_EQ(sprite.vertex[0], ZVector3(0, 0, 0));
+        EXPECT_EQ(sprite.vertex[1], ZVector3(1, 0, 0));
+        EXPECT_EQ(sprite.vertex[2], ZVector3(1, 1, 0));
+        EXPECT_EQ(sprite.vertex[3], ZVector3(0, 1, 0));
+        EXPECT_EQ(call.Position, ZVector3(-2.01953125f, -1.41796875f, 10));
+        EXPECT_EQ(call.Primitive, Resources[5].m_lPrimitive);
+        EXPECT_EQ(call.Priority, 11);
+        EXPECT_TRUE(call.Local);
+        EXPECT_EQ(call.Mask, 0u);
+        EXPECT_FALSE(OSD->m_bInitProjection);
+    }
 }
 
 TEST_F(OSDTest, DrawCompassSubmitsSpriteAndAllFrontOutlineLabels)

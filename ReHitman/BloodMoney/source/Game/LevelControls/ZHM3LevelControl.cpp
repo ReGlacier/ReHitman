@@ -47,6 +47,12 @@ namespace Hitman
         , m_bShowNotoriety(false)
         , m_pNormalWeaponStorage(nullptr)
         , m_pSmuggleWeaponStorage(nullptr)
+        // Hideout skips the base PostInit2 setup; keep its optional filter idle on reused arena memory.
+        , m_pPFCollection(nullptr)
+        , m_pPF(nullptr)
+        , m_pPFSet(nullptr)
+        , m_fPFBlend(0.0f)
+        , m_PFFadeDir(0)
         , m_rBreathEmitter(0)
         , m_rWaterSplashParticleSystem(0)
     {

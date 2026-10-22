@@ -62,6 +62,32 @@ namespace Glacier
         return ZProjectileBase::Info;
     }
 
+    // PC 0x53ED30: reset dispatch must reach the concrete projectile.
+    void ZProjectileBase::Init()
+    {
+        Reset();
+    }
+
+    // PC 0x53ED00: preserve authored penetration/explosion flags.
+    void ZProjectileBase::Reset()
+    {
+        m_rWeapon = 0;
+        m_rWeaponOwner = 0;
+        m_lStatusFlag &= 0xFFFFFFB1u;
+    }
+
+    // PC 0x53ED40: Activate initializes the shot before its first movement step.
+    int ZProjectileBase::Command(ZMSGID command, ZDATA data)
+    {
+        if (command == m_msgActivate)
+        {
+            Reset();
+            SetProjectileInfo(static_cast<const CProjectileActivate*>(data));
+            FrameUpdate();
+        }
+        return 1;
+    }
+
     // PC 0x53F3B0.
     void ZProjectileBase::SetTarget(const float* pTarget)
     {

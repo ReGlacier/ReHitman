@@ -41,6 +41,10 @@ namespace Glacier
 		~ZProjectileBase() override;
 		// RTP::cBase
 		const RTP::ZPropertyInfo& GetProperties() const override;
+		// Existing ZEventBase slots; no added virtual slots.
+		void Init() override;
+		void Reset() override;
+		int Command(ZMSGID command, ZDATA data) override;
 		// ZProjectileBase
 		virtual void SetTarget(float const*);
 		virtual void SetProjectileInfo(CProjectileActivate const*);

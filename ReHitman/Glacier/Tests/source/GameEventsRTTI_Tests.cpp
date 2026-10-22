@@ -6,6 +6,8 @@
 #include <BloodMoney/Game/CExplosionController.h>
 #include <BloodMoney/Game/Doors/CDoorBase.h>
 #include <BloodMoney/Game/Items/ZHM3ItemWeapon.h>
+#include <BloodMoney/Game/Items/ZHM3ItemTemplateWeapon.h>
+#include <BloodMoney/Game/ZHM3Damage.h>
 #include <BloodMoney/Game/OnLevel/CKeycardReader.h>
 #include <BloodMoney/Game/ZClothTracker.h>
 #include <BloodMoney/Game/ZHM3Boid.h>
@@ -17,6 +19,9 @@
 #include <BloodMoney/PC/ZHM3SaveBase.h>
 #include <Glacier/GameBase/ZActorCommunication.h>
 #include <Glacier/Geom/ZGeomBuffer.h>
+#include <Glacier/Geom/GeomControlMasks.h>
+#include <Glacier/Geom/ZROOM.h>
+#include <Glacier/Physics/ZCollisionWintel.h>
 #include <Glacier/Geom/ZSTDOBJ.h>
 #include <Glacier/IK/ZLNKOBJ.h>
 #include <Glacier/Items/ZItemTemplate.h>
@@ -117,6 +122,73 @@ namespace
     public:
         void Reset() override { ++ResetCalls; }
         int ResetCalls = 0;
+    };
+
+    class ExplosionGeometry final : public ZGROUP
+    {
+    public:
+        using ZGROUP::ZGROUP;
+        void MakeActive() override { ++Activations; BaseGeom()->m_lControl &= ~ZCINACTIVE; }
+        void MakeInactive() override { ++Deactivations; BaseGeom()->m_lControl |= ZCINACTIVE; }
+        ZGEOM* DuplicateInit(ZGROUP* parent, const ZMat3x3* matrix,
+            const ZVector3* position, const char* name, bool recursive) override
+        {
+            ++Duplications;
+            Destination = parent;
+            Matrix = *matrix;
+            Position = *position;
+            EXPECT_EQ(name, nullptr);
+            EXPECT_FALSE(recursive);
+            return Replacement;
+        }
+        unsigned Activations = 0, Deactivations = 0, Duplications = 0;
+        ZGROUP* Destination = nullptr;
+        ZGEOM* Replacement = nullptr;
+        ZMat3x3 Matrix;
+        ZVector3 Position;
+    };
+
+    class ExplosionWeaponTemplate final : public ZHM3ItemTemplateWeapon
+    {
+    public:
+        using ZHM3ItemTemplateWeapon::ZHM3ItemTemplateWeapon;
+        double CalcDamage(const ZItemWeapon*, float distance) override
+        {
+            ++Calls;
+            Distance = distance;
+            return Damage;
+        }
+        unsigned Calls = 0;
+        float Distance = 0.0f;
+        double Damage = 5.0;
+    };
+
+    class ExplosionCollision final : public ZCollisionWintel
+    {
+    public:
+        ExplosionCollision() : ZCollisionWintel(false) {}
+        uint32_t GetGeomsInBox(ZBaseGeom** begin, ZBaseGeom** end, eGlobalTreeType type,
+            const float*, const float*, const float*, int mask,
+            bool checkStatic, bool checkDynamic, bool exact) override
+        {
+            ++Queries;
+            EXPECT_EQ(end - begin, 30);
+            EXPECT_EQ(type, GT_StdObjs);
+            EXPECT_EQ(mask, 2);
+            EXPECT_FALSE(checkStatic);
+            EXPECT_TRUE(checkDynamic);
+            EXPECT_TRUE(exact);
+            if (Attacker) EXPECT_NE(Attacker->Control() & 2u, 0u);
+            return 0;
+        }
+        uint32_t GetInnerRoomsLst(ZROOM**, ZROOM**, const float*, const float*,
+            const float*, bool includeBackdrop) override
+        {
+            EXPECT_FALSE(includeBackdrop);
+            return 0;
+        }
+        ZGEOM* Attacker = nullptr;
+        unsigned Queries = 0;
     };
 
     class KeycardResetProbe final : public CKeycardReader
@@ -997,6 +1069,7 @@ TEST_F(GameEventsProfileTest, ClothVirtualInit2ReadsCurrentDifficultySettingsAnd
     settings.aSettings[1].fseethroughdisguisespeed = 2.25f;
     settings.aSettings[1].fforgetdisguisespeed = 3.5f;
     settings.aSettings[1].fseethroughdisguisedistance = 450.0f;
+    auto* ownedSettings = ProfileGame().m_pDifficultySettings;
     ProfileGame().m_pDifficultySettings = &settings;
     ZEventBase* event = tracker;
     event->Init2();
@@ -1006,7 +1079,7 @@ TEST_F(GameEventsProfileTest, ClothVirtualInit2ReadsCurrentDifficultySettingsAnd
     EXPECT_EQ(tracker->m_iNotoriety, 65);
     EXPECT_FLOAT_EQ(tracker->m_fNotorietySpeedMult, 1.2f);
     EXPECT_FLOAT_EQ(tracker->m_fNotorietyDistMult, 1.1f);
-    ProfileGame().m_pDifficultySettings = nullptr;
+    ProfileGame().m_pDifficultySettings = ownedSettings;
 }
 
 TEST_F(GameEventsRTTITest, KeycardReaderConstructorInitializesPcConfigurationAndTables)
@@ -1138,6 +1211,138 @@ TEST_F(GameEventsRTTITest, ExplosionInit2CallsVirtualResetRatherThanQualifiedRes
     EXPECT_EQ(explosion.ResetCalls, 1);
     EXPECT_FALSE(explosion.m_bExploded);
     EXPECT_FALSE(explosion.m_bExploding);
+}
+
+TEST_F(GameEventsProfileTest, ExplosionProjectileDamageDuplicatesEffectOnceAndFinishesOnNextUpdate)
+{
+    auto* root = MakeGeom<ZROOM>("explosion root");
+    auto* owner = MakeGeom<ExplosionGeometry>("barrel controller owner");
+    auto* effect = MakeGeom<ExplosionGeometry>("explosion effect template");
+    auto* replacement = MakeGeom<ExplosionGeometry>("independent explosion effect");
+    auto* attacker = MakeGeom<ZSTDOBJ>("explosion attacker");
+    auto* weapon = MakeGeom<ZHM3ItemWeapon>("explosion weapon");
+    auto* itemTemplate = MakeGeom<ExplosionWeaponTemplate>("explosion weapon template");
+    auto* explosion = MakeEvent<CExplosionController>("ExplosionController");
+    ASSERT_NE(explosion, nullptr);
+    owner->BaseGeom()->SetParent(root->BaseGeom());
+    attacker->BaseGeom()->m_lControl &= ~2u;
+    attacker->BaseGeom()->m_vPos = ZVector3(0, 0, 30);
+    owner->BaseGeom()->m_vPos = ZVector3(0, 0, 10);
+    replacement->BaseGeom()->m_lControl |= ZCDYNAMIC | ZCROOMASSIGN;
+    effect->Replacement = replacement;
+    weapon->SetItemTemplate(itemTemplate->GetRef());
+    explosion->m_pBaseGeom = owner;
+    explosion->m_rEffectGroup.m_Value = effect->GetRef();
+    explosion->m_rExplodedGeom.m_Value = 0;
+    explosion->m_fMaxRange = 100.0f;
+    explosion->m_fHitPoints = 10.0f;
+    explosion->m_msgDirectActivationMessage.m_Value = Message("Explosion.Direct");
+    explosion->m_iNumberOfTargets = 17;
+    explosion->m_iTargetCheck = 9;
+
+    ExplosionCollision collision;
+    struct RestoreExplosionGlobals
+    {
+        ZCollisionBase* Collision = ZCollisionBase::s_pCollisionBase;
+        ZROOM*& Root;
+        ZROOM* PreviousRoot;
+        explicit RestoreExplosionGlobals(ZROOM*& root) : Root(root), PreviousRoot(root) {}
+        ~RestoreExplosionGlobals() { ZCollisionBase::s_pCollisionBase = Collision; Root = PreviousRoot; }
+    } restore{EngineData().m_pRoot};
+    EngineData().m_pRoot = root;
+    ZCollisionBase::s_pCollisionBase = &collision;
+    collision.Attacker = attacker;
+    ZHM3Damage damage{};
+    damage.m_eDamageType = PROJECTILE;
+    damage.HitInfo.rWeapon = weapon->GetRef();
+    damage.HitInfo.rWeaponOwner = attacker->GetRef();
+    damage.HitInfo.fRange = 999.0f;
+    const auto projectileHit = Message("ProjectileHit");
+
+    explosion->Command(projectileHit, &damage);
+    EXPECT_FLOAT_EQ(explosion->m_fHitPoints, 5.0f);
+    EXPECT_FLOAT_EQ(itemTemplate->Distance, 20.0f);
+    EXPECT_EQ(effect->Duplications, 0u);
+    explosion->Command(projectileHit, &damage);
+    EXPECT_TRUE(explosion->m_bExploded);
+    EXPECT_TRUE(explosion->m_bExploding);
+    EXPECT_EQ(explosion->m_iNumberOfTargets, 0u);
+    EXPECT_EQ(explosion->m_iTargetCheck, 0u);
+    EXPECT_EQ(collision.Queries, 1u);
+    EXPECT_EQ(attacker->Control() & 2u, 0u);
+    EXPECT_EQ(effect->Duplications, 1u);
+    EXPECT_EQ(effect->Destination, root);
+    EXPECT_EQ(effect->Position, ZVector3(0, 0, 10));
+    EXPECT_NE(explosion->m_lRoutCases & 0x10u, 0u);
+
+    explosion->Command(projectileHit, &damage);
+    explosion->Command(explosion->m_msgDirectActivationMessage.m_Value, nullptr);
+    EXPECT_EQ(itemTemplate->Calls, 2u);
+    EXPECT_EQ(effect->Duplications, 1u);
+    explosion->FrameUpdate();
+    EXPECT_FALSE(explosion->m_bExploding);
+    EXPECT_TRUE(explosion->m_bExploded);
+    EXPECT_EQ(owner->Deactivations, 1u);
+    EXPECT_EQ(replacement->Deactivations, 0u);
+    EXPECT_EQ(explosion->m_lRoutCases & 0x10u, 0u);
+}
+
+TEST_F(GameEventsRTTITest, ExplosionExplosivePacketUsesBaseDamageAndIgnoresRepeatAfterDetonation)
+{
+    auto* explosion = MakeEvent<CExplosionController>("ExplosionController");
+    ASSERT_NE(explosion, nullptr);
+    explosion->m_fHitPoints = 25.0f;
+    explosion->m_msgDirectActivationMessage.m_Value = Message("Explosion.Direct");
+    ZHM3Damage damage{};
+    damage.m_eDamageType = EXPLOSIVE;
+    damage.m_fBaseDamage = 12.5f;
+    // No weapon/template refs: explosive damage must not enter CalculateDamage.
+    explosion->Command(Message("ProjectileHit"), &damage);
+    EXPECT_FLOAT_EQ(explosion->m_fHitPoints, 12.5f);
+    EXPECT_FALSE(explosion->m_bExploded);
+    explosion->m_bExploded = true;
+    explosion->Command(Message("ProjectileHit"), &damage);
+    EXPECT_FLOAT_EQ(explosion->m_fHitPoints, 12.5f);
+}
+
+TEST_F(GameEventsRTTITest, ExplosionDamageRoutesThroughGeometryToAttachedControllerWithLinearFalloff)
+{
+    auto* source = MakeGeom<ZSTDOBJ>("explosion source");
+    auto* target = MakeGeom<ZSTDOBJ>("explosion recipient");
+    auto* sender = MakeEvent<CExplosionController>("ExplosionController");
+    auto* receiver = MakeEvent<CExplosionController>("ExplosionController");
+    ASSERT_NE(sender, nullptr);
+    ASSERT_NE(receiver, nullptr);
+    sender->m_pBaseGeom = source;
+    sender->m_fMaxDamage = 20.0f;
+    sender->m_fMaxDamageRange = 10.0f;
+    sender->m_fMaxRange = 30.0f;
+    receiver->m_fHitPoints = 100.0f;
+    receiver->m_msgDirectActivationMessage.m_Value = Message("Explosion.Direct");
+    target->AttachEvent(*receiver);
+    struct DetachReceiver
+    {
+        ZGEOM* Target;
+        ZEventBase* Event;
+        ~DetachReceiver() { Target->RemoveEventFromList(Event); }
+    } detach{target, receiver};
+    receiver->m_Status = ZEventBase::STATUS_OK;
+    ASSERT_EQ(target->FindEvent("ExplosionController"), receiver);
+
+    COLI collision;
+    collision.ColiRef = target->GetRef();
+    collision.lp = ZVector3(0, 0, 0);
+    collision.cp = ZVector3(0, 0, 5);
+    sender->ApplyDamage(collision);
+    EXPECT_FLOAT_EQ(receiver->m_fHitPoints, 80.0f);
+    collision.cp.z = 20.0f;
+    sender->ApplyDamage(collision);
+    EXPECT_FLOAT_EQ(receiver->m_fHitPoints, 70.0f);
+    collision.cp.z = 30.0f;
+    sender->ApplyDamage(collision);
+    EXPECT_FLOAT_EQ(receiver->m_fHitPoints, 70.0f);
+    EXPECT_FALSE(receiver->m_bExploded);
+
 }
 
 TEST_F(GameEventsRTTITest, ExplosionInheritedSavedGameSerializationIncludesOnlyHitPoints)

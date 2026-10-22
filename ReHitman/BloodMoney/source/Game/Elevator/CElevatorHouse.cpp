@@ -2,6 +2,8 @@
 
 #include <BloodMoney/Game/Elevator/CElevatorPanel.h>
 #include <BloodMoney/Game/Elevator/CElevatorShaft.h>
+#include <BloodMoney/Game/ZHM3Actor.h>
+#include <BloodMoney/Game/ZHitman3.h>
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/Geom/ZGEOM.h>
 #include <Glacier/Geom/ZGROUP.h>
@@ -11,8 +13,10 @@
 #include <Glacier/ZAction.h>
 #include <Glacier/ZUniAssert.h>
 
+#include <bit>
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 namespace Hitman
 {
@@ -201,6 +205,8 @@ namespace Hitman
         {
             NotifyObservers(m_msgElevatorLocation.m_MessageID);
             NotifyButtons(m_msgElevatorStoped.m_MessageID);
+            ElevatorStoppedAtFloor(m_rMoveToLocation);
+            m_rMoveToLocation = 0;
 
             const bool hasActorRequest = m_ReqManager.GetNextActorRequest(m_CurrentRequest);
             const bool hasHitmanRequest = !hasActorRequest && m_ReqManager.GetHitmanRequest(m_CurrentRequest);
@@ -215,6 +221,14 @@ namespace Hitman
         }
         else if (m_eState == ES_MOVING_UP || m_eState == ES_MOVING_DOWN)
         {
+            if (m_rHiddenPanelAction)
+            {
+                auto* action = static_cast<Glacier::ZAction*>(Glacier::ZEventBase::RefToPtr(m_rHiddenPanelAction));
+                ZASSERT(action);
+                action->Show();
+                m_rHiddenPanelAction = 0;
+            }
+
             Glacier::ZVector3 position;
             GetGeom()->GetPos(position);
             const float remaining = m_vDestination.y - position.y;
@@ -232,13 +246,37 @@ namespace Hitman
         }
         else if (m_eState == ES_WAITING)
         {
-            CloseDoors();
-            if (DoorsClosed())
+            bool canDepart = m_eElevatorType != E_NORMAL;
+            if (!canDepart)
             {
-                StartSparks();
-                m_eState = m_vDestination.y >= oldPosition.y ? ES_MOVING_UP : ES_MOVING_DOWN;
-                NotifyButtons(m_msgElevatorStarted.m_MessageID);
-                m_rMovingSound = AddSound(m_iMovingSound);
+                // PC truncates the negative duration with __ftol2, subtracts its
+                // low word with x86 wrapping, then compares signed deadlines.
+                const double duration = static_cast<double>(m_fWaitTime) * -1024.0;
+                const int64_t ticks = std::isfinite(duration) && duration >= -0x1p63 && duration < 0x1p63
+                    ? static_cast<int64_t>(duration) : std::numeric_limits<int64_t>::min();
+                const int32_t deadline = std::bit_cast<int32_t>(
+                    static_cast<uint32_t>(m_tWaitStart.secs) - static_cast<uint32_t>(ticks));
+                if (deadline < Glacier::g_pSysInterface->FrameTime.secs)
+                    canDepart = !ActorsEnteringExitingElevator();
+                if (!canDepart && !ActorsEnteringExitingElevator())
+                {
+                    auto* requester = Glacier::ZGEOM::RefToPtr(m_CurrentRequest.rRequester);
+                    canDepart = requester && requester->IsDerivedFrom<ZHitman3>() && m_fWaitTime == 2.0f;
+                }
+            }
+
+            if (canDepart)
+            {
+                CloseDoors();
+                if (DoorsClosed())
+                {
+                    StartSparks();
+                    m_eState = m_vDestination.y >= oldPosition.y ? ES_MOVING_UP : ES_MOVING_DOWN;
+                    NotifyButtons(m_msgElevatorStarted.m_MessageID);
+                    if (!m_rMovingSound)
+                        m_rMovingSound = AddSound(m_iMovingSound);
+                    m_tWaitStart.secs = 0;
+                }
             }
         }
         else if (m_eState == ES_ARRIVED)
@@ -246,10 +284,7 @@ namespace Hitman
             StopSparks();
             OpenDoors();
             if (DoorsOpen())
-            {
-                ElevatorStoppedAtFloor(m_CurrentRequest.rTargetFloor);
                 m_eState = ES_STOPPED;
-            }
         }
 
         Glacier::ZVector3 newPosition;
@@ -298,11 +333,15 @@ namespace Hitman
         }
         else if (command == m_msgActorRequestElevator.m_MessageID && data)
         {
-            const auto* request = static_cast<const sRequest*>(data);
-            rRequestedFloor = request->rTargetFloor;
-            rActorRequester = request->rRequester;
-            m_ReqManager.PlaceActorRequest(request->rRequester, request->rTargetFloor);
-            ActivateFrameUpdate(false);
+            // PC 0x5C4A25: wire order differs from the queued sRequest layout.
+            const auto* request = static_cast<const Glacier::ZREF*>(data);
+            rRequestedFloor = request[0];
+            if (rRequestedFloor)
+            {
+                rActorRequester = request[1];
+                m_ReqManager.PlaceActorRequest(rActorRequester, rRequestedFloor);
+                ActivateFrameUpdate(false);
+            }
         }
         else if (command == m_msgRequestDeltaY.m_MessageID && data)
         {
@@ -498,11 +537,32 @@ namespace Hitman
 
     void CElevatorHouse::ElevatorStoppedAtFloor(uint32_t rFloor)
     {
-        m_rMoveToLocation = rFloor;
-        NotifyObservers(m_msgElevatorLocation.m_MessageID);
-        NotifyButtons(m_msgElevatorStoped.m_MessageID);
-        if (m_iStopSound)
-            AddSound(m_iStopSound);
+        m_tWaitStart = Glacier::g_pSysInterface->FrameTime;
+        m_fWaitTime = 2.0f;
+        if (!rFloor)
+            return;
+
+        if (m_rPanel && m_eElevatorType == E_NORMAL)
+        {
+            Glacier::ZREF request[2] = {rFloor, 0};
+            GetGeom()->SendCommand(m_rPanel, m_msgGetActionForFloor.m_MessageID, request);
+            m_rHiddenPanelAction = request[1];
+            if (m_rHiddenPanelAction)
+            {
+                auto* action = static_cast<Glacier::ZAction*>(Glacier::ZEventBase::RefToPtr(m_rHiddenPanelAction));
+                ZASSERT(action);
+                action->Hide();
+            }
+        }
+
+        auto* requester = Glacier::ZGEOM::RefToPtr(m_CurrentRequest.rRequester);
+        if (requester->IsDerivedFrom<ZHM3Actor>() && rFloor == m_CurrentRequest.rTargetFloor)
+        {
+            auto& info = static_cast<ZHM3Actor*>(requester)->m_sActorElevatorInfo;
+            info.eAEState = info.eAEState == AE_WAITING_FORELEVATOR
+                ? AE_MOVE_INSIDEELEVATOR : AE_MOVE_OUTSIDEELEVATOR;
+            m_fWaitTime = 5.0f;
+        }
     }
 
     void CElevatorHouse::SetDoorsIgnoreBlockingObject()
@@ -699,8 +759,23 @@ namespace Hitman
     {
         for (uint32_t i = 0; i < m_sCells.Count(); ++i)
         {
-            if (m_sCells.Get(i)->bOccupied)
+            if (m_sCells.Get(i)->bReserved)
                 return true;
+        }
+
+        auto* base = GetGeom()->BaseGeom();
+        while (base)
+        {
+            if (base->IsDerivedFrom<ZHM3Actor>())
+            {
+                auto* actor = static_cast<ZHM3Actor*>(base->GetGeom());
+                ZASSERT(actor);
+                if (actor->GetActorState() == Glacier::ZActor::ACTORSTATE_AWAKE
+                    && actor->m_sActorElevatorInfo.eAEState == AE_MOVE_OUTSIDEELEVATOR
+                    && actor->m_sActorElevatorInfo.bMoving)
+                    return true;
+            }
+            GetGeom()->RecurGetNext(&base);
         }
         return false;
     }

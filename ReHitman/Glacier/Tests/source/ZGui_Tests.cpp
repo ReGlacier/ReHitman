@@ -1,14 +1,23 @@
+// Define the serializer before TIMETYPE's conflicting class forward declaration (MSVC ABI).
+#include <Glacier/Serializer/ISerializerStream.h>
 #include <BloodMoney/Engine/ZGui.h>
+#include <BloodMoney/Engine/ZHM3CameraEventCameraClass.h>
+#include <BloodMoney/Game/UI/ZInfoDisplay.h>
+#include <BloodMoney/Game/UI/ZOSD.h>
 #include <BloodMoney/Game/ZHM3GameData.h>
 #include <BloodMoney/Game/UI/Elements/ZOnlineLevelStats.h>
 #include <BloodMoney/Game/UI/ZHM3MenuElements.h>
 #include <BloodMoney/Game/UI/ZHM3MenuFactory.h>
+#include <BloodMoney/Game/UI/ZHM3InventoryMenu.h>
 #include <BloodMoney/Game/UI/ZOnlineElements.h>
 #include <BloodMoney/PC/ZHM3SaveBase.h>
 #include <Glacier/System/CConfiguration.h>
 #include <Glacier/Action/ZActionManager.h>
 #include <Glacier/Com/CCom.h>
 #include <Glacier/GUI/XMLInterface/ZXMLGUISystem.h>
+#include <Glacier/GUI/XMLInterface/Windows/IWindowInterface.h>
+#include <Glacier/GUI/ZWINDOW.h>
+#include <Glacier/GUI/ZWINDOWS.h>
 #include <Glacier/Input/ZSysInput.h>
 #include <Glacier/Input/SysInput.h>
 #include <Glacier/EventBase/PostFilter.h>
@@ -19,6 +28,7 @@
 #include <Tests/EngineFixture.h>
 
 #include <gtest/gtest.h>
+#include <initializer_list>
 #include <type_traits>
 
 namespace
@@ -309,7 +319,8 @@ TEST_F(GuiPostFilterTest, FadeUsesActualDeltaAndUpdatesCameraOnlyDuringPause)
 
     gui.UpdateMenuPostFilter();
     EXPECT_FLOAT_EQ(gui.m_fPostFilterBlend, 0.3125f);
-    EXPECT_FLOAT_EQ(set.m_PostFilterInfo.m_fBuf1Blend, 0.3125f);
+    EXPECT_FLOAT_EQ(set.m_PostFilterInfo.m_fValue, 0.3125f);
+    EXPECT_FLOAT_EQ(set.m_PostFilterInfo.m_fBuf1Blend, 1.0f);
     EXPECT_FLOAT_EQ(gui.m_fPostFilterFadeDirection, 1.0f);
     EXPECT_EQ(camera.Updates, 0);
 
@@ -334,6 +345,7 @@ TEST_F(GuiPostFilterTest, FadeClampsBothEndpointsAndStopsAfterFinalCameraUpdate)
     gui.UpdateMenuPostFilter();
     EXPECT_FLOAT_EQ(gui.m_fPostFilterBlend, 1.0f);
     EXPECT_FLOAT_EQ(gui.m_fPostFilterFadeDirection, 0.0f);
+    EXPECT_FLOAT_EQ(set.m_PostFilterInfo.m_fValue, 1.0f);
     EXPECT_FLOAT_EQ(set.m_PostFilterInfo.m_fBuf1Blend, 1.0f);
     EXPECT_EQ(camera.Updates, 1);
     gui.UpdateMenuPostFilter();
@@ -344,7 +356,8 @@ TEST_F(GuiPostFilterTest, FadeClampsBothEndpointsAndStopsAfterFinalCameraUpdate)
     gui.UpdateMenuPostFilter();
     EXPECT_FLOAT_EQ(gui.m_fPostFilterBlend, 0.0f);
     EXPECT_FLOAT_EQ(gui.m_fPostFilterFadeDirection, 0.0f);
-    EXPECT_FLOAT_EQ(set.m_PostFilterInfo.m_fBuf1Blend, 0.0f);
+    EXPECT_FLOAT_EQ(set.m_PostFilterInfo.m_fValue, 0.0f);
+    EXPECT_FLOAT_EQ(set.m_PostFilterInfo.m_fBuf1Blend, 1.0f);
     EXPECT_EQ(camera.Updates, 2);
 }
 
@@ -395,6 +408,52 @@ TEST_F(GuiPostFilterTest, NativePropertiesAndClassInitUseInheritedLifecycle)
     Gui->ClassInit();
     EXPECT_EQ(Gui->EnabledCases, 0x110u);
     EXPECT_EQ(Gui->m_pInventoryMenu, nullptr);
+}
+
+TEST_F(GuiPostFilterTest, ClassInitBindsInventoryCreatedByNativeXmlType)
+{
+    auto* menus = Game->m_pMenuElements;
+    auto* element = menus->Create("GuiElement", "Inventory");
+    auto* inventory = dynamic_cast<Hitman::ZHM3InventoryMenu*>(element);
+    ASSERT_NE(inventory, nullptr);
+    inventory->SetName("InventoryMenu");
+
+    Gui->ClassInit();
+
+    EXPECT_EQ(menus->GetGUIElement("InventoryMenu"), inventory);
+    EXPECT_EQ(Gui->m_pInventoryMenu, inventory);
+    Glacier::REFTAB emptyInventory(4, 0);
+    EXPECT_EQ(inventory->GetNextItemInCategory(0, &emptyInventory), Hitman::EHM3ItemType::eHM3NoType);
+    EXPECT_EQ(menus->Create("GuiElement", "inventory"), nullptr);
+    EXPECT_EQ(menus->Create("GuiElement", "InventoryMenu"), nullptr);
+}
+
+TEST_F(GuiPostFilterTest, LevelBeginRegistersInventoryBeforeGeometryClassInit)
+{
+    class InventoryDefinitions final : public Glacier::ZMenuElements
+    {
+    public:
+        void ReadXML() override
+        {
+            ++Reads;
+            auto* inventory = Create("GuiElement", "Inventory");
+            ASSERT_NE(inventory, nullptr);
+            inventory->SetName("InventoryMenu");
+        }
+        int Reads = 0;
+    } definitions;
+    definitions.AddFactory(static_cast<Hitman::ZHM3MenuElements*>(Game->m_pMenuElements)->m_pHM3MenuFactory);
+    ScopedGuiValue<Glacier::ZMenuElements*> menus(Game->m_pMenuElements, &definitions);
+    ASSERT_EQ(definitions.GetGUIElement("InventoryMenu"), nullptr);
+
+    Game->Glacier::ZGameData::OnLevelChangeBegin();
+    Gui->ClassInit();
+
+    EXPECT_EQ(definitions.Reads, 1);
+    ASSERT_NE(Gui->m_pInventoryMenu, nullptr);
+    EXPECT_EQ(Gui->m_pInventoryMenu, definitions.GetGUIElement("InventoryMenu"));
+    EXPECT_EQ(definitions.m_pXMLGUISystem, nullptr);
+    Gui->m_pInventoryMenu = nullptr;
 }
 
 TEST_F(GuiPostFilterTest, TutorialNotificationsOnlyChangeTheirOwnFlag)
@@ -525,4 +584,262 @@ TEST_F(GuiPostFilterTest, CycleBindingsUseNativeCategoryOrderAndSentinel)
     EXPECT_EQ(Gui->GetCycleCategory(), 1);
     ASSERT_TRUE(Action->AddBindings("CycleCCs=1.0;"));
     EXPECT_EQ(Gui->GetCycleCategory(), 0);
+}
+
+namespace
+{
+    class GuiLifecycleWindow final : public Glacier::IWindowInterface
+    {
+    public:
+        explicit GuiLifecycleWindow(Glacier::ZMenuElements* menus) : IWindowInterface(menus) {}
+        void OpenWindow(Glacier::ZResourceManager*, bool, Glacier::ZWINGROUP*, bool) override
+        {
+            ++Opens;
+            m_bOpen = true;
+        }
+        void CloseWindow(Glacier::ZResourceManager*, bool) override
+        {
+            ++Closes;
+            m_bOpen = false;
+        }
+        int Opens = 0;
+        int Closes = 0;
+    };
+
+    class GuiWindowClosedTest : public GuiPostFilterTest
+    {
+    protected:
+        void SetUp() override
+        {
+            GuiPostFilterTest::SetUp();
+            OSD = MakeGeom<Hitman::ZOSD>("CloseNotificationOSD");
+            EventCamera = MakeGeom<Hitman::ZHM3CameraEventCameraClass>("HM3EventCamera");
+            Info = ZUniMemory::New<Hitman::ZInfoDisplay>();
+            Info->InitBaseConRout(&Hitman::ZInfoDisplay::ZInfoDisplay_Producer.m_Data);
+            OSD->m_pInfoDisplay = Info;
+            // A real non-placeholder weapon sprite avoids requiring an equipped-weapon display.
+            OSD->m_iWeaponSprite = 0;
+            for (auto& sound : Game->m_BriefingControl.m_aiSoundRefs)
+                sound = 0;
+            Xml->m_bUnpauseGame = false;
+            Xml->m_bCloseSystem = false;
+            System = MakeGeom<Glacier::ZWINDOWS>("CloseNotificationWindows");
+            System->m_pControlInFocus = nullptr;
+            System->m_pMainCamera = nullptr;
+            System->m_bClearScreen = true;
+            XmlOwner = MakeGeom<Glacier::ZWINDOW>("CloseNotificationOwner");
+            XmlOwner->m_rWindows = System->GetRef();
+            XmlOwner->AttachEvent(*Xml);
+            for (auto& layer : Xml->m_aMenuLayer)
+            {
+                layer.pParent = nullptr;
+                layer.pOverlayFrame = nullptr;
+            }
+            Xml->m_aMenuLayer[Glacier::ZXMLGUISystem::EMENU].pParent = XmlOwner;
+            for (auto& index : Xml->m_aLastIndex)
+                index = -1;
+            Menu = ZUniMemory::New<GuiLifecycleWindow>(Game->m_pMenuElements);
+            Menu->SetName("IngameMenu");
+            ASSERT_EQ(Game->m_pMenuElements->m_iNumOfGUIBaseType, 0);
+            Game->m_pMenuElements->AddGUIBase(Menu, Glacier::ZMenuElements::EWINDOW);
+            ASSERT_EQ(Game->m_OSD, OSD);
+            ASSERT_EQ(Game->m_pEventCamera, EventCamera);
+        }
+
+        void TearDown() override
+        {
+            Game->m_pMenuElements->m_iNumOfGUIBaseType = 0;
+            ZUniMemory::Delete(Menu);
+            Xml->m_iNumOfWindows = 0;
+            if (XmlOwner)
+                XmlOwner->RemoveEventFromList(Xml);
+            Xml->m_pBaseGeom = nullptr;
+            ZUniMemory::Delete(Info);
+            Game->m_OSD = nullptr;
+            Game->m_pEventCamera = nullptr;
+            Game->SetAudioOSDInterface(nullptr);
+            for (int i = GeomCount - 1; i >= 0; --i)
+            {
+                auto* base = Geoms[i]->BaseGeom();
+                base->m_lControl |= 0x80000000u;
+                ZUniMemory::Delete(Geoms[i]);
+                base->m_pExtraGeom = nullptr;
+                base->~ZBaseGeom();
+            }
+            GuiPostFilterTest::TearDown();
+        }
+
+        template <typename T>
+        T* MakeGeom(const char* name)
+        {
+            auto* base = znew_placement(EngineData().m_pGeomBuffer->AllocBaseGeom());
+            auto* geom = ZUniMemory::New<T>(name, base);
+            geom->m_eStatus = Glacier::ZGEOM::STATUS_New;
+            if constexpr (std::is_base_of_v<Glacier::ZGROUP, T>)
+            {
+                geom->m_pGroupFirst = geom->m_pGroupLast = nullptr;
+                geom->m_NrAttachGeom = 0;
+                geom->m_LightList = 0;
+            }
+            Geoms[GeomCount++] = geom;
+            return geom;
+        }
+
+        void HideHudAndCamera()
+        {
+            OSD->DrawOSD(false, false, false);
+            EventCamera->HideEventCamera();
+        }
+
+        Hitman::ZOSD* OSD = nullptr;
+        Hitman::ZHM3CameraEventCameraClass* EventCamera = nullptr;
+        Hitman::ZInfoDisplay* Info = nullptr;
+        Glacier::ZWINDOWS* System = nullptr;
+        Glacier::ZWINDOW* XmlOwner = nullptr;
+        GuiLifecycleWindow* Menu = nullptr;
+        Glacier::ZGEOM* Geoms[4]{};
+        int GeomCount = 0;
+    };
+}
+
+TEST_F(GuiWindowClosedTest, XmlIngameCloseRestoresHudAndFlagsAcrossReopen)
+{
+    for (int cycle = 0; cycle < 2; ++cycle)
+    {
+        SCOPED_TRACE(cycle);
+        Gui->MenuOpened(true, Hitman::InGameMenu);
+        ASSERT_NO_THROW(Xml->OpenWindow("IngameMenu", true, false));
+        EXPECT_EQ(Xml->GetOpenWindowsCount(), 1);
+        EXPECT_EQ(Gui->m_MenuOpenFlags, 0x04);
+        EXPECT_FALSE(OSD->m_bDrawOSD);
+        EXPECT_TRUE(EventCamera->m_bHidden);
+        EXPECT_EQ(EventCamera->m_lHiddenCounter, -1);
+
+        ASSERT_NO_THROW(Xml->CloseWindow(false));
+
+        EXPECT_EQ(Xml->GetOpenWindowsCount(), 0);
+        EXPECT_EQ(Gui->m_MenuOpenFlags, 0);
+        EXPECT_TRUE(OSD->m_bDrawOSD);
+        EXPECT_FALSE(EventCamera->m_bHidden);
+        EXPECT_EQ(EventCamera->m_lHiddenCounter, 0);
+        EXPECT_TRUE(Gui->CanProcessGameplayInput());
+    }
+    EXPECT_EQ(Menu->Opens, 2);
+    EXPECT_EQ(Menu->Closes, 2);
+}
+
+TEST_F(GuiWindowClosedTest, XmlCloseAllOverlayRestoresUnderlyingIngameHudAndFlags)
+{
+    Gui->MenuOpened(true, Hitman::InGameMenu);
+    ASSERT_NO_THROW(Xml->OpenWindow("IngameMenu", true, false));
+    GuiLifecycleWindow overlay(Game->m_pMenuElements);
+    overlay.SetName("UnmappedOverlay");
+    overlay.m_bOpen = true;
+    overlay.m_bPopOnBack = false;
+    Xml->m_apWindowStack[1] = &overlay;
+    Xml->m_iNumOfWindows = 2;
+
+    ASSERT_NO_THROW(Xml->CloseWindow(true));
+
+    EXPECT_EQ(overlay.Closes, 1);
+    EXPECT_EQ(Xml->GetOpenWindowsCount(), 0);
+    EXPECT_EQ(Gui->m_MenuOpenFlags, 0);
+    EXPECT_TRUE(OSD->m_bDrawOSD);
+    EXPECT_FALSE(EventCamera->m_bHidden);
+    EXPECT_EQ(EventCamera->m_lHiddenCounter, 0);
+}
+
+TEST_F(GuiWindowClosedTest, WindowClosedInventoryClearsOnlyInventoryBitAndRestoresHud)
+{
+    Gui->m_MenuOpenFlags = 0x40;
+    Gui->MenuOpened(true, Hitman::InventoryMenu);
+    ASSERT_EQ(Gui->m_MenuOpenFlags, 0x41);
+    ASSERT_FALSE(OSD->m_bDrawOSD);
+
+    Game->m_pMenuElements->WindowClosed("InventoryMenu");
+
+    EXPECT_EQ(Gui->m_MenuOpenFlags, 0x40);
+    EXPECT_TRUE(OSD->m_bDrawOSD);
+    EXPECT_FALSE(EventCamera->m_bHidden);
+    EXPECT_EQ(EventCamera->m_lHiddenCounter, 0);
+}
+
+TEST_F(GuiWindowClosedTest, WindowClosedBothBriefingNamesRunRealBriefingTeardown)
+{
+    for (const char* name : {"MissionBriefing", "TrainingBriefing"})
+    {
+        SCOPED_TRACE(name);
+        Gui->m_MenuOpenFlags = 0xA4;
+        Game->m_BriefingControl.m_iCurrentHint = 9;
+        OSD->m_iTutorialHighlightType = Hitman::ZOSD::COMPASS;
+        HideHudAndCamera();
+
+        Game->m_pMenuElements->WindowClosed(name);
+
+        EXPECT_EQ(Gui->m_MenuOpenFlags, 0x84);
+        EXPECT_EQ(Game->m_BriefingControl.m_iCurrentHint, 0);
+        EXPECT_EQ(OSD->m_iTutorialHighlightType, Hitman::ZOSD::NONE);
+        EXPECT_TRUE(OSD->m_bDrawOSD);
+        EXPECT_FALSE(EventCamera->m_bHidden);
+        EXPECT_EQ(EventCamera->m_lHiddenCounter, 0);
+    }
+}
+
+TEST_F(GuiWindowClosedTest, WindowClosedBothLoadResultNamesRestoreHudAndForceErrorBriefing)
+{
+    for (const char* name : {"LoadSuccessMenu", "LoadErrorMenu"})
+    {
+        SCOPED_TRACE(name);
+        Gui->m_MenuOpenFlags = 0xA5;
+        Game->m_bLoadErrorM00 = true;
+        Game->m_bForceBriefingM00 = false;
+        HideHudAndCamera();
+
+        Game->m_pMenuElements->WindowClosed(name);
+
+        EXPECT_EQ(Gui->m_MenuOpenFlags, 0xA5);
+        EXPECT_TRUE(OSD->m_bDrawOSD);
+        EXPECT_FALSE(EventCamera->m_bHidden);
+        EXPECT_EQ(EventCamera->m_lHiddenCounter, 0);
+        EXPECT_TRUE(Game->m_bForceBriefingM00);
+    }
+}
+
+TEST_F(GuiWindowClosedTest, WindowClosedTutorialOnlyClearsTutorialFlag)
+{
+    Gui->m_MenuOpenFlags = 0xA5;
+    Gui->m_TutorialMenuFlags = 0xAB;
+    HideHudAndCamera();
+
+    Game->m_pMenuElements->WindowClosed("TutorialMenu");
+
+    EXPECT_EQ(Gui->m_MenuOpenFlags, 0xA5);
+    EXPECT_EQ(Gui->m_TutorialMenuFlags, 0xAA);
+    EXPECT_FALSE(OSD->m_bDrawOSD);
+    EXPECT_TRUE(EventCamera->m_bHidden);
+    EXPECT_EQ(EventCamera->m_lHiddenCounter, -1);
+}
+
+TEST_F(GuiWindowClosedTest, WindowClosedNullAndUnknownNamesLeaveGuiHudAndInputUntouched)
+{
+    Gui->m_MenuOpenFlags = 0xA5;
+    Gui->m_TutorialMenuFlags = 0xAB;
+    Gui->m_fEnableTime = 17.0f;
+    Gui->m_fDisabledInputTime = 23.0f;
+    Xml->m_bUnpauseGame = true;
+    SysInterface().m_fActualTime.secs = 4096;
+    HideHudAndCamera();
+    const char* names[]{nullptr, "", "UnknownMenu", "ingamemenu", "TutorialMenuSuffix"};
+    for (const char* name : names)
+    {
+        SCOPED_TRACE(name ? name : "<null>");
+        ASSERT_NO_THROW(Game->m_pMenuElements->WindowClosed(name));
+        EXPECT_EQ(Gui->m_MenuOpenFlags, 0xA5);
+        EXPECT_EQ(Gui->m_TutorialMenuFlags, 0xAB);
+        EXPECT_FALSE(OSD->m_bDrawOSD);
+        EXPECT_TRUE(EventCamera->m_bHidden);
+        EXPECT_EQ(EventCamera->m_lHiddenCounter, -1);
+        EXPECT_FLOAT_EQ(Gui->m_fEnableTime, 17.0f);
+        EXPECT_FLOAT_EQ(Gui->m_fDisabledInputTime, 23.0f);
+    }
 }

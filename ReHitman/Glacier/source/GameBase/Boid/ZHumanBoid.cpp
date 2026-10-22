@@ -425,9 +425,19 @@ namespace Glacier
         float* pWantedDirection, float& distanceToMotionChange,
         float& nextSpeed, float* pNextDirection)
     {
+        currentSpeed = 0.0f;
+        pCurrentDirection[0] = 0.0f;
+        pCurrentDirection[1] = 0.0f;
+        pWantedDirection[0] = 0.0f;
+        pWantedDirection[1] = 0.0f;
+        distanceToMotionChange = 0.0f;
+        nextSpeed = 0.0f;
+        pNextDirection[0] = 0.0f;
+        pNextDirection[1] = 0.0f;
+
         currentSpeed = m_ActualSpeed;
-        pCurrentDirection[0] = m_Tracker.x - m_kPosition.x;
-        pCurrentDirection[1] = m_Tracker.z - m_kPosition.z;
+        pCurrentDirection[0] = m_kPosition.x - m_Tracker.x;
+        pCurrentDirection[1] = m_kPosition.z - m_Tracker.z;
         const float currentLength = std::sqrt(pCurrentDirection[0] * pCurrentDirection[0]
             + pCurrentDirection[1] * pCurrentDirection[1]);
         if (currentLength > 0.0f)
@@ -436,7 +446,7 @@ namespace Glacier
             pCurrentDirection[1] /= currentLength;
         }
 
-        if (m_fRemaining <= 0.0f || m_eState != eFollowPath)
+        if (m_fSpeedMultiplier <= 0.0f || m_eState != eFollowPath)
         {
             pWantedDirection[0] = m_kPosition.x - m_Tracker.x;
             pWantedDirection[1] = m_kPosition.z - m_Tracker.z;
@@ -449,8 +459,6 @@ namespace Glacier
             }
             distanceToMotionChange = wantedLength;
             nextSpeed = 0.0f;
-            pNextDirection[0] = 0.0f;
-            pNextDirection[1] = 0.0f;
             return;
         }
 
@@ -471,13 +479,23 @@ namespace Glacier
             pWantedDirection[1] /= wantedLength;
         }
 
-        distanceToMotionChange = Remaining();
+        const float trackerDistance = TrackerDistance();
+        if (m_bFollowSubTarget)
+        {
+            distanceToMotionChange = Distance2D(m_SubTarget, m_Targets[0].m_vPos)
+                + m_Targets[0].m_fRemaining + Distance2D(m_kPosition, m_SubTarget) + trackerDistance;
+        }
+        else
+        {
+            distanceToMotionChange = Distance2D(m_kPosition, m_Targets[0].m_vPos)
+                + m_Targets[0].m_fRemaining + trackerDistance;
+        }
         nextSpeed = m_fEndSpeed;
         pNextDirection[0] = m_vEndDir.x;
         pNextDirection[1] = m_vEndDir.y;
         if (m_fPauseMovementAtDistanc >= 0.0f)
         {
-            const float pauseDistance = TrackerDistance() + m_fPauseMovementAtDistanc;
+            const float pauseDistance = trackerDistance + m_fPauseMovementAtDistanc;
             if (pauseDistance <= distanceToMotionChange)
             {
                 distanceToMotionChange = pauseDistance;
@@ -573,13 +591,15 @@ namespace Glacier
             return Distance2D(m_Targets[0].m_vPos, m_Tracker) < 1.0f ? eReached : eInRoute;
         }
 
-        if (!m_Targets[0].m_bEndPoint)
-            return eInRoute;
-
         const ZVector3 vDirection = m_Targets[0].m_vPos - m_kPosition;
         const float fDistance = sqrt(vDirection.x * vDirection.x + vDirection.z * vDirection.z);
 
-        if (fDistance <= 200.0f && (m_bFollowSubTarget || m_bSkipTargets) && HasDirectPathTo(m_Targets[0].m_Loc))
+        if (m_Targets[0].m_bEndPoint)
+            return eInRoute;
+
+        if ((m_pActor->BaseGeom()->m_lControl & ZCINVIEW) != 0
+            && fDistance <= 200.0f && (m_bFollowSubTarget || m_bSkipTargets)
+            && HasDirectPathTo(m_Targets[1].m_Loc))
             return eSkipped;
 
         m_bSkipTargets = false;
@@ -736,14 +756,14 @@ namespace Glacier
         if (m_fPauseMovementAtDistanc >= 0.0f)
             movement = std::min(movement, m_fPauseMovementAtDistanc);
 
-        float moved = MoveTowards2D(m_Tracker, m_kPosition, target, m_TrackerDist, movement);
-        if (m_bFollowSubTarget && Distance2D(m_Tracker, m_SubTarget) < 0.1f)
+        float moved = MoveTowards2D(m_kPosition, m_Tracker, target, m_TrackerDist, movement);
+        if (m_bFollowSubTarget && Distance2D(m_kPosition, m_SubTarget) < 0.1f)
         {
             m_bFollowSubTarget = false;
             const float remainingMovement = movement - moved;
             if (remainingMovement > 0.0f)
             {
-                moved += MoveTowards2D(m_Tracker, m_kPosition, m_Targets[0].m_vPos,
+                moved += MoveTowards2D(m_kPosition, m_Tracker, m_Targets[0].m_vPos,
                     m_TrackerDist, remainingMovement);
             }
         }

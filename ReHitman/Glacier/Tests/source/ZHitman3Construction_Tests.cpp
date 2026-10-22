@@ -1,10 +1,15 @@
+#include <BloodMoney/Engine/ZHM3Camera.h>
+#include <BloodMoney/Game/CInventory.h>
 #include <BloodMoney/Game/CEaseInOut.h>
+#include <BloodMoney/Game/ZBloodTrails.h>
 #include <BloodMoney/Game/ZHitman3.h>
 #include <BloodMoney/Game/ZHitman3AutoAim.h>
 #include <BloodMoney/Game/ZHM3GameData.h>
 #include <BloodMoney/Game/ZHM3MovementGuideList.h>
 #include <Glacier/Action/ActionInterface.h>
 #include <Glacier/Action/ZActionManager.h>
+#include <Glacier/Com/CCom.h>
+#include <Glacier/EventBase/PostFilter.h>
 #include <Glacier/EventBase/ZEventBuffer.h>
 #include <Glacier/Geom/ZGeomBuffer.h>
 #include <Glacier/Geom/ZGeomEventList.h>
@@ -14,8 +19,12 @@
 #include <Glacier/Input/SysInput.h>
 #include <Glacier/Input/ZSysInput.h>
 #include <Glacier/Materials/BS_Runtime.h>
+#include <Glacier/Render/Prim/ZPrimControlWintel.h>
+#include <Glacier/Render/ZRenderBaseDll.h>
 #include <Glacier/System/CConfiguration.h>
+#include <Glacier/ZActionController.h>
 #include <Glacier/ZMessageResolver.h>
+#include <Glacier/ZMovementBase.h>
 #include <Glacier/ZUniMemory.h>
 #include <Tests/EngineFixture.h>
 #include <cstddef>
@@ -387,6 +396,267 @@ namespace
         CConfiguration* PreviousConfiguration = nullptr;
     };
 
+    enum class ClassInit2Step { Movement, Camera, HeadBone };
+    using ClassInit2Steps = stlp::vector<ClassInit2Step>;
+
+    class ClassInit2Movement final : public ZMovementBase
+    {
+    public:
+        ClassInit2Movement(ZHitman3* hitman, ClassInit2Steps& steps)
+            : ZMovementBase(hitman, 31), Hitman(hitman), Steps(steps) {}
+
+        void ClassInit2() override
+        {
+            Steps.push_back(ClassInit2Step::Movement);
+            // This callback is reached through ZPlayer::ClassInit2, not a test substitute.
+            EXPECT_EQ(Hitman->m_rThis, 0u);
+            EXPECT_FALSE(Hitman->m_bPostInit);
+            EXPECT_FLOAT_EQ(Hitman->m_fHitpoints, -60.0f);
+            auto* controller = ZActionController::GetCurrentController(false);
+            EvaluatorsAtInit = controller ? controller->m_iEvaluators : 0;
+        }
+
+        int EvaluatorsAtInit = -1;
+    private:
+        ZHitman3* Hitman;
+        ClassInit2Steps& Steps;
+    };
+
+    class ClassInit2Camera final : public ZHM3Camera
+    {
+    public:
+        ClassInit2Camera(ZHitman3* hitman, ClassInit2Steps& steps) : Hitman(hitman), Steps(steps)
+        {
+            InitBaseConRout(&ZHM3Camera::ZHM3Camera_Producer.m_Data);
+        }
+
+        void SetFollowGeom(ZREF ref) override
+        {
+            ++FollowCalls;
+            FollowRef = ref;
+            Steps.push_back(ClassInit2Step::Camera);
+            EXPECT_EQ(ref, Hitman->GetRef());
+            EXPECT_EQ(Hitman->m_rThis, ref);
+            auto* controller = ZActionController::GetCurrentController(false);
+            ASSERT_NE(controller, nullptr);
+            ASSERT_EQ(controller->m_iEvaluators, 1);
+            ASSERT_NE(controller->m_apDistCheck[0], nullptr);
+            EXPECT_EQ(controller->m_apDistCheck[0]->GetOtherObj(), ref);
+            // Camera binding precedes the zone, difficulty, inventory and guide work.
+            EXPECT_EQ(Hitman->m_pZoneControl, nullptr);
+            EXPECT_FALSE(Hitman->m_bPostInit);
+            EXPECT_FLOAT_EQ(Hitman->m_fHitpoints, -60.0f);
+            EXPECT_EQ(Hitman->m_pInventoryEvent, nullptr);
+            EXPECT_EQ(Hitman->m_pMovementGuideList->m_pGuideList, nullptr);
+        }
+
+        int FollowCalls = 0;
+        ZREF FollowRef = 0;
+    private:
+        ZHitman3* Hitman;
+        ClassInit2Steps& Steps;
+    };
+
+    class ClassInit2Prim final : public ZPrimControlWintel
+    {
+    public:
+        explicit ClassInit2Prim(ClassInit2Steps& steps) : ZPrimControlWintel(false), Steps(steps)
+        {
+            std::memset(Lookup, 0xFF, sizeof(Lookup));
+            Lookup[7] = 23;
+        }
+
+        const uint8_t* GetBoneIdToIndexLookup(uint32_t prim) override
+        {
+            EXPECT_EQ(prim, 1u);
+            Steps.push_back(ClassInit2Step::HeadBone);
+            // Observe the native HeadBoneIndex call after InitInventory and guide Init2.
+            EXPECT_TRUE(Hitman->m_bPostInit);
+            EXPECT_EQ(Hitman->m_pZoneControl, ExpectedZone);
+            EXPECT_EQ(Hitman->m_pMovementGuideList->m_pGuideList, ExpectedGuide);
+            EXPECT_NE(Hitman->m_pInventoryEvent, nullptr);
+            if (Hitman->m_pInventoryEvent)
+                EXPECT_EQ(Hitman->m_pInventory, Hitman->m_pInventoryEvent->GetInventoryList());
+            const auto settings = static_cast<ZHM3GameData*>(g_pGameData)->GetDifficultySettings();
+            EXPECT_FLOAT_EQ(Hitman->m_fHitpoints, static_cast<float>(settings.ihitmanhitpoints));
+            EXPECT_FLOAT_EQ(Hitman->m_fHitpointsMax, static_cast<float>(settings.ihitmanhitpoints));
+            EXPECT_EQ(Hitman->m_iHitmanHitpoints, settings.ihitmanhitpoints);
+            EXPECT_FLOAT_EQ(Hitman->m_fFallingDamageMultiplier, settings.ffallingdamagemultiplier);
+            EXPECT_FLOAT_EQ(Hitman->m_fLockPickTimeMultiplier, settings.flockpicktimemultiplier);
+            EXPECT_EQ(Hitman->m_bAllowHeadShotsAgainstHitman, settings.bheadshotsagainsthitman);
+            EXPECT_FLOAT_EQ(Hitman->m_fAdrenalineHitpoints, 0.0f);
+            EXPECT_FLOAT_EQ(Hitman->m_fAdrenalineTimer, 0.0f);
+            EXPECT_FLOAT_EQ(Hitman->m_GrabData.radius, -5.0f);
+            EXPECT_FLOAT_EQ(Hitman->m_fMapClosedTime, -81.0f);
+            return Lookup;
+        }
+
+        ZHitman3* Hitman = nullptr;
+        ZGEOM* ExpectedZone = nullptr;
+        ZLIST* ExpectedGuide = nullptr;
+        uint8_t Lookup[256];
+    private:
+        ClassInit2Steps& Steps;
+    };
+
+    class ZHitman3ClassInit2Test : public ZHitman3ConstructionTest
+    {
+    protected:
+        void SetUp() override
+        {
+            ZHitman3ConstructionTest::SetUp();
+            PreviousRender = g_pRenderDll;
+            Render = ZUniMemory::New<ZRenderBaseDll>();
+            Prim = ZUniMemory::New<ClassInit2Prim>(Steps);
+            Render->m_pPrimControl = Prim;
+            g_pRenderDll = Render;
+            // Match the second scene-init phase: AddEvent must run Init/Init2 so
+            // CallEvents dispatches the real inventory command (New is inactive).
+            ZEventBase::m_DefaultStatus = ZEventBase::STATUS_Init2;
+            Game->m_LevelLinking.m_sProfile.m_iDifficulty = eeROOKIE;
+            ASSERT_NO_FATAL_FAILURE(InstallRoomTree());
+            ASSERT_NO_FATAL_FAILURE(ConstructForClassInit2());
+        }
+
+        void TearDown() override
+        {
+            // Public ClassInit2 is exercised without a full scene DoInit. Its newly
+            // created controller may therefore not reach the status that calls End.
+            if (auto* controller = ZActionController::GetCurrentController(false))
+                controller->End();
+            if (Base)
+                Base->m_lPrim = 0;
+            DestroyHitman();
+            ZUniMemory::Delete(Camera);
+            if (Room)
+            {
+                Room->Delete();
+                Room = nullptr;
+            }
+            if (Root)
+            {
+                Root->Delete();
+                Root = nullptr;
+            }
+            EngineData().m_pRoot = nullptr;
+            for (ZREF ref : SceneRefs)
+                EXPECT_EQ(ZGEOM::RefToPtr(ref), nullptr);
+            EXPECT_EQ(ZEventBuffer::Instance().m_EventRefs->Count(), BaselineEventRefs);
+            // Render owns Prim; leave it alive until all native geometries are gone.
+            ZUniMemory::Delete(Render);
+            g_pRenderDll = PreviousRender;
+            ZHitman3ConstructionTest::TearDown();
+        }
+
+        void ConstructForClassInit2()
+        {
+            ASSERT_NO_FATAL_FAILURE(ConstructHitman());
+            ZMessageResolver::ResolveAll();
+            Base->m_lPrim = 1;
+            Prim->Hitman = Hitman;
+            Hitman->m_pCameraControl = nullptr;
+            Hitman->m_pWeaponsGroup = nullptr;
+            Hitman->m_pBloodTrails = nullptr;
+            Hitman->m_pFootPrints = nullptr;
+            Hitman->m_pSuitcaseUnpackSniper = nullptr;
+            Hitman->m_pSuitcasePackSniper = nullptr;
+            Hitman->m_pPackFlightCase = nullptr;
+            Hitman->m_pUnPackFlightCase = nullptr;
+            Hitman->m_pHitmanDeathSequenceIngame = nullptr;
+            Hitman->m_pPostFilterAnimDeathSequence = nullptr;
+            Hitman->m_rThis = 0;
+            Hitman->m_pZoneControl = nullptr;
+            Hitman->m_bPostInit = false;
+            Hitman->m_fHitpoints = -60.0f;
+            Hitman->m_fHitpointsMax = -61.0f;
+            Hitman->m_iHitmanHitpoints = -62;
+            Hitman->m_bAllowHeadShotsAgainstHitman = true;
+            Hitman->m_fFallingDamageMultiplier = -63.0f;
+            Hitman->m_fLockPickTimeMultiplier = -64.0f;
+            Hitman->m_fAdrenalineHitpoints = 65.0f;
+            Hitman->m_fAdrenalineTimer = 66.0f;
+            Hitman->m_BoneGrabIndex = -67;
+            Hitman->m_GrabData.radius = -5.0f;
+            Hitman->m_fMapClosedTime = -81.0f;
+            Hitman->m_fDeathSequencePostFilterNrFrames = -82.0f;
+            Hitman->m_pMovementGuideList->m_pGuideList = nullptr;
+            // A real movement in a sparse high slot observes the base-class call.
+            ASSERT_EQ(Hitman->ZPlayer::m_Movements[31], nullptr);
+            Movement = ZUniMemory::New<ClassInit2Movement>(Hitman, Steps);
+            Hitman->RegisterMovement(Movement);
+        }
+
+        template <typename T>
+        T* MakeSceneGeom(const char* name)
+        {
+            auto* base = ZGeomBuffer::Instance().AllocGeom(name, T::m_TypeId, nullptr);
+            EXPECT_NE(base, nullptr);
+            auto* geom = base ? dynamic_cast<T*>(base->GetGeom()) : nullptr;
+            EXPECT_NE(geom, nullptr);
+            if (geom)
+            {
+                // These are lookup-only markers in a headless scene. Suppress
+                // room draw-list attachment before parenting native ZSTDOBJs.
+                base->SetControl(ZCINVISIBLE, 0u);
+                Root->AttachGeom(geom, false);
+                EXPECT_EQ(base->ParentGroup(), Root);
+                SceneRefs.push_back(geom->GetRef());
+                EXPECT_EQ(ZGEOM::RefToPtr(geom->GetRef()), geom);
+            }
+            return geom;
+        }
+
+        void Publish(const char* key, ZGEOM* geom)
+        {
+            ASSERT_NE(geom, nullptr);
+            EngineData().GetSceneCom()->SetVal(key, static_cast<int>(geom->GetRef()), CCOM_TYPE_INT32);
+            ASSERT_EQ(EngineData().GetSceneVar(key), geom->GetRef());
+        }
+
+        void ExpectSteps(bool withCamera = false)
+        {
+            ASSERT_EQ(Steps.size(), withCamera ? 3u : 2u);
+            EXPECT_EQ(Steps[0], ClassInit2Step::Movement);
+            if (withCamera)
+                EXPECT_EQ(Steps[1], ClassInit2Step::Camera);
+            EXPECT_EQ(Steps[Steps.size() - 1], ClassInit2Step::HeadBone);
+        }
+
+        void ExpectInventory()
+        {
+            auto* inventory = dynamic_cast<CInventory*>(Hitman->FindEvent("Inventory"));
+            ASSERT_NE(inventory, nullptr);
+            EXPECT_EQ(Hitman->m_pInventoryEvent, inventory);
+            EXPECT_EQ(inventory->m_pBaseGeom, Hitman);
+            EXPECT_EQ(ZEventBase::RefToPtr(inventory->GetRef()), inventory);
+            EXPECT_EQ(Hitman->m_pInventory, inventory->GetInventoryList());
+        }
+
+        void ExpectDifficulty(const SDifficultySettings& settings)
+        {
+            EXPECT_FLOAT_EQ(Hitman->m_fHitpoints, static_cast<float>(settings.ihitmanhitpoints));
+            EXPECT_FLOAT_EQ(Hitman->m_fHitpointsMax, static_cast<float>(settings.ihitmanhitpoints));
+            EXPECT_EQ(Hitman->m_iHitmanHitpoints, settings.ihitmanhitpoints);
+            EXPECT_FLOAT_EQ(Hitman->m_fFallingDamageMultiplier, settings.ffallingdamagemultiplier);
+            EXPECT_FLOAT_EQ(Hitman->m_fLockPickTimeMultiplier, settings.flockpicktimemultiplier);
+            EXPECT_EQ(Hitman->m_bAllowHeadShotsAgainstHitman, settings.bheadshotsagainsthitman);
+            EXPECT_FLOAT_EQ(Hitman->m_fAdrenalineHitpoints, 0.0f);
+            EXPECT_FLOAT_EQ(Hitman->m_fAdrenalineTimer, 0.0f);
+        }
+
+        ClassInit2Steps Steps;
+        ClassInit2Movement* Movement = nullptr; // Owned by the native player.
+        ClassInit2Camera* Camera = nullptr;
+        ClassInit2Prim* Prim = nullptr; // Owned by Render.
+        stlp::vector<ZREF> SceneRefs;
+    private:
+        ZRenderBaseDll* Render = nullptr;
+        ZRenderBaseDll* PreviousRender = nullptr;
+        ScopedValue<int32_t> ContactProperty{ZMovementBase::m_lContactSoundProperty,
+            ZMovementBase::m_lContactSoundProperty};
+        ScopedValue<ZEventBase::EStatus> EventStatus{ZEventBase::m_DefaultStatus, ZEventBase::m_DefaultStatus};
+    };
+
     TEST_F(ZHitman3ConstructionTest, RealFactoryBindsGroundNameBaseAndNativeIdentity)
     {
         auto* producer = ZGEOM::GetFactory().Find(ZHitman3::m_TypeId);
@@ -734,6 +1004,254 @@ namespace
             AppendPacked<uint8_t>(bytes, ZPackedStream::TAG_EndOfStream);
             EXPECT_EQ(sink.Bytes, bytes);
         }
+    }
+
+    TEST_F(ZHitman3ClassInit2Test, PublicClassInit2InitializesNativeSceneAndFollowsPcOrderWithCamera)
+    {
+        auto* zone = MakeSceneGeom<ZGROUP>("ZoneControl");
+        auto* guides = MakeSceneGeom<ZLIST>("MovementGuideList");
+        auto* weapons = MakeSceneGeom<ZGROUP>("weapon templates marker");
+        auto* blood = MakeSceneGeom<ZBloodTrails>("blood marker");
+        // ZFootPrints is not reversed. Only test the REF lookup with a native
+        // geometry marker; ClassInit2 must not dereference this optional pointer.
+        auto* footprints = MakeSceneGeom<ZGROUP>("footprints marker");
+        auto* unpackSniper = MakeSceneGeom<ZGROUP>("unpack sniper marker");
+        auto* packSniper = MakeSceneGeom<ZGROUP>("pack sniper marker");
+        auto* packCase = MakeSceneGeom<ZGROUP>("pack case marker");
+        auto* unpackCase = MakeSceneGeom<ZGROUP>("unpack case marker");
+        auto* death = MakeSceneGeom<ZGROUP>("death sequence marker");
+        ASSERT_NE(zone, nullptr);
+        ASSERT_NE(guides, nullptr);
+        ASSERT_NO_FATAL_FAILURE(Publish("WeaponsGroup", weapons));
+        ASSERT_NO_FATAL_FAILURE(Publish("rBloodTrails", blood));
+        ASSERT_NO_FATAL_FAILURE(Publish("rFootPrints", footprints));
+        ASSERT_NO_FATAL_FAILURE(Publish("HitmanUnpackSniper", unpackSniper));
+        ASSERT_NO_FATAL_FAILURE(Publish("HitmanPackSniper", packSniper));
+        ASSERT_NO_FATAL_FAILURE(Publish("PackFlightCase", packCase));
+        ASSERT_NO_FATAL_FAILURE(Publish("UnPackFlightCase", unpackCase));
+        ASSERT_NO_FATAL_FAILURE(Publish("HeroDieSequenceIngame", death));
+        Prim->ExpectedZone = zone;
+        Prim->ExpectedGuide = guides;
+        Camera = ZUniMemory::New<ClassInit2Camera>(Hitman, Steps);
+        Hitman->m_pCameraControl = Camera;
+
+        auto* postFilter = dynamic_cast<ZPostFilterAnimEvent*>(Hitman->AddEvent("ZGEOM_PostFilterAnim"));
+        ASSERT_NE(postFilter, nullptr);
+        // Non-monotonic keys and two channels distinguish FindLength from FPS,
+        // key count, a cached m_lFilterFrames or a single-channel shortcut.
+        PostFilterAnim_BufferData bufferFrames[4]{};
+        bufferFrames[0].m_lFrames = 11;
+        bufferFrames[1].m_lFrames = 37;
+        bufferFrames[2].m_lFrames = 19;
+        bufferFrames[3].m_lFrames = 0xFFFFFFFFu;
+        PostFilterAnim_BloomData bloomFrames[2]{};
+        bloomFrames[0].m_lFrames = 93;
+        bloomFrames[1].m_lFrames = 0xFFFFFFFFu;
+        ScopedValue<ZPostFilterAnimEvent::FilterFrames> borrowedFrames(
+            postFilter->m_PostFilterFrames, ZPostFilterAnimEvent::FilterFrames{});
+        postFilter->m_PostFilterFrames.pBuffer1 = bufferFrames;
+        postFilter->m_PostFilterFrames.pBloom = bloomFrames;
+        postFilter->m_fFPS = 24.0f;
+        postFilter->m_lFilterFrames = 777;
+        Game->m_LevelLinking.m_sProfile.m_iDifficulty = eEXPERT;
+        auto& settings = Game->m_pDifficultySettings->aSettings[eEXPERT];
+        settings.ihitmanhitpoints = 173;
+        settings.ffallingdamagemultiplier = 2.25f;
+        settings.flockpicktimemultiplier = 0.625f;
+        settings.bheadshotsagainsthitman = true;
+        Hitman->m_bAllowHeadShotsAgainstHitman = false;
+        ASSERT_EQ(ZActionController::GetCurrentController(false), nullptr);
+        ASSERT_EQ(Hitman->FindEvent("Inventory"), nullptr);
+
+        ZGEOM* publicGeom = Hitman;
+        publicGeom->ClassInit2();
+
+        ASSERT_NO_FATAL_FAILURE(ExpectSteps(true));
+        EXPECT_EQ(Movement->EvaluatorsAtInit, 0);
+        EXPECT_EQ(Camera->FollowCalls, 1);
+        EXPECT_EQ(Camera->FollowRef, Hitman->GetRef());
+        EXPECT_EQ(Hitman->m_rThis, Hitman->GetRef());
+        EXPECT_TRUE(Hitman->m_bPostInit);
+        EXPECT_EQ(Hitman->m_pZoneControl, zone);
+        EXPECT_EQ(Hitman->m_pMovementGuideList->m_pGuideList, guides);
+        ExpectDifficulty(settings);
+        ASSERT_NO_FATAL_FAILURE(ExpectInventory());
+        EXPECT_EQ(Hitman->m_pInventory->Count(), 0u);
+        EXPECT_EQ(Hitman->m_pWeaponsGroup, weapons);
+        EXPECT_EQ(Hitman->m_BoneGrabIndex, 23);
+        EXPECT_FLOAT_EQ(Hitman->m_GrabData.radius, 50.0f);
+        EXPECT_EQ(Hitman->m_pBloodTrails, blood);
+        EXPECT_EQ(static_cast<const void*>(Hitman->m_pFootPrints), static_cast<const void*>(footprints));
+        EXPECT_EQ(Hitman->m_pSuitcaseUnpackSniper, unpackSniper);
+        EXPECT_EQ(Hitman->m_pSuitcasePackSniper, packSniper);
+        EXPECT_EQ(Hitman->m_pPackFlightCase, packCase);
+        EXPECT_EQ(Hitman->m_pUnPackFlightCase, unpackCase);
+        EXPECT_EQ(Hitman->m_pHitmanDeathSequenceIngame, death);
+        EXPECT_EQ(Hitman->m_pPostFilterAnimDeathSequence, postFilter);
+        EXPECT_FLOAT_EQ(Hitman->m_fDeathSequencePostFilterNrFrames, 93.0f);
+        EXPECT_FLOAT_EQ(Hitman->m_fMapClosedTime, 0.0f);
+        // borrowedFrames restores the event before the local key arrays expire.
+    }
+
+    TEST_F(ZHitman3ClassInit2Test, PublicClassInit2ReusesInventoryAndControllerThroughRealCommandHandler)
+    {
+        auto* controller = ZActionController::GetCurrentController(true);
+        ASSERT_NE(controller, nullptr);
+        controller->AddEvaluator(Room->GetRef());
+        auto* inventory = dynamic_cast<CInventory*>(Hitman->AddEvent("ZGEOM_Inventory"));
+        ASSERT_NE(inventory, nullptr);
+        inventory->GetInventoryList()->Add(Room->GetRef());
+        auto* weapons = MakeSceneGeom<ZGROUP>("existing weapon group");
+        ASSERT_NO_FATAL_FAILURE(Publish("WeaponsGroup", weapons));
+        const auto eventCount = ZEventBuffer::Instance().m_EventRefs->Count();
+        REFTAB staleCache(1, 0);
+        Hitman->m_pInventory = &staleCache;
+        // Leave m_pInventoryEvent null: FindEvent must discover the attached event,
+        // and SendCommand must replace the cache through CInventory::Command.
+        ASSERT_EQ(Hitman->m_pInventoryEvent, nullptr);
+
+        Hitman->ClassInit2();
+
+        ASSERT_NO_FATAL_FAILURE(ExpectInventory());
+        EXPECT_EQ(Hitman->m_pInventoryEvent, inventory);
+        EXPECT_EQ(Hitman->m_pInventory, inventory->GetInventoryList());
+        EXPECT_EQ(Hitman->m_pInventory->Count(), 1u);
+        EXPECT_TRUE(Hitman->m_pInventory->Exists(Room->GetRef()));
+        EXPECT_EQ(staleCache.Count(), 0u);
+        EXPECT_EQ(Hitman->m_pWeaponsGroup, weapons);
+        EXPECT_EQ(ZActionController::GetCurrentController(false), controller);
+        ASSERT_EQ(controller->m_iEvaluators, 2);
+        EXPECT_EQ(controller->m_apDistCheck[0]->GetOtherObj(), Room->GetRef());
+        EXPECT_EQ(controller->m_apDistCheck[1]->GetOtherObj(), Hitman->GetRef());
+        EXPECT_EQ(Movement->EvaluatorsAtInit, 1);
+        EXPECT_EQ(ZEventBuffer::Instance().m_EventRefs->Count(), eventCount);
+        ASSERT_NO_FATAL_FAILURE(ExpectSteps());
+    }
+
+    TEST_F(ZHitman3ClassInit2Test, PublicClassInit2ClearsMissingOptionalRefsWithoutOverwritingAbsentFilterLength)
+    {
+        auto* staleGroup = MakeSceneGeom<ZGROUP>("unrelated group");
+        auto* staleGuides = MakeSceneGeom<ZLIST>("unrelated guides");
+        auto* staleBlood = MakeSceneGeom<ZBloodTrails>("unrelated blood");
+        ASSERT_NE(staleGroup, nullptr);
+        ASSERT_NE(staleGuides, nullptr);
+        ASSERT_NE(staleBlood, nullptr);
+        Hitman->m_pZoneControl = staleGroup;
+        Hitman->m_pWeaponsGroup = staleGroup;
+        Hitman->m_pMovementGuideList->m_pGuideList = staleGuides;
+        Hitman->m_pBloodTrails = staleBlood;
+        Hitman->m_pFootPrints = reinterpret_cast<decltype(Hitman->m_pFootPrints)>(staleGroup);
+        Hitman->m_pSuitcaseUnpackSniper = staleGroup;
+        Hitman->m_pSuitcasePackSniper = staleGroup;
+        Hitman->m_pPackFlightCase = staleGroup;
+        Hitman->m_pUnPackFlightCase = staleGroup;
+        Hitman->m_pHitmanDeathSequenceIngame = staleGroup;
+        // Valid event of the right kind, but attached to another geom: the lookup
+        // must be local to Hitman and clear this stale cache when it is absent.
+        auto* otherFilter = dynamic_cast<ZPostFilterAnimEvent*>(staleGroup->AddEvent("ZGEOM_PostFilterAnim"));
+        ASSERT_NE(otherFilter, nullptr);
+        Hitman->m_pPostFilterAnimDeathSequence = otherFilter;
+        ASSERT_EQ(Hitman->FindEvent("PostFilterAnim"), nullptr);
+
+        Hitman->ClassInit2();
+
+        EXPECT_EQ(Hitman->m_pCameraControl, nullptr);
+        EXPECT_EQ(Hitman->m_pZoneControl, nullptr);
+        EXPECT_EQ(Hitman->m_pMovementGuideList->m_pGuideList, nullptr);
+        EXPECT_EQ(Hitman->m_pWeaponsGroup, nullptr);
+        EXPECT_EQ(Hitman->m_pBloodTrails, nullptr);
+        EXPECT_EQ(Hitman->m_pFootPrints, nullptr);
+        EXPECT_EQ(Hitman->m_pSuitcaseUnpackSniper, nullptr);
+        EXPECT_EQ(Hitman->m_pSuitcasePackSniper, nullptr);
+        EXPECT_EQ(Hitman->m_pPackFlightCase, nullptr);
+        EXPECT_EQ(Hitman->m_pUnPackFlightCase, nullptr);
+        EXPECT_EQ(Hitman->m_pHitmanDeathSequenceIngame, nullptr);
+        EXPECT_EQ(Hitman->m_pPostFilterAnimDeathSequence, nullptr);
+        EXPECT_FLOAT_EQ(Hitman->m_fDeathSequencePostFilterNrFrames, -82.0f);
+        EXPECT_FLOAT_EQ(Hitman->m_fMapClosedTime, 0.0f);
+        EXPECT_FLOAT_EQ(Hitman->m_GrabData.radius, 50.0f);
+        EXPECT_EQ(Hitman->m_BoneGrabIndex, 23);
+        EXPECT_TRUE(Hitman->m_bPostInit);
+        EXPECT_EQ(Hitman->m_rThis, Hitman->GetRef());
+        ASSERT_NO_FATAL_FAILURE(ExpectInventory());
+        ExpectDifficulty(Game->m_pDifficultySettings->aSettings[Game->GetDifficulty()]);
+    }
+
+    TEST_F(ZHitman3ClassInit2Test, PublicClassInit2KeepsMissingAndZeroSceneKeysIndependentOfPreviousRefs)
+    {
+        auto* blood = MakeSceneGeom<ZBloodTrails>("mixed blood marker");
+        auto* sniper = MakeSceneGeom<ZGROUP>("mixed sniper marker");
+        auto* flightCase = MakeSceneGeom<ZGROUP>("mixed flight case marker");
+        ASSERT_NO_FATAL_FAILURE(Publish("rBloodTrails", blood));
+        ASSERT_NO_FATAL_FAILURE(Publish("HitmanUnpackSniper", sniper));
+        ASSERT_NO_FATAL_FAILURE(Publish("PackFlightCase", flightCase));
+        EngineData().GetSceneCom()->SetVal("HitmanPackSniper", 0, CCOM_TYPE_INT32);
+        ASSERT_FALSE(EngineData().GetSceneCom()->Exists("rFootPrints", 0));
+        ASSERT_FALSE(EngineData().GetSceneCom()->Exists("UnPackFlightCase", 0));
+        ASSERT_FALSE(EngineData().GetSceneCom()->Exists("HeroDieSequenceIngame", 0));
+
+        Hitman->ClassInit2();
+
+        EXPECT_EQ(Hitman->m_pBloodTrails, blood);
+        EXPECT_EQ(Hitman->m_pFootPrints, nullptr);
+        EXPECT_EQ(Hitman->m_pSuitcaseUnpackSniper, sniper);
+        EXPECT_EQ(Hitman->m_pSuitcasePackSniper, nullptr);
+        EXPECT_EQ(Hitman->m_pPackFlightCase, flightCase);
+        EXPECT_EQ(Hitman->m_pUnPackFlightCase, nullptr);
+        EXPECT_EQ(Hitman->m_pHitmanDeathSequenceIngame, nullptr);
+        EXPECT_EQ(Hitman->m_pWeaponsGroup, nullptr);
+        ASSERT_NO_FATAL_FAILURE(ExpectInventory());
+    }
+
+    TEST_F(ZHitman3ClassInit2Test, PublicClassInit2ReadsAllFourDifficultyProfilesAndBothHeadshotStates)
+    {
+        for (int difficulty = eeROOKIE; difficulty <= ePROFESSIONAL; ++difficulty)
+        {
+            SCOPED_TRACE(difficulty);
+            if (difficulty != eeROOKIE)
+                ASSERT_NO_FATAL_FAILURE(ConstructForClassInit2());
+            Game->m_LevelLinking.m_sProfile.m_iDifficulty = difficulty;
+            // All profiles differ, so accidentally reading profile zero cannot pass.
+            for (int profile = eeROOKIE; profile <= ePROFESSIONAL; ++profile)
+            {
+                auto& settings = Game->m_pDifficultySettings->aSettings[profile];
+                settings.ihitmanhitpoints = 71 + profile * 43;
+                settings.ffallingdamagemultiplier = 0.25f + profile * 0.75f;
+                settings.flockpicktimemultiplier = 2.5f - profile * 0.5f;
+                settings.bheadshotsagainsthitman = (profile & 1) != 0;
+            }
+            const auto& expectedSettings = Game->m_pDifficultySettings->aSettings[difficulty];
+            Hitman->m_bAllowHeadShotsAgainstHitman = !expectedSettings.bheadshotsagainsthitman;
+            Steps.clear();
+
+            Hitman->ClassInit2();
+
+            ExpectDifficulty(expectedSettings);
+            EXPECT_TRUE(Hitman->m_bPostInit);
+            EXPECT_EQ(Hitman->m_rThis, Hitman->GetRef());
+            EXPECT_FLOAT_EQ(Hitman->m_fMapClosedTime, 0.0f);
+            ASSERT_NO_FATAL_FAILURE(ExpectInventory());
+            ASSERT_NO_FATAL_FAILURE(ExpectSteps());
+            auto* controller = ZActionController::GetCurrentController(false);
+            ASSERT_NE(controller, nullptr);
+            ASSERT_EQ(controller->m_iEvaluators, 1);
+            EXPECT_EQ(controller->m_apDistCheck[0]->GetOtherObj(), Hitman->GetRef());
+            controller->RemoveEvaluator(Hitman->GetRef());
+            Base->m_lPrim = 0;
+            DestroyHitman();
+        }
+    }
+
+    TEST_F(ZHitman3ClassInit2Test, PublicClassInit2StoresNativeMissingHeadBoneSentinel)
+    {
+        Prim->Lookup[7] = 0xFF;
+
+        Hitman->ClassInit2();
+
+        EXPECT_EQ(Hitman->m_BoneGrabIndex, -1);
+        EXPECT_FLOAT_EQ(Hitman->m_GrabData.radius, 50.0f);
+        EXPECT_FLOAT_EQ(Hitman->m_fMapClosedTime, 0.0f);
+        ASSERT_NO_FATAL_FAILURE(ExpectInventory());
     }
 
     TEST_F(ZHitman3ConstructionTest, RealFactoryObjectCanBeDeletedBeforeSceneClassInit)

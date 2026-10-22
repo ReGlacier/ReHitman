@@ -10,6 +10,9 @@ add_executable(GlacierTests ${GLACIER_TEST_SOURCES})
 target_include_directories(GlacierTests PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_sources(GlacierTests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../../ScriptInterface/source/SI_Guardquartercontroller.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../ScriptInterface/source/SI_Common.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../ScriptInterface/source/SI_ZLink.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../ScriptInterface/source/SI_Zhm3Boid.cpp
 )
 target_include_directories(GlacierTests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../../ScriptInterface/include
