@@ -182,6 +182,41 @@ namespace Hitman
         return entry;
     }
 
+    // PC 0x6CE700: Update uses the zero-music entry's volume slot as its duration.
+    SPlayListEntry* ZMusicController::AddSilenceToPlayList(int list, float duration)
+    {
+        auto* entry = AddToPlayList(list, 0, 0, 0.0f, 2.0f, 0.0f);
+        if (entry)
+        {
+            entry->m_fFadeIn = 0.0f;
+            entry->m_fFadeOut = 0.0f;
+            entry->m_fVolume = duration;
+            entry->m_lFlags = 0;
+        }
+        return entry;
+    }
+
+    // PC 0x6CB280, including the progress calculation at 0x6CACA0.
+    bool ZMusicController::TryKeepLocationMusic(int& response)
+    {
+        if (m_CurrentMusic.m_eMusic && m_lMode == 0 && m_bPlaying
+            && !(m_CurrentMusic.m_lFlags & 0x20000000u))
+        {
+            const auto elapsedTicks = static_cast<int32_t>(
+                Glacier::g_pSysInterface->FrameTime.secs - m_fCurrentMusicStartTime.secs);
+            const double elapsed = static_cast<double>(elapsedTicks) * (1.0 / 1024.0);
+            auto* sound = Glacier::g_pSysInterface->m_pEngineData->SRefToPtr(m_rMusic);
+            const double remaining = sound ? sound->GetTimeLeft() : 0.0;
+            if (!(elapsed * 100.0 / (elapsed + remaining) >= 75.0))
+            {
+                response = 2;
+                return true;
+            }
+        }
+        ClearPlayList(0);
+        return false;
+    }
+
     void ZMusicController::Initialize(Glacier::ZSDOwner&, Glacier::ZGEOM* owner)
     {
         auto* engine = Glacier::g_pSysInterface->m_pEngineData;

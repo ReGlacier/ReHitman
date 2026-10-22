@@ -18,7 +18,9 @@
 #include <Glacier/GUI/XMLInterface/System/ZMenuElements.h>
 #include <Glacier/GUI/ZWINGROUP.h>
 #include <Glacier/GUI/ZWINOBJ.h>
+#include <Glacier/Render/Draw/ZRenderDrawBase.h>
 #include <Glacier/Render/View/IView.h>
+#include <Glacier/Render/View/ZRenderViewBase.h>
 #include <Glacier/Render/ZRender.h>
 #include <Glacier/Render/Video/ZBaseVideo.h>
 #include <Tests/EngineFixture.h>
@@ -181,6 +183,56 @@ namespace
         IView* FindView(unsigned int index) override { return index < 3 ? Views[index] : nullptr; }
         IView* Views[3]{};
         int LeaveCalls = 0;
+    };
+
+    // Only unrelated pure virtuals are stubbed; FindView remains the production implementation.
+    class LookupDraw final : public ZRenderDrawBase
+    {
+    public:
+        uint32_t AddMark(const float*, const float*, uint32_t, uint32_t,
+            float, float, const float*, bool, float) override { return 0; }
+        void RemoveMark(uint32_t) override {}
+        void ModifyMark(uint32_t, float) override {}
+        void SetMarkCallBack(uint32_t, DecalViewCallback_t, void*, uint32_t) override {}
+        uint32_t GetVisibleBoneObjects(ZBaseGeom**, int) override { return 0; }
+        void RemoveBaseGeom(ZBaseGeom*, bool) override {}
+        ZRenderViewBase* NewView(ZRender*, uint32_t, uint32_t) override { return nullptr; }
+    };
+
+    class LookupRender final : public ZRender
+    {
+    public:
+        LookupRender() : ZRender(0, nullptr) {}
+        void Flip() override {}
+        void DrawMouse(int) override {}
+    };
+
+    struct ScopedLookupViews
+    {
+        ScopedLookupViews() { Renderer.m_pRenderDraw = &Draw; }
+        ~ScopedLookupViews()
+        {
+            // Keep stack-owned draw state out of ZRender's End/ownership path.
+            Renderer.m_pRenderDraw = nullptr;
+            Draw.m_Views.Clear();
+            for (int i = Count - 1; i >= 0; --i)
+                ZUniMemory::Delete(Views[i]);
+        }
+
+        ZRenderViewBase* Add(uint32_t id)
+        {
+            ZASSERT(Count < IDraw::MAX_VIEWS_NR);
+            auto* view = ZUniMemory::New<ZRenderViewBase>(&Renderer, &Draw, Count, id);
+            Views[Count] = view;
+            Draw.m_ViewNumberToPointer[Count++] = view;
+            Draw.m_Views.Add(&view, 0);
+            return view;
+        }
+
+        LookupRender Renderer;
+        LookupDraw Draw;
+        ZRenderViewBase* Views[IDraw::MAX_VIEWS_NR]{};
+        int Count = 0;
     };
 
     // Views have no virtual destructor and must never be handed to renderer ownership.
@@ -686,6 +738,112 @@ TEST_F(MainMenuCameraTest, FadeGraphicOnlyChangesDirectWindowChildrenNotNestedOr
     EXPECT_EQ(unrelated->m_dwAmount, 201);
     EXPECT_EQ(nonWindow->BaseGeom()->Control(), nonWindowControl);
     EXPECT_FLOAT_EQ(element.m_fElapsedTime, 1.75f);
+}
+
+TEST_F(MainMenuCameraTest, RenderFindViewReturnsNullForEmptyList)
+{
+    ScopedLookupViews views;
+    EXPECT_EQ(views.Draw.FindView(0), nullptr);
+    EXPECT_EQ(views.Draw.FindView(17), nullptr);
+}
+
+TEST_F(MainMenuCameraTest, RenderFindViewZeroReturnsFirstEntryRegardlessOfActualId)
+{
+    ScopedLookupViews views;
+    auto* first = views.Add(17);
+    auto* zero = views.Add(0);
+    auto* last = views.Add(29);
+
+    EXPECT_EQ(views.Draw.FindView(0), first);
+    EXPECT_NE(views.Draw.FindView(0), zero);
+    EXPECT_EQ(views.Draw.FindView(17), first);
+    EXPECT_EQ(views.Draw.FindView(29), last);
+}
+
+TEST_F(MainMenuCameraTest, RenderFindViewReturnsNullForMissingIdInPartiallyFilledList)
+{
+    ScopedLookupViews views;
+    views.Add(0);
+    views.Add(1);
+    ASSERT_EQ(views.Draw.m_Views.Count(), 2u);
+
+    EXPECT_EQ(views.Draw.FindView(2), nullptr);
+    EXPECT_EQ(views.Draw.FindView(UINT_MAX), nullptr);
+}
+
+TEST_F(MainMenuCameraTest, RenderFindViewReturnsNullForMissingIdInFullList)
+{
+    ScopedLookupViews views;
+    for (int i = 0; i < IDraw::MAX_VIEWS_NR; ++i)
+        views.Add(i + 1);
+    ASSERT_EQ(views.Draw.m_Views.Count(), static_cast<uint32_t>(IDraw::MAX_VIEWS_NR));
+
+    EXPECT_EQ(views.Draw.FindView(0), views.Views[0]);
+    EXPECT_EQ(views.Draw.FindView(IDraw::MAX_VIEWS_NR), views.Views[IDraw::MAX_VIEWS_NR - 1]);
+    EXPECT_EQ(views.Draw.FindView(IDraw::MAX_VIEWS_NR + 1), nullptr);
+    EXPECT_EQ(views.Draw.FindView(UINT_MAX), nullptr);
+}
+
+TEST_F(MainMenuCameraTest, RenderFindViewReturnsFirstDuplicateMatch)
+{
+    ScopedLookupViews views;
+    views.Add(9);
+    auto* first = views.Add(17);
+    auto* duplicate = views.Add(17);
+
+    EXPECT_EQ(views.Draw.FindView(17), first);
+    EXPECT_NE(views.Draw.FindView(17), duplicate);
+}
+
+TEST_F(MainMenuCameraTest, RenderFindViewIgnoresMatchesBeyondActiveCount)
+{
+    ScopedLookupViews views;
+    auto* active = views.Add(9);
+    auto* inactive = views.Add(17);
+    views.Draw.m_Views.Remove(1);
+    ASSERT_EQ(views.Draw.m_Views.Count(), 1u);
+    // Removal leaves a valid matching pointer in backing storage outside the active range.
+    ASSERT_EQ(views.Draw.m_Views.m_Array[1], inactive);
+
+    EXPECT_EQ(views.Draw.FindView(0), active);
+    EXPECT_EQ(views.Draw.FindView(9), active);
+    EXPECT_EQ(views.Draw.FindView(17), nullptr);
+}
+
+TEST_F(MainMenuCameraTest, MovieBeginPlayTerminatesAtMissingNextViewUsingRealDrawLookup)
+{
+    ScopedLookupViews views;
+    ASSERT_EQ(SysInterface().WindowFirst, &views.Renderer);
+    auto* first = views.Add(0);
+    auto* second = views.Add(1);
+    auto* subtitleWindow = Make<ZGROUP>("SubtitleWindow");
+    auto* subtitleCamera = Make<ZCAMERA>("subtitle camera");
+    Append(subtitleWindow, subtitleCamera);
+    EngineData().GetSceneCom()->SetVal("SubtitleWindow", subtitleWindow->GetRef(), CCOM_TYPE_REF);
+    subtitleCamera->DeactivateCam();
+    Cameras[0]->ActivateCam();
+    ScopeCamera->ActivateCam();
+    first->AddCamera(Cameras[0]);
+    second->AddCamera(ScopeCamera);
+
+    CameraLifecycleVideo video;
+    video.OnBeginPlay();
+
+    EXPECT_EQ(views.Renderer.m_lInCutSequence, 1);
+    EXPECT_FALSE(Cameras[0]->IsActive());
+    EXPECT_FALSE(ScopeCamera->IsActive());
+    EXPECT_EQ(video.m_rtDisabledCameras.Count(), 2);
+    EXPECT_TRUE(subtitleCamera->IsActive());
+    EXPECT_EQ(subtitleCamera->m_rCameraRoot, subtitleWindow->GetRef());
+    EXPECT_TRUE(first->IsCameraInView(subtitleCamera->BaseGeom()));
+    EXPECT_EQ(views.Renderer.FindView(2), nullptr);
+
+    video.OnEndPlay();
+    EXPECT_EQ(views.Renderer.m_lInCutSequence, 0);
+    EXPECT_TRUE(Cameras[0]->IsActive());
+    EXPECT_TRUE(ScopeCamera->IsActive());
+    EXPECT_EQ(video.m_rtDisabledCameras.Count(), 0);
+    EXPECT_FALSE(first->IsCameraInView(subtitleCamera->BaseGeom()));
 }
 
 TEST_F(MainMenuCameraTest, MovieIsolatesEveryViewAndRestoresOnlyPreviouslyActiveCameras)

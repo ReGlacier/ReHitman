@@ -100,6 +100,8 @@ namespace Hitman
         void ResetActionList();
         void ClearPlayList(int list);
         SPlayListEntry* AddToPlayList(int list, int music, uint8_t priority, float fadeIn, float fadeOut, float delay);
+        SPlayListEntry* AddSilenceToPlayList(int list, float duration);
+        bool TryKeepLocationMusic(int& response);
         void Initialize(Glacier::ZSDOwner& sounds, Glacier::ZGEOM* owner);
         void AddSound(Glacier::ZSDOwner& sounds, int index);
         void SetMusicMarker(int marker, float time, int music);

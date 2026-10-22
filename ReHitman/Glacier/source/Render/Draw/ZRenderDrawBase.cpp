@@ -85,22 +85,14 @@ namespace Glacier
         return pNewView;
     }
 
+    // PC 0x46A960: zero selects the first view; other IDs are exact lookups.
     IView* ZRenderDrawBase::FindView(uint32_t lViewId)
     {
-        if (m_Views.IsEmpty())
+        for (uint32_t i = 0; i < m_Views.Count(); ++i)
         {
-            return nullptr;
-        }
-
-        for (int i = 0; i < MAX_VIEWS_NR; ++i)
-        {
-            auto** ppView = m_Views.Get(i);
-            auto* pView = *ppView;
-
-            if (pView && pView->m_lViewId == lViewId)
-            {
+            auto* pView = *m_Views.Get(i);
+            if (lViewId == 0 || pView->m_lViewId == lViewId)
                 return pView;
-            }
         }
 
         return nullptr;
