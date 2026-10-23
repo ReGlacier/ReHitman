@@ -447,11 +447,11 @@ namespace SI
         bool (*Hm3Weapon__Issniper)(ZREF rWeapon);
         bool (*Hm3Weapon__Isdetectable)(ZREF rWeapon);
         void (*Coverlist__Releasecover)(ZREF rCoverList, sCover& cover);
-        void (*Coverlist__Checkcoverfrompos)(ZREF rCoverList, ZREF rCover, v3 position, float distance, eDirection direction, sCover& cover);
-        void (*Coverlist__Getbestcoverfrompos)(ZREF rCoverList, ZREF rCover, v3 position, float distance, eDirection direction, sCover& cover);
-        void (*Coverlist__Getbestcover)(ZREF rCoverList, ZREF rCover, ZREF rPosition, float distance, eDirection direction, sCover& cover);
+        sCover (*Coverlist__Checkcoverfrompos)(ZREF rCoverList, ZREF rCover, v3 position, float distance, eDirection direction);
+        sCover (*Coverlist__Getbestcoverfrompos)(ZREF rCoverList, ZREF rCover, v3 position, float distance, eDirection direction);
+        sCover (*Coverlist__Getbestcover)(ZREF rCoverList, ZREF rCover, ZREF rPosition, float distance, eDirection direction);
         int (*Coverlist__Getcoverindexesaroundpos)(ZREF rCoverList, v3 position, float distance, int maxCount, int& coverIndex);
-        void (*Coverlist__Getpisscover)(ZREF rCoverList, ZREF rCover, float distance, sCover& cover);
+        sCover (*Coverlist__Getpisscover)(ZREF rCoverList, ZREF rCover, float distance);
         void (*Coverlist__Getpissposdir)(ZREF rCoverList, ZREF rCover, sCover& cover);
         void (*Coverlist__Getcoverposdir)(ZREF rCoverList, sCover& cover);
         void (*Coverlist__Getcoverposdir_Pos)(ZREF rCoverList, sCover& cover, v3 position);

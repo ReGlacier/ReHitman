@@ -4,6 +4,9 @@
 
 namespace Glacier
 {
+    RE_VERIFY_SIZE(sCover, 0x24);
+    RE_VERIFY_OFFSET(sCover, indx, 0x20);
+
     namespace
     {
         Hitman::ZHM3CoverList* GetCoverList(ZREF reference)
@@ -23,15 +26,19 @@ namespace Glacier
         }
     }
 
-    void Coverlist__Checkcoverfrompos(ZREF rCoverList, ZREF rCover, v3 position, float distance, eDirection direction, sCover& cover)
+    // PC 0x6A9E20: sCover is returned through a hidden first result pointer.
+    sCover Coverlist__Checkcoverfrompos(ZREF rCoverList, ZREF rCover, v3 position, float distance, eDirection direction)
     {
+        sCover cover;
         cover.indx = -1;
         if (auto* list = GetCoverList(rCoverList))
             cover.indx = list->GetBestCoverIndx(rCover, position, distance, direction, nullptr);
+        return cover;
     }
 
-    void Coverlist__Getbestcoverfrompos(ZREF rCoverList, ZREF rCover, v3 position, float distance, eDirection direction, sCover& cover)
+    sCover Coverlist__Getbestcoverfrompos(ZREF rCoverList, ZREF rCover, v3 position, float distance, eDirection direction)
     {
+        sCover cover;
         cover.indx = -1;
         if (auto* list = GetCoverList(rCoverList))
         {
@@ -39,13 +46,16 @@ namespace Glacier
             if (cover.indx != -1)
                 list->OccupyCover(cover.indx, rCover, 0);
         }
+        return cover;
     }
 
-    void Coverlist__Getbestcover(ZREF rCoverList, ZREF rCover, ZREF rPosition, float distance, eDirection direction, sCover& cover)
+    sCover Coverlist__Getbestcover(ZREF rCoverList, ZREF rCover, ZREF rPosition, float distance, eDirection direction)
     {
+        sCover cover;
         cover.indx = -1;
         if (auto* list = GetCoverList(rCoverList))
             cover.indx = list->GetBestCoverIndx(rCover, rPosition, distance, direction);
+        return cover;
     }
 
     int Coverlist__Getcoverindexesaroundpos(ZREF rCoverList, v3 position, float distance, int maxCount, int& coverIndex)
@@ -54,11 +64,13 @@ namespace Glacier
         return list ? list->getCoversIndexesAroundPos(position, distance, maxCount, &coverIndex) : 0;
     }
 
-    void Coverlist__Getpisscover(ZREF rCoverList, ZREF rCover, float distance, sCover& cover)
+    sCover Coverlist__Getpisscover(ZREF rCoverList, ZREF rCover, float distance)
     {
+        sCover cover;
         cover.indx = -1;
         if (auto* list = GetCoverList(rCoverList))
             cover.indx = list->GetPissCoverIndx(rCover, distance);
+        return cover;
     }
 
     void Coverlist__Getpissposdir(ZREF rCoverList, ZREF rCover, sCover& cover)
