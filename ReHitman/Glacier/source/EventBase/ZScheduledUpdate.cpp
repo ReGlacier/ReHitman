@@ -9,6 +9,7 @@
 namespace Glacier
 {
     extern bool s_bSleeperChanged;
+    extern bool s_bFreedPriorities[ZScheduledEvent::MAX_PRIORITIES_NR];
     bool g_bBlockSchedUpdate = false;
 
     STATIC_CLASS_VAR_IMPL(ZScheduledUpdate, ZScheduledUpdate*, s_pScheduler, 0x008BE12C, nullptr);
@@ -146,22 +147,65 @@ namespace Glacier
                     ZScheduledEvent* pLastThread = m_pSleepingThreads.Last();
                     if (pLastThread)
                     {
-                        ZScheduledEvent* pCurr = pLastThread;
+                        ZScheduledEvent* pPrev = pLastThread;
                         do
                         {
-                            ZScheduledEvent* pNext = pCurr->m_pNxt;
-
-                            if (pCurr->m_bChanged)
+                            ZScheduledEvent* pThread = pPrev->m_pNxt;
+                            if (pThread->m_bChanged)
                             {
-                                m_pSleepingThreads.RemoveEntry(pCurr);
-
-                                ZASSERT(m_pSleepingThreads.Exists(pCurr) == 0);
-                                AttachEvent(pCurr);
+                                m_pSleepingThreads.RemoveEntry(pPrev);
+                                ZASSERT(m_pSleepingThreads.Exists(pThread) == 0);
+                                ZScheduledUpdate::s_pScheduler->AttachEvent(pThread);
                             }
-
-                            pCurr = pNext;
+                            else
+                            {
+                                pPrev = pThread;
+                            }
                         }
-                        while (pCurr && pCurr != pLastThread);
+                        while (pPrev && pPrev != m_pSleepingThreads.Last());
+                    }
+
+                    // PC 0x466625: repair queues marked by non-running SetPriority calls.
+                    for (uint32_t priority = 0; priority < ZScheduledEvent::MAX_PRIORITIES_NR; ++priority)
+                    {
+                        if (!s_bFreedPriorities[priority])
+                            continue;
+
+                        s_bFreedPriorities[priority] = false;
+                        ZScheduledEventList& runningThreads = m_pRunningThreads[priority];
+                        ZScheduledEvent* pPrev = runningThreads.Last();
+                        if (!pPrev)
+                            continue;
+
+                        do
+                        {
+                            ZScheduledEvent* pThread = pPrev->m_pNxt;
+                            if (pThread->m_bChanged && pThread->m_lPriority != priority)
+                            {
+                                const bool wasOnlyThread = pThread == pPrev;
+                                if (wasOnlyThread)
+                                {
+                                    runningThreads.m_pLast = nullptr;
+                                }
+                                else
+                                {
+                                    if (pThread == runningThreads.Last())
+                                        runningThreads.m_pLast = pPrev;
+                                    pPrev->m_pNxt = pThread->m_pNxt;
+                                }
+                                pThread->m_pNxt = nullptr;
+                                ZScheduledUpdate::s_pScheduler->AttachEvent(pThread);
+                                if (wasOnlyThread)
+                                    break;
+                            }
+                            else
+                            {
+                                if (pThread->m_bChanged)
+                                    pThread->m_bChanged = false;
+                                pPrev = pThread;
+                            }
+                        }
+                        while (pPrev && pPrev != runningThreads.Last());
                     }
                 }
                 return;

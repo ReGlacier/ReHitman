@@ -22,6 +22,7 @@ namespace Glacier
     {
     public:
         // methods
+        uint32_t TextureProjectionIndex() const { return m_Unk180; } // PC binders 64..67
 
         // members
         SRenderStats* m_pRenderStats; // +0x0

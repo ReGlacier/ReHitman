@@ -2,13 +2,22 @@
 #include <Glacier/Geom/GeomControlMasks.h>
 #include <Glacier/Geom/ZBaseGeom.h>
 #include <Glacier/Geom/ZGeomBuffer.h>
+#include <Glacier/Geom/ZOMNILIGHT.h>
+#include <Glacier/Render/Globals.h>
+#include <Glacier/Render/Prim/ELightType.h>
+#include <Glacier/Render/Prim/EPrimType.h>
+#include <Glacier/Render/Prim/SPrimLightOmni.h>
+#include <Glacier/Render/Prim/ZPrimControlWintel.h>
+#include <Glacier/Render/ZRenderBaseDll.h>
 #include <Glacier/ZSTL/CListUser.h>
+#include <Glacier/ZSTL/REFTAB32.h>
 #include <Glacier/ZUniMemory.h>
 #include <Tests/EngineFixture.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 
 namespace
@@ -99,6 +108,193 @@ namespace
         ZEventBuffer* PreviousEvents = nullptr;
         uint32_t PreviousDeleteType = 0;
     };
+
+    class LightEntityAdjacencyTest : public LightAdjacencyTest
+    {
+    protected:
+        void SetUp() override
+        {
+            PreviousRender = g_pRenderDll;
+            PreviousPrim = g_apPrimHandleToPointerTable[1];
+            LightAdjacencyTest::SetUp();
+            EngineData().m_pListUser = List;
+            Render = ZUniMemory::New<ZRenderBaseDll>();
+            Render->m_pPrimControl = ZUniMemory::New<ZPrimControlWintel>(false);
+            Prim.lType = PTLIGHT;
+            Prim.lLightType = LTOMNI;
+            Prim.fFarRange = 8.0f;
+            Render->m_pPrimBuffer = reinterpret_cast<char*>(&Prim);
+            g_pRenderDll = Render;
+            g_apPrimHandleToPointerTable[1] = &Prim;
+        }
+
+        void TearDown() override
+        {
+            for (uint32_t i = 0; i < NumLights; ++i)
+            {
+                auto* base = Lights[i]->BaseGeom();
+                // The parent fixture owns and destroys the pooled base geoms.
+                base->m_lControl |= 0x80000000u;
+                ZUniMemory::Delete(Lights[i]);
+                base->m_pExtraGeom = nullptr;
+            }
+            EngineData().m_pListUser = nullptr;
+            ZUniMemory::Delete(Render->m_pPrimControl);
+            Render->m_pPrimControl = nullptr;
+            Render->m_pPrimBuffer = nullptr;
+            ZUniMemory::Delete(Render);
+            g_pRenderDll = PreviousRender;
+            g_apPrimHandleToPointerTable[1] = PreviousPrim;
+            LightAdjacencyTest::TearDown();
+        }
+
+        ZOMNILIGHT* MakeLight()
+        {
+            auto* base = MakeNode();
+            if (!base)
+                return nullptr;
+            auto* light = ZUniMemory::New<ZOMNILIGHT>("adjacency_light", base);
+            Lights[NumLights++] = light;
+            return light;
+        }
+
+        ZRenderBaseDll* PreviousRender = nullptr;
+        void* PreviousPrim = nullptr;
+        ZRenderBaseDll* Render = nullptr;
+        SPrimLightOmni Prim{};
+        ZOMNILIGHT* Lights[16]{};
+        uint32_t NumLights = 0;
+    };
+}
+
+TEST_F(LightEntityAdjacencyTest, OmniCalcCenSizeStoresPrimBoundsAndPaddedRadius)
+{
+    auto* light = MakeLight();
+    ASSERT_NE(light, nullptr);
+    auto* base = light->BaseGeom();
+    base->m_lPrim = 1;
+    base->m_vCen = ZVector3(10.0f, 20.0f, 30.0f);
+    base->m_vSize = ZVector3(1.0f, 2.0f, 3.0f);
+    base->m_fRadius = 99.0f;
+
+    light->CalcCenSize();
+
+    EXPECT_FLOAT_EQ(base->m_vCen.x, 0.0f);
+    EXPECT_FLOAT_EQ(base->m_vCen.y, 0.0f);
+    EXPECT_FLOAT_EQ(base->m_vCen.z, 0.0f);
+    EXPECT_FLOAT_EQ(base->m_vSize.x, 8.0f);
+    EXPECT_FLOAT_EQ(base->m_vSize.y, 8.0f);
+    EXPECT_FLOAT_EQ(base->m_vSize.z, 8.0f);
+    EXPECT_FLOAT_EQ(base->m_fRadius, std::sqrt(192.0f) + 1.0f);
+
+    Prim.fFarRange = 16.0f;
+    light->CalcCenSize();
+    EXPECT_FLOAT_EQ(base->m_vSize.x, 16.0f);
+    EXPECT_FLOAT_EQ(base->m_vSize.y, 16.0f);
+    EXPECT_FLOAT_EQ(base->m_vSize.z, 16.0f);
+    EXPECT_FLOAT_EQ(base->m_fRadius, std::sqrt(768.0f) + 1.0f);
+}
+
+TEST_F(LightEntityAdjacencyTest, CalcCenSizeWithoutPrimLeavesStoredBoundsUnchanged)
+{
+    auto* light = MakeLight();
+    ASSERT_NE(light, nullptr);
+    auto* base = light->BaseGeom();
+    base->m_vCen = ZVector3(10.0f, 20.0f, 30.0f);
+    base->m_vSize = ZVector3(1.0f, 2.0f, 3.0f);
+    base->m_fRadius = 99.0f;
+
+    light->CalcCenSize();
+
+    EXPECT_FLOAT_EQ(base->m_vCen.x, 10.0f);
+    EXPECT_FLOAT_EQ(base->m_vCen.y, 20.0f);
+    EXPECT_FLOAT_EQ(base->m_vCen.z, 30.0f);
+    EXPECT_FLOAT_EQ(base->m_vSize.x, 1.0f);
+    EXPECT_FLOAT_EQ(base->m_vSize.y, 2.0f);
+    EXPECT_FLOAT_EQ(base->m_vSize.z, 3.0f);
+    EXPECT_FLOAT_EQ(base->m_fRadius, 99.0f);
+}
+
+TEST_F(LightEntityAdjacencyTest, ActivationClearsInactivePreservesInViewAndNotifiesReceivers)
+{
+    auto* light = MakeLight();
+    auto* receiver = MakeNode();
+    ASSERT_NE(light, nullptr);
+    ASSERT_NE(receiver, nullptr);
+    auto* base = light->BaseGeom();
+    Collect(base, receiver);
+    receiver->m_lControl &= ~ZCUPDATELIGHT;
+    // Owner-drawn prevents room attachment in this headless fixture.
+    base->m_lControl |= ZCOWNERDRAW | ZCINACTIVE | ZCINVIEW;
+    light->SetLightAttributeChanged(false);
+
+    light->Activate(true);
+
+    EXPECT_EQ(base->Control() & ZCINACTIVE, 0u);
+    EXPECT_NE(base->Control() & ZCINVIEW, 0u);
+    EXPECT_NE(base->Control() & ZCUPDATELIGHT, 0u);
+    EXPECT_NE(base->Control() & ZCLIGHTCHANGED, 0u);
+    EXPECT_TRUE(light->LightAttributeChanged());
+    EXPECT_NE(receiver->Control() & ZCUPDATELIGHT, 0u);
+    EXPECT_TRUE(HasEdge(base, receiver));
+    EXPECT_TRUE(HasEdge(receiver, base));
+}
+
+TEST_F(LightEntityAdjacencyTest, DeactivationBalancesPendingDetachmentBeforeNotifyingReceivers)
+{
+    auto* light = MakeLight();
+    auto* receiver = MakeNode();
+    ASSERT_NE(light, nullptr);
+    ASSERT_NE(receiver, nullptr);
+    auto* base = light->BaseGeom();
+    // Enter after SetControl has already applied inactivity, as its callback does.
+    base->m_lControl |= ZCINACTIVE;
+    Collect(base, receiver);
+    receiver->m_lPotentialLightListChange = 2;
+    base->LightNotifyPotentialDetachment(true);
+    ASSERT_EQ(base->m_lPotentialLightListChange, 1u);
+    ASSERT_EQ(receiver->m_lPotentialLightListChange, 3u);
+    receiver->m_lControl &= ~ZCUPDATELIGHT;
+    light->SetLightAttributeChanged(false);
+
+    light->Activate(false);
+
+    EXPECT_EQ(base->m_lPotentialLightListChange, 0u);
+    EXPECT_EQ(receiver->m_lPotentialLightListChange, 2u);
+    EXPECT_NE(base->Control() & ZCINACTIVE, 0u);
+    EXPECT_TRUE(light->LightAttributeChanged());
+    EXPECT_NE(receiver->Control() & ZCUPDATELIGHT, 0u);
+    light->Activate(false);
+    EXPECT_EQ(receiver->m_lPotentialLightListChange, 2u);
+}
+
+TEST_F(LightEntityAdjacencyTest, ExcludeListStoresCountAndEverySortedReference)
+{
+    auto* light = MakeLight();
+    auto* first = MakeLight();
+    auto* second = MakeLight();
+    auto* third = MakeLight();
+    ASSERT_NE(light, nullptr);
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+    ASSERT_NE(third, nullptr);
+    std::array<ZREF, 3> refs{first->GetRef(), second->GetRef(), third->GetRef()};
+    std::sort(refs.begin(), refs.end());
+    REFTAB32 excluded;
+    for (auto it = refs.rbegin(); it != refs.rend(); ++it)
+        excluded.Add(*it);
+
+    // Exercises the final word beyond the old 4 * Count() + 1 byte allocation.
+    light->SetExcludeList(excluded);
+
+    ASSERT_NE(light->m_pExcludeList, nullptr);
+    ASSERT_EQ(light->m_pExcludeList[0], refs.size());
+    for (uint32_t i = 0; i < refs.size(); ++i)
+    {
+        EXPECT_EQ(light->m_pExcludeList[i + 1], refs[i]);
+        EXPECT_TRUE(light->IsGeomExcluded(refs[i]));
+    }
+    EXPECT_FALSE(light->IsGeomExcluded(light->GetRef()));
 }
 
 TEST_F(LightAdjacencyTest, CatchAndWorkBuffersHavePc512WordSpacing)

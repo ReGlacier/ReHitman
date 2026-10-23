@@ -59,7 +59,22 @@ namespace Glacier
     bool ZActionGetItem::CallBack()
     {
         ZASSERT(m_pItem);
-        m_pHand->AttachItem(m_pActor, m_pItem->GetRef());
+        const ZREF itemRef = m_pItem->GetRef();
+
+        ZIKCALLBACK callback{};
+        callback.lCallBackId = -1;
+        m_pHand->Remove(m_pActor, 0.0f, callback);
+
+        if (auto* previousItem = m_pHand->GetItem())
+        {
+            ZASSERT(previousItem->GetItemTemplate()->GetItemSize() == eITEMSIZE_SMALL);
+            m_pActor->AttachItemToHand(m_pHand, 0);
+            previousItem->SetState(IS_HIDE, nullptr);
+        }
+
+        m_pActor->AttachItemToHand(m_pHand, itemRef);
+        m_pItem->SetState(IS_SHOW, nullptr);
+        m_pItem->SetState(eIS_NORMAL, nullptr);
         return true;
     }
 

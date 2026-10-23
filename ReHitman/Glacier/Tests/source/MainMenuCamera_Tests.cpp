@@ -1031,6 +1031,103 @@ TEST_F(MainMenuCameraTest, AlreadyPresentButInactiveSelectionIsActivatedUncondit
     ExpectOverlays(1);
 }
 
+TEST_F(MainMenuCameraTest, ConsoleCameraFourSeparatesRendererRegistrationFromRealViewMembership)
+{
+    ScopedLookupViews views;
+    auto* first = views.Add(0);
+    auto* scope = views.Add(1);
+    auto* logo = views.Add(2);
+    ScopedValue<ZRender*> renderer(SysInterface().WindowFirst, &views.Renderer);
+    ScopedValue<IView*> firstBinding(Menu->m_pView1, first);
+    ScopedValue<IView*> scopeBinding(Menu->m_pView2, scope);
+    ScopedValue<IView*> logoBinding(Menu->m_pView3, logo);
+    ZCAMERA* cameras[7]{Cameras[0], Cameras[1], Cameras[2]};
+    for (int i = 3; i < 7; ++i)
+    {
+        cameras[i] = Make<ZCAMERA>("additional menu camera");
+        cameras[i]->CameraCon &= ~0x20;
+        Menu->m_rtCameras.Add(cameras[i]->GetRef());
+    }
+    for (auto* camera : cameras)
+        ASSERT_NE(views.Renderer.GetCameraList()->AddSort(camera->GetRef(), 0, 0), nullptr);
+    first->AddCamera(cameras[0]);
+    cameras[0]->ActivateCam();
+    Menu->m_pAnimCamera = cameras[0];
+    scope->AddCamera(ScopeCamera);
+    logo->AddCamera(LogoCamera);
+    ASSERT_NE(views.Renderer.GetCameraList()->AddSort(ScopeCamera->GetRef(), 0, 0), nullptr);
+    ASSERT_NE(views.Renderer.GetCameraList()->AddSort(LogoCamera->GetRef(), 0, 0), nullptr);
+    const auto com = ComState();
+
+    EXPECT_NE(Run("MainMenuCamera 4").find("activated index 4"), std::string::npos);
+
+    EXPECT_EQ(Menu->m_pAnimCamera, cameras[4]);
+    ASSERT_EQ(first->m_Cameras.Count(), 1u);
+    EXPECT_EQ(first->GetCamera(0), cameras[4]);
+    for (int i = 0; i < 7; ++i)
+    {
+        EXPECT_EQ(cameras[i]->IsActive(), i == 4);
+        if (i != 4)
+            EXPECT_FALSE(views.Renderer.ChkCamera(cameras[i]));
+    }
+    EXPECT_TRUE(views.Renderer.ChkCamera(cameras[4]));
+    EXPECT_EQ(scope->GetCamera(0), ScopeCamera);
+    EXPECT_EQ(logo->GetCamera(0), LogoCamera);
+    EXPECT_TRUE(views.Renderer.ChkCamera(ScopeCamera));
+    EXPECT_TRUE(views.Renderer.ChkCamera(LogoCamera));
+    EXPECT_EQ(ComState(), com);
+    ASSERT_TRUE(Menu->SetDebugCamera(4));
+    ASSERT_EQ(first->m_Cameras.Count(), 1u);
+    ASSERT_TRUE(Menu->SetDebugCamera(0));
+    EXPECT_EQ(first->GetCamera(0), cameras[0]);
+    EXPECT_EQ(first->m_Cameras.Count(), 1u);
+}
+
+TEST_F(MainMenuCameraTest, RegisteredInactiveCamerasCanBeRemovedWithAnEmptyRealMenuView)
+{
+    ScopedLookupViews views;
+    auto* first = views.Add(0);
+    ScopedValue<ZRender*> renderer(SysInterface().WindowFirst, &views.Renderer);
+    ScopedValue<IView*> firstBinding(Menu->m_pView1, first);
+    for (auto* camera : Cameras)
+        ASSERT_NE(views.Renderer.GetCameraList()->AddSort(camera->GetRef(), 0, 0), nullptr);
+    ASSERT_EQ(first->m_Cameras.Count(), 0u);
+
+    ASSERT_TRUE(Menu->SetDebugCamera(2));
+
+    EXPECT_EQ(first->m_Cameras.Count(), 1u);
+    EXPECT_EQ(first->GetCamera(0), Cameras[2]);
+    EXPECT_FALSE(views.Renderer.ChkCamera(Cameras[0]));
+    EXPECT_FALSE(views.Renderer.ChkCamera(Cameras[1]));
+    EXPECT_TRUE(views.Renderer.ChkCamera(Cameras[2]));
+}
+
+TEST_F(MainMenuCameraTest, DebugCameraRemovalDoesNotTargetTheWildcardViewInsteadOfTheMenuView)
+{
+    ScopedLookupViews views;
+    auto* unrelated = views.Add(17);
+    auto* first = views.Add(0);
+    ScopedValue<ZRender*> renderer(SysInterface().WindowFirst, &views.Renderer);
+    ScopedValue<IView*> firstBinding(Menu->m_pView1, first);
+    unrelated->AddCamera(OtherCamera);
+    first->AddCamera(Cameras[0]);
+    first->AddCamera(Cameras[0]);
+    ASSERT_NE(views.Renderer.GetCameraList()->AddSort(Cameras[0]->GetRef(), 0, 0), nullptr);
+    ASSERT_NE(views.Renderer.GetCameraList()->AddSort(Cameras[1]->GetRef(), 0, 0), nullptr);
+    ASSERT_NE(views.Renderer.GetCameraList()->AddSort(OtherCamera->GetRef(), 0, 0), nullptr);
+    ASSERT_EQ(views.Renderer.FindView(0), unrelated);
+
+    ASSERT_TRUE(Menu->SetDebugCamera(2));
+
+    EXPECT_EQ(first->m_Cameras.Count(), 1u);
+    EXPECT_EQ(first->GetCamera(0), Cameras[2]);
+    EXPECT_EQ(unrelated->m_Cameras.Count(), 1u);
+    EXPECT_EQ(unrelated->GetCamera(0), OtherCamera);
+    EXPECT_TRUE(views.Renderer.ChkCamera(OtherCamera));
+    EXPECT_FALSE(views.Renderer.ChkCamera(Cameras[0]));
+    EXPECT_FALSE(views.Renderer.ChkCamera(Cameras[1]));
+}
+
 TEST_F(MainMenuCameraTest, SwitchingRemovesEveryOtherLoadedCameraIncludingDuplicates)
 {
     ScopedViews views(*Menu);

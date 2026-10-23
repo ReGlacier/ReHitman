@@ -474,9 +474,11 @@ namespace Glacier
             m_bUseMouse = std::clamp(std::atoi(pszValue), 0, 1) != 0;
         }
 
-        if (g_pSysInterface->GetOption("EnableCheats", nullptr))
+        if (g_pSysInterface->GetOption("EnableCheats", &pszValue))
         {
-            m_bCheatsEnabled = false;
+            // DronCode: In original PC build this code is different. It's just assign false in any case
+            //           For ReHitman I'd like to recover original code and make this option works
+            m_bCheatsEnabled = std::clamp(std::atoi(pszValue), 0, 1) != 0;
         }
 
         std::strcpy(key, "ControlModePlayer0");

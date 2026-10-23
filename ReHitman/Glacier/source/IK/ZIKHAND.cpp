@@ -39,11 +39,9 @@ namespace Glacier
 
     ZREF ZIKHAND::AttachItem(ZIKLNKOBJ* pLnkObj, ZREF rItem)
     {
+        // PC 0x51B430: reattaching the current nonzero item is a no-op.
         if (rItem && rItem == m_HandInfo.m_rItem)
-        {
-            ZERROR("NOTIFY: ZIKHAND::AttachItem tried to attach same item twice!");
             return m_HandInfo.m_rItem;
-        }
 
         auto* pItem = reinterpret_cast<ZItem*>(ZGEOM::RefToPtr(rItem));
         if (pItem)

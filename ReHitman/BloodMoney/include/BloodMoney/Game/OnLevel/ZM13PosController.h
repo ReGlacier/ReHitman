@@ -1,51 +1,29 @@
 #pragma once
 
-#include <Glacier/ReGlacier.h>
-#include <Glacier/GlacierFWD.h>
 #include <Glacier/CBaseEvent.h>
 #include <Glacier/Geom/ZGEOM.h>
-
+#include <Glacier/Runtime/Macro.h>
 
 namespace Hitman
 {
     class ZM13PosController : public Glacier::CBaseEvent<Glacier::ZGEOM>
     {
     public:
-        // vtbl
-        // methods
-        void AddActor(Glacier::ZGEOM* pActor)
-        {
-            for (int i = 0; i < m_iNrOfActors; ++i)
-            {
-                if (m_aActors[i] == pActor)
-                    return;
-            }
+        DECLARE_ROUT_CLASS(ZM13PosController);
 
-            if (m_iNrOfActors < 10)
-                m_aActors[m_iNrOfActors++] = pActor;
-        }
+        ZM13PosController();
+        ~ZM13PosController() override;
+        const Glacier::RTP::ZPropertyInfo& GetProperties() const override;
 
-        void RemoveActor(Glacier::ZGEOM* pActor)
-        {
-            for (int i = 0; i < m_iNrOfActors; ++i)
-            {
-                if (m_aActors[i] != pActor)
-                    continue;
+        void AddActor(Glacier::ZGEOM* actor);
+        void RemoveActor(Glacier::ZGEOM* actor);
+        void AdjustPosToPathfinder(Glacier::ZVector3& position);
+        void GetPosition(Glacier::ZGEOM* actor, Glacier::ZVector3& position);
 
-                m_aActors[i] = nullptr;
-                --m_iNrOfActors;
-                if (m_iNrOfActors > 0 && i != m_iNrOfActors)
-                {
-                    m_aActors[i] = m_aActors[m_iNrOfActors];
-                    m_aActors[m_iNrOfActors] = nullptr;
-                }
-                return;
-            }
-        }
-
-        // data
         Glacier::ZGEOM* m_aActors[10];
         int m_iNrOfActors;
-    }; // Size 0x5C
+    };
     RE_VERIFY_SIZE(ZM13PosController, 0x5C);
+    RE_VERIFY_OFFSET(ZM13PosController, m_aActors, 0x30);
+    RE_VERIFY_OFFSET(ZM13PosController, m_iNrOfActors, 0x58);
 }

@@ -106,6 +106,7 @@ namespace Glacier::RTP
         extern tVirtualTable<ZDataProperty<ZBaseGeom*[2]>> Data_ZBaseGeom_ptr_2;
         extern tVirtualTable<ZDataProperty<ZROOM*>> Data_ZROOM_ptr;
         extern tVirtualTable<ZDataProperty<ZGEOM*>> Data_ZGEOM_ptr;
+        extern tVirtualTable<ZDataProperty<ZGEOM*[10]>> Data_ZGEOM_ptr_10;
         extern tVirtualTable<ZDataProperty<ZIKLNKOBJ*>> Data_ZIKLNKOBJ_ptr;
         extern tVirtualTable<ZDataProperty<ZParticleEmitter*>> Data_ZParticleEmitter_ptr;
         extern tVirtualTable<ZDataProperty<Animation::Header*>> Data_Animation_Header_ptr;

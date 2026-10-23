@@ -19,6 +19,7 @@
 #include <Glacier/Geom/ZGROUP.h>
 #include <Glacier/Geom/ZROOM.h>
 #include <Glacier/IK/ZBoneModifyBase.h>
+#include <Glacier/Physics/CRagdoll2.h>
 #include <Glacier/Locomotion/ZFollowPath.h>
 #include <Glacier/Locomotion/ZMoveSets.h>
 #include <Glacier/Locomotion/ZSet.h>
@@ -39,6 +40,7 @@
 #include <cstring>
 #include <type_traits>
 #include <initializer_list>
+#include <utility>
 #include <vector>
 
 namespace
@@ -746,6 +748,301 @@ namespace
         WheelGame* Game = nullptr;
         CConfiguration* Configuration = nullptr;
     };
+
+    class ActorPoseProbe final : public ZHM3Actor
+    {
+    public:
+        using ZHM3Actor::ZHM3Actor;
+        bool IsDead() const override { ++DeadQueries; return Dead; }
+        bool Dead = false;
+        mutable unsigned DeadQueries = 0;
+    };
+
+    class ActorPoseIKTest : public ScopeZoneWheelTest
+    {
+    protected:
+        void SetUp() override
+        {
+            // PC 0x63C2F0 calls Initialize; 0x6322A0 resets the shared animation flag.
+            // Save before construction and restore only after the actor has been destroyed.
+            PreviousInitialized = ZHM3Actor::bInitializedStaticAnimsZHM3Actor;
+            PreviousSpeechTime = ZHM3Actor::m_TimeOfLastAnyActorSpeech;
+            std::memcpy(PreviousMoodIds, ZHM3Actor::m_MoodPoseIds, sizeof(PreviousMoodIds));
+            PreviousDecalLookup = lDecalLookup;
+            ScopeZoneWheelTest::SetUp();
+            SysInterface().SRand(0, __FILE__, __LINE__);
+            Actor = Geom<ActorPoseProbe>("PC actor pose probe");
+            OriginalModifier = Actor->m_pBoneModify;
+            Actor->m_Model = &Model;
+            Actor->m_pBoneModify = nullptr;
+            Actor->m_pPoseAnim = nullptr;
+            Actor->m_LoadSaveMask = 0;
+            Actor->m_Mood = 0;
+            Actor->m_MoodScale = 0.0f;
+            Actor->m_BlinkCycle = 1.0f;
+            Actor->m_bBlinkingDisabled = true;
+            Model.m_State = &State;
+            Model.m_Animated = true;
+            Model.m_FaceAnimated = false;
+            SysInterface().DeltaFrameTime = 0.0f;
+            // Initialize consumes random numbers; restart the expected test sequence afterward.
+            SysInterface().SRand(0, __FILE__, __LINE__);
+            for (auto& index : Lookup) index = 127;
+            for (int i = 0; i < 23; ++i)
+            {
+                ZHM3Actor::m_MoodPoseIds[i] = 30 + i;
+                Lookup[30 + i] = static_cast<int16_t>(1 + (i * 7) % 23);
+            }
+            ResetWeights();
+        }
+        void TearDown() override
+        {
+            Actor->m_pBoneModify = OriginalModifier;
+            if (Modifier) Modifier->m_pRagdoll = nullptr;
+            ZUniMemory::Delete(Ragdoll);
+            ZUniMemory::Delete(Modifier);
+            ScopeZoneWheelTest::TearDown();
+            std::memcpy(ZHM3Actor::m_MoodPoseIds, PreviousMoodIds, sizeof(PreviousMoodIds));
+            ZHM3Actor::m_TimeOfLastAnyActorSpeech = PreviousSpeechTime;
+            ZHM3Actor::bInitializedStaticAnimsZHM3Actor = PreviousInitialized;
+            lDecalLookup = PreviousDecalLookup;
+        }
+        void ResetWeights()
+        {
+            for (float& weight : Weights) weight = -1.25f;
+        }
+        int Slot(int moodPose) const { return Lookup[ZHM3Actor::m_MoodPoseIds[moodPose]]; }
+        void ExpectWeights(std::initializer_list<std::pair<int, float>> changed)
+        {
+            float expected[128];
+            for (float& weight : expected) weight = -1.25f;
+            for (const auto& pose : changed) expected[Slot(pose.first)] = pose.second;
+            for (int i = 0; i < 128; ++i)
+                EXPECT_NEAR(Weights[i], expected[i], 0.000001f) << "pose slot " << i;
+        }
+        void AttachRagdoll()
+        {
+            Modifier = ZUniMemory::New<ZBoneModifyBase>(1);
+            Ragdoll = ZUniMemory::New<CRagdoll2>(true);
+            Ragdoll->m_bActive = true;
+            Modifier->m_pRagdoll = Ragdoll;
+            Actor->m_pBoneModify = Modifier;
+        }
+        ActorPoseProbe* Actor = nullptr;
+        Animation::Model Model;
+        ZHumanState State;
+        float Weights[128];
+        int16_t Lookup[128];
+        ZBoneModifyBase* OriginalModifier = nullptr;
+        ZBoneModifyBase* Modifier = nullptr;
+        CRagdoll2* Ragdoll = nullptr;
+        int32_t PreviousMoodIds[23];
+        int32_t PreviousDecalLookup = 0;
+        float PreviousSpeechTime = 0.0f;
+        bool PreviousInitialized = false;
+    };
+}
+
+TEST_F(ActorPoseIKTest, InactiveLocalStateIKWritesOnlyPCSentinelsAndClearsShieldWeight)
+{
+    ASSERT_EQ(g_pGameData, nullptr); // The inactive PC branch must not consult the player.
+    Model.m_PelvisPlacement.m_Quat = {0.125f, 0.25f, 0.375f, 0.5f};
+    Model.m_PelvisPlacement.m_Pos = {11.0f, 13.0f, 17.0f};
+    Model.m_PelvisPlacementWeight = 0.75f;
+    Actor->m_HumanShieldWeight = 0.625f;
+    Actor->m_LoadSaveMask = 0xA3FFu; // Adjacent bits set, but human-shield bit 0x400 clear.
+    const ZHumanState before = State;
+
+    Actor->LocalStateIK();
+
+    // PC 0x63BCD2..0x63BCE9: writes Model+0x260, Model+0x270 and actor+0x9E0 only.
+    EXPECT_FLOAT_EQ(Model.m_PelvisPlacement.m_Quat.i, -2.0f);
+    EXPECT_FLOAT_EQ(Model.m_PelvisPlacement.m_Quat.j, 0.25f);
+    EXPECT_FLOAT_EQ(Model.m_PelvisPlacement.m_Quat.k, 0.375f);
+    EXPECT_FLOAT_EQ(Model.m_PelvisPlacement.m_Quat.w, 0.5f);
+    EXPECT_EQ(Model.m_PelvisPlacement.m_Pos, ZVector3(-2.0f, 13.0f, 17.0f));
+    EXPECT_FLOAT_EQ(Model.m_PelvisPlacementWeight, 0.75f);
+    EXPECT_FLOAT_EQ(Actor->m_HumanShieldWeight, 0.0f);
+    EXPECT_EQ(Actor->m_LoadSaveMask, 0xA3FFu);
+    EXPECT_EQ(std::memcmp(&State, &before, sizeof(State)), 0);
+}
+
+TEST_F(ActorPoseIKTest, FixedMoodPalettesUsePCWeightsAndNonIdentityPoseLookup)
+{
+    // PC jump table 0x637044: moods 2/7 differ from the corroborating iOS body.
+    Actor->m_Mood = 2;
+    Actor->GetPoseEffects(Weights, Lookup);
+    ExpectWeights({{9, 0.3f}, {10, 0.4f}, {15, 0.35f}});
+    ResetWeights();
+    Actor->m_Mood = 7;
+    Actor->GetPoseEffects(Weights, Lookup);
+    ExpectWeights({{9, 0.35f}, {21, 0.25f}, {10, 0.35f}});
+    ResetWeights();
+    Actor->m_Mood = 15;
+    Actor->GetPoseEffects(Weights, Lookup);
+    ExpectWeights({{17, 0.5f}, {16, 0.25f}, {18, 0.5f}});
+}
+
+TEST_F(ActorPoseIKTest, FixedPaletteSkipsBoth127SentinelsButWritesSlotZero)
+{
+    Actor->m_Mood = 2;
+    ZHM3Actor::m_MoodPoseIds[9] = 127;
+    Lookup[ZHM3Actor::m_MoodPoseIds[10]] = 127;
+    Lookup[ZHM3Actor::m_MoodPoseIds[15]] = 0;
+
+    Actor->GetPoseEffects(Weights, Lookup);
+
+    // PC 0x636D60 checks equality with 127, not index > 0 or index != -1.
+    ExpectWeights({{15, 0.35f}});
+}
+
+TEST_F(ActorPoseIKTest, ScaledMoodsRampAtHalfDeltaClampAtPointThreeAndDoNotWriteSlotZero)
+{
+    Actor->m_Mood = 3;
+    Actor->m_MoodScale = 0.25f;
+    SysInterface().DeltaFrameTime = 0.0625f;
+    Actor->GetPoseEffects(Weights, Lookup);
+    EXPECT_FLOAT_EQ(Actor->m_MoodScale, 0.28125f);
+    ExpectWeights({{5, 0.28125f}});
+
+    ResetWeights();
+    Actor->GetPoseEffects(Weights, Lookup);
+    EXPECT_FLOAT_EQ(Actor->m_MoodScale, 0.3f);
+    ExpectWeights({{5, 0.3f}});
+
+    ResetWeights();
+    Lookup[ZHM3Actor::m_MoodPoseIds[5]] = 0;
+    Actor->GetPoseEffects(Weights, Lookup);
+    ExpectWeights({}); // PC 0x636CA9 requires >0 for the scaled assignment.
+}
+
+TEST_F(ActorPoseIKTest, BlinkTraversesPCOpenPlateauAndClosingSegments)
+{
+    Actor->m_bBlinkingDisabled = false;
+    // PC 0x636BA8..0x636C17: .3/.2/.1 breakpoints, gain 10, final amplitude .4.
+    const float cycles[] = {0.35f, 0.25f, 0.15f, 0.05f};
+    const float golden[] = {0.0f, 0.2f, 0.4f, 0.2f};
+    for (int i = 0; i < 4; ++i)
+    {
+        SCOPED_TRACE(cycles[i]);
+        ResetWeights();
+        Actor->m_BlinkCycle = cycles[i];
+        Actor->GetPoseEffects(Weights, Lookup);
+        EXPECT_FLOAT_EQ(Actor->m_BlinkCycle, cycles[i]);
+        ExpectWeights({{0, golden[i]}});
+    }
+    ResetWeights();
+    Actor->m_BlinkCycle = 0.28125f;
+    SysInterface().DeltaFrameTime = 0.03125f;
+    Actor->GetPoseEffects(Weights, Lookup);
+    EXPECT_FLOAT_EQ(Actor->m_BlinkCycle, 0.25f);
+    ExpectWeights({{0, 0.2f}});
+}
+
+TEST_F(ActorPoseIKTest, ExpiredBlinkReseedsOnlyAfterConstructionAndStartsOpen)
+{
+    Actor->m_bBlinkingDisabled = false;
+    Actor->m_BlinkCycle = 0.0f;
+    SysInterface().DeltaFrameTime = 0.125f;
+    SysInterface().SRand(0, __FILE__, __LINE__);
+
+    Actor->GetPoseEffects(Weights, Lookup);
+
+    // PC 0x636B7B..0x636BA6: FRand*4 + .7; seed 0's first Rand is zero.
+    EXPECT_FLOAT_EQ(Actor->m_BlinkCycle, 0.7f);
+    ExpectWeights({{0, 0.0f}});
+}
+
+TEST_F(ActorPoseIKTest, AnimationDeathDisableAndMissingBlinkGatesRetainUntouchedState)
+{
+    SysInterface().DeltaFrameTime = 0.125f;
+    for (int gate = 0; gate < 6; ++gate)
+    {
+        SCOPED_TRACE(gate);
+        ResetWeights();
+        Model.m_Animated = gate != 0;
+        Model.m_FaceAnimated = gate == 1;
+        Actor->Dead = gate == 2;
+        Actor->DeadQueries = 0;
+        Actor->m_bBlinkingDisabled = gate == 3;
+        Actor->m_BlinkCycle = 0.25f;
+        Actor->m_MoodScale = 0.125f;
+        ZHM3Actor::m_MoodPoseIds[0] = gate == 5 ? 127 : 30;
+        Lookup[30] = gate == 4 ? 0 : 1;
+
+        Actor->GetPoseEffects(Weights, Lookup);
+
+        ExpectWeights({});
+        EXPECT_FLOAT_EQ(Actor->m_BlinkCycle, 0.25f);
+        EXPECT_FLOAT_EQ(Actor->m_MoodScale, gate < 2 ? 0.125f : 0.1875f);
+        EXPECT_EQ(Actor->DeadQueries, gate < 2 ? 0u : 1u);
+    }
+}
+
+TEST_F(ActorPoseIKTest, PoseAnimationSuppressesMoodOverlayButNotBlink)
+{
+    Actor->m_pPoseAnim = ZUniMemory::New<ZPoseAnim>();
+    Actor->m_pPoseAnim->SetCount(0);
+    Actor->m_pPoseAnim->SetStartCount(0);
+    Actor->m_bBlinkingDisabled = false;
+    Actor->m_BlinkCycle = 0.15f;
+    Actor->m_Mood = 7;
+
+    Actor->GetPoseEffects(Weights, Lookup);
+
+    // PC 0x636C1A tests the pose-animation pointer only after blink processing.
+    ExpectWeights({{0, 0.4f}});
+}
+
+TEST_F(ActorPoseIKTest, ActiveRagdollUsesAllFourPCPalettesWithoutNormalAnimationGates)
+{
+    AttachRagdoll();
+    Model.m_Animated = false;
+    Model.m_FaceAnimated = true;
+    SysInterface().DeltaFrameTime = 0.5f;
+    Actor->m_MoodScale = 0.125f;
+    Actor->m_BlinkCycle = 0.625f;
+    Actor->m_Mood = 16;
+    Actor->GetPoseEffects(Weights, Lookup);
+    ExpectWeights({{9, 0.2f}, {0, 0.3f}, {10, 0.2f}});
+    ResetWeights();
+    Actor->m_Mood = 17;
+    Actor->GetPoseEffects(Weights, Lookup);
+    ExpectWeights({{0, 0.4f}, {11, 0.25f}});
+    ResetWeights();
+    Actor->m_Mood = 18;
+    Actor->GetPoseEffects(Weights, Lookup);
+    ExpectWeights({{9, 0.15f}, {12, 0.3f}, {13, 0.2f}});
+    ResetWeights();
+    Actor->m_Mood = 19;
+    Actor->GetPoseEffects(Weights, Lookup);
+    ExpectWeights({{12, 0.3f}, {13, 0.2f}, {11, 0.25f}, {14, 0.25f}, {15, 0.15f}});
+    EXPECT_FLOAT_EQ(Actor->m_MoodScale, 0.125f);
+    EXPECT_FLOAT_EQ(Actor->m_BlinkCycle, 0.625f);
+    EXPECT_EQ(Actor->DeadQueries, 0u);
+}
+
+TEST_F(ActorPoseIKTest, RagdollChoosesPersistentMoodOnceAndInactiveRagdollReturnsToNormalPath)
+{
+    AttachRagdoll();
+    Actor->m_Mood = 2;
+    SysInterface().SRand(0, __FILE__, __LINE__);
+    Actor->GetPoseEffects(Weights, Lookup);
+    EXPECT_EQ(Actor->m_Mood, 16);
+    ExpectWeights({{9, 0.2f}, {0, 0.3f}, {10, 0.2f}});
+    const auto randomAfterChoice = SysInterface().m_lRandSeed;
+    ResetWeights();
+    Actor->GetPoseEffects(Weights, Lookup);
+    EXPECT_EQ(Actor->m_Mood, 16);
+    EXPECT_EQ(SysInterface().m_lRandSeed, randomAfterChoice);
+    ExpectWeights({{9, 0.2f}, {0, 0.3f}, {10, 0.2f}});
+
+    ResetWeights();
+    Ragdoll->m_bActive = false;
+    Actor->m_Mood = 2;
+    Actor->GetPoseEffects(Weights, Lookup);
+    ExpectWeights({{9, 0.3f}, {10, 0.4f}, {15, 0.35f}});
+    EXPECT_EQ(Actor->DeadQueries, 1u);
 }
 
 TEST_F(ScopeZoneWheelTest, ActorPostLoadInitializesPackedTemplateNamesBeforeSavedGameDeserialization)

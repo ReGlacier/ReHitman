@@ -82,10 +82,9 @@ namespace Glacier
 
     void ZScheduledEventList::Insert(ZScheduledEvent* pEvent)
     {
-        ZScheduledEvent* pFirst = First(); // Head of circular buffer
-    
-        if (pFirst)
+        if (m_pLast)
         {
+            ZScheduledEvent* pFirst = m_pLast->m_pNxt;
             m_pLast->m_pNxt = pEvent;
             m_pLast = pEvent;
             m_pLast->m_pNxt = pFirst; // Close circular buffer

@@ -33,6 +33,7 @@ namespace Hitman
         , m_OSD(nullptr)
         , m_Gui(nullptr)
         , m_IngameMap(nullptr)
+        , m_pClothTracker(nullptr)
         , m_Elevators(16, 0)
         , m_FriskGuards(16, 1)
         , m_ItemTemplates(16, 0)

@@ -32,6 +32,12 @@ namespace Glacier
             return _mm_min_ps(_mm_max_ps(value, _mm_setzero_ps()), _mm_set1_ps(1.0f));
         }
 
+        inline __m128 SaturateHQColor(const __m128 value)
+        {
+            // PC's final HQ clamp maps NaN to one; swapping min/max maps it to zero.
+            return _mm_max_ps(_mm_min_ps(value, _mm_set1_ps(1.0f)), _mm_setzero_ps());
+        }
+
         inline __m128 SmoothStep(const __m128 value)
         {
             return _mm_mul_ps(_mm_mul_ps(value, value), _mm_sub_ps(_mm_set1_ps(3.0f), _mm_add_ps(value, value)));
@@ -392,7 +398,12 @@ namespace Glacier
                     const __m128 x = _mm_sub_ps(_mm_load_ps(light.vPosX), _mm_loadu_ps(m_SSEArrays.aSrcPX + offset));
                     const __m128 y = _mm_sub_ps(_mm_load_ps(light.vPosY), _mm_loadu_ps(m_SSEArrays.aSrcPY + offset));
                     const __m128 z = _mm_sub_ps(_mm_load_ps(light.vPosZ), _mm_loadu_ps(m_SSEArrays.aSrcPZ + offset));
-                    const __m128 ndotl = _mm_max_ps(_mm_add_ps(_mm_add_ps(_mm_mul_ps(x, nx), _mm_mul_ps(y, ny)), _mm_mul_ps(z, nz)), zero);
+                    const __m128 dot = _mm_add_ps(_mm_add_ps(_mm_mul_ps(x, nx), _mm_mul_ps(y, ny)), _mm_mul_ps(z, nz));
+                    if (_mm_movemask_ps(dot) == 15)
+                    {
+                        continue;
+                    }
+                    const __m128 ndotl = _mm_max_ps(dot, zero);
                     __m128 lx = x;
                     __m128 ly = y;
                     __m128 lz = z;
@@ -401,20 +412,40 @@ namespace Glacier
                         lx = _mm_add_ps(_mm_add_ps(_mm_mul_ps(x, _mm_load_ps(light.vDirXAX)), _mm_mul_ps(y, _mm_load_ps(light.vDirXAY))), _mm_mul_ps(z, _mm_load_ps(light.vDirXAZ)));
                         ly = _mm_add_ps(_mm_add_ps(_mm_mul_ps(x, _mm_load_ps(light.vDirYAX)), _mm_mul_ps(y, _mm_load_ps(light.vDirYAY))), _mm_mul_ps(z, _mm_load_ps(light.vDirYAZ)));
                         lz = _mm_add_ps(_mm_add_ps(_mm_mul_ps(x, _mm_load_ps(light.vDirZAX)), _mm_mul_ps(y, _mm_load_ps(light.vDirZAY))), _mm_mul_ps(z, _mm_load_ps(light.vDirZAZ)));
+                        // PC rejects the entire SIMD group before the projector reciprocal.
+                        if (_mm_movemask_ps(lz) == 0)
+                        {
+                            continue;
+                        }
                     }
                     const __m128 invLength = _mm_rsqrt_ps(_mm_add_ps(_mm_add_ps(_mm_mul_ps(lx, lx), _mm_mul_ps(ly, ly)), _mm_mul_ps(lz, lz)));
-                    __m128 intensity = _mm_mul_ps(_mm_mul_ps(Saturate(_mm_mul_ps(_mm_sub_ps(_mm_load_ps(light.fFarRange), _mm_rcp_ps(invLength)), _mm_load_ps(light.fInvFarNear))), invLength), ndotl);
+                    const __m128 attenuation = _mm_mul_ps(_mm_sub_ps(_mm_load_ps(light.fFarRange), _mm_rcp_ps(invLength)), _mm_load_ps(light.fInvFarNear));
+                    if (_mm_movemask_ps(attenuation) == 15)
+                    {
+                        continue;
+                    }
+                    __m128 intensity = _mm_mul_ps(_mm_mul_ps(Saturate(attenuation), invLength), ndotl);
                     if (lightData.lType == 0u)
                     {
                         const __m128 angle = _mm_mul_ps(_mm_add_ps(_mm_add_ps(_mm_mul_ps(x, _mm_load_ps(light.vDirZAX)), _mm_mul_ps(y, _mm_load_ps(light.vDirZAY))), _mm_mul_ps(z, _mm_load_ps(light.vDirZAZ))), invLength);
-                        intensity = _mm_mul_ps(intensity, SmoothStep(Saturate(_mm_mul_ps(_mm_sub_ps(_mm_sub_ps(zero, angle), _mm_load_ps(light.fCosFallOff)), _mm_load_ps(light.fLConst1)))));
+                        const __m128 spot = _mm_mul_ps(_mm_sub_ps(_mm_sub_ps(zero, angle), _mm_load_ps(light.fCosFallOff)), _mm_load_ps(light.fLConst1));
+                        if (_mm_movemask_ps(spot) == 15)
+                        {
+                            continue;
+                        }
+                        intensity = _mm_mul_ps(intensity, SmoothStep(Saturate(spot)));
                     }
                     else if (lightData.lType == 2u)
                     {
                         const __m128 invZ = _mm_rcp_ps(lz);
-                        const __m128 u = Saturate(_mm_mul_ps(_mm_sub_ps(Abs(_mm_mul_ps(_mm_mul_ps(lx, _mm_load_ps(light.fScaleX)), invZ)), _mm_load_ps(light.hotpct)), _mm_load_ps(light.ihotpct)));
-                        const __m128 v = Saturate(_mm_mul_ps(_mm_sub_ps(Abs(_mm_mul_ps(_mm_mul_ps(ly, _mm_load_ps(light.fScaleY)), invZ)), _mm_load_ps(light.hotpct)), _mm_load_ps(light.ihotpct)));
-                        intensity = _mm_mul_ps(_mm_and_ps(intensity, _mm_cmple_ps(lz, zero)), SmoothStep(_mm_mul_ps(_mm_sub_ps(one, u), _mm_sub_ps(one, v))));
+                        const __m128 u = _mm_mul_ps(_mm_sub_ps(Abs(_mm_mul_ps(_mm_mul_ps(lx, _mm_load_ps(light.fScaleX)), invZ)), _mm_load_ps(light.hotpct)), _mm_load_ps(light.ihotpct));
+                        const __m128 v = _mm_mul_ps(_mm_sub_ps(Abs(_mm_mul_ps(_mm_mul_ps(ly, _mm_load_ps(light.fScaleY)), invZ)), _mm_load_ps(light.hotpct)), _mm_load_ps(light.ihotpct));
+                        if (_mm_movemask_ps(_mm_sub_ps(u, one)) == 0
+                            || _mm_movemask_ps(_mm_sub_ps(v, one)) == 0)
+                        {
+                            continue;
+                        }
+                        intensity = _mm_mul_ps(_mm_and_ps(intensity, _mm_cmple_ps(lz, zero)), SmoothStep(_mm_mul_ps(_mm_sub_ps(one, Saturate(u)), _mm_sub_ps(one, Saturate(v)))));
                     }
                     AddColor(red, green, blue, light, intensity);
                     if (!bAmbient)
@@ -518,22 +549,25 @@ namespace Glacier
             __m128 dz = _mm_loadu_ps(m_SSEArrays.aDirZ + offset);
             const __m128 length2 = _mm_add_ps(_mm_add_ps(_mm_mul_ps(dx, dx), _mm_mul_ps(dy, dy)), _mm_mul_ps(dz, dz));
             const __m128 nonZero = _mm_cmpneq_ps(length2, zero);
-            const __m128 invLength = _mm_and_ps(_mm_rsqrt_ps(length2), nonZero);
-            dx = _mm_mul_ps(dx, invLength);
-            dy = _mm_mul_ps(dy, invLength);
-            dz = _mm_mul_ps(dz, invLength);
-            _mm_storeu_ps(m_SSEArrays.aDirX + offset, dx);
-            _mm_storeu_ps(m_SSEArrays.aDirY + offset, dy);
-            _mm_storeu_ps(m_SSEArrays.aDirZ + offset, dz);
+            if (_mm_movemask_ps(nonZero) != 0)
+            {
+                const __m128 invLength = _mm_and_ps(_mm_rsqrt_ps(length2), nonZero);
+                dx = _mm_mul_ps(dx, invLength);
+                dy = _mm_mul_ps(dy, invLength);
+                dz = _mm_mul_ps(dz, invLength);
+                _mm_storeu_ps(m_SSEArrays.aDirX + offset, dx);
+                _mm_storeu_ps(m_SSEArrays.aDirY + offset, dy);
+                _mm_storeu_ps(m_SSEArrays.aDirZ + offset, dz);
 
-            const __m128 dot = _mm_add_ps(_mm_add_ps(_mm_mul_ps(dx, _mm_loadu_ps(m_SSEArrays.aSrcNX + offset)), _mm_mul_ps(dy, _mm_loadu_ps(m_SSEArrays.aSrcNY + offset))), _mm_mul_ps(dz, _mm_loadu_ps(m_SSEArrays.aSrcNZ + offset)));
-            const __m128 invDot = _mm_min_ps(_mm_and_ps(_mm_rcp_ps(dot), _mm_cmpneq_ps(dot, zero)), _mm_set1_ps(1000.0f));
-            _mm_storeu_ps(m_SSEArrays.aDstCR + offset, Saturate(_mm_mul_ps(_mm_mul_ps(_mm_loadu_ps(m_SSEArrays.aDstCR + offset), _mm_loadu_ps(m_SSEArrays.aSrcCR + offset)), invDot)));
-            _mm_storeu_ps(m_SSEArrays.aDstCG + offset, Saturate(_mm_mul_ps(_mm_mul_ps(_mm_loadu_ps(m_SSEArrays.aDstCG + offset), _mm_loadu_ps(m_SSEArrays.aSrcCG + offset)), invDot)));
-            _mm_storeu_ps(m_SSEArrays.aDstCB + offset, Saturate(_mm_mul_ps(_mm_mul_ps(_mm_loadu_ps(m_SSEArrays.aDstCB + offset), _mm_loadu_ps(m_SSEArrays.aSrcCB + offset)), invDot)));
-            _mm_storeu_ps(m_SSEArrays.aAmbCR + offset, Saturate(_mm_mul_ps(_mm_loadu_ps(m_SSEArrays.aAmbCR + offset), _mm_loadu_ps(m_SSEArrays.aSrcCR + offset))));
-            _mm_storeu_ps(m_SSEArrays.aAmbCG + offset, Saturate(_mm_mul_ps(_mm_loadu_ps(m_SSEArrays.aAmbCG + offset), _mm_loadu_ps(m_SSEArrays.aSrcCG + offset))));
-            _mm_storeu_ps(m_SSEArrays.aAmbCB + offset, Saturate(_mm_mul_ps(_mm_loadu_ps(m_SSEArrays.aAmbCB + offset), _mm_loadu_ps(m_SSEArrays.aSrcCB + offset))));
+                const __m128 dot = _mm_add_ps(_mm_add_ps(_mm_mul_ps(dx, _mm_loadu_ps(m_SSEArrays.aSrcNX + offset)), _mm_mul_ps(dy, _mm_loadu_ps(m_SSEArrays.aSrcNY + offset))), _mm_mul_ps(dz, _mm_loadu_ps(m_SSEArrays.aSrcNZ + offset)));
+                const __m128 invDot = _mm_min_ps(_mm_and_ps(_mm_rcp_ps(dot), _mm_cmpneq_ps(dot, zero)), _mm_set1_ps(1000.0f));
+                _mm_storeu_ps(m_SSEArrays.aDstCR + offset, SaturateHQColor(_mm_mul_ps(_mm_mul_ps(_mm_loadu_ps(m_SSEArrays.aDstCR + offset), _mm_loadu_ps(m_SSEArrays.aSrcCR + offset)), invDot)));
+                _mm_storeu_ps(m_SSEArrays.aDstCG + offset, SaturateHQColor(_mm_mul_ps(_mm_mul_ps(_mm_loadu_ps(m_SSEArrays.aDstCG + offset), _mm_loadu_ps(m_SSEArrays.aSrcCG + offset)), invDot)));
+                _mm_storeu_ps(m_SSEArrays.aDstCB + offset, SaturateHQColor(_mm_mul_ps(_mm_mul_ps(_mm_loadu_ps(m_SSEArrays.aDstCB + offset), _mm_loadu_ps(m_SSEArrays.aSrcCB + offset)), invDot)));
+            }
+            _mm_storeu_ps(m_SSEArrays.aAmbCR + offset, SaturateHQColor(_mm_mul_ps(_mm_loadu_ps(m_SSEArrays.aAmbCR + offset), _mm_loadu_ps(m_SSEArrays.aSrcCR + offset))));
+            _mm_storeu_ps(m_SSEArrays.aAmbCG + offset, SaturateHQColor(_mm_mul_ps(_mm_loadu_ps(m_SSEArrays.aAmbCG + offset), _mm_loadu_ps(m_SSEArrays.aSrcCG + offset))));
+            _mm_storeu_ps(m_SSEArrays.aAmbCB + offset, SaturateHQColor(_mm_mul_ps(_mm_loadu_ps(m_SSEArrays.aAmbCB + offset), _mm_loadu_ps(m_SSEArrays.aSrcCB + offset))));
         }
     }
 }

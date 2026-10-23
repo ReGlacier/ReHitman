@@ -49,6 +49,15 @@ namespace Glacier
             RE_ISBACKDROP           = 0x8000,
         };
 
+        // PC room-owned projection record consumed by binders 64..67 (0x491390).
+        struct STextureProjection
+        {
+            ZMat4x4 matrix;
+            uint32_t texture;
+            ZVector3 lightPosition;
+            uint32_t color;
+        };
+
         struct ZAttachedBaseGeom
         {
             ZBaseGeom* m_pBaseGeom;
@@ -79,6 +88,8 @@ namespace Glacier
         void* AllocateMemory(uint32_t lSize);
         void SetObjectToWorldMatrix(const ZMatrix& mMatrix);
         void CopyAttachedRenderStateFrom(const ZRenderEntry& pSource);
+        const STextureProjection* GetTextureProjection(uint32_t lIndex) const;
+        float GetTextureProjectionWeight(uint32_t lIndex) const;
         bool AddRenderEntryInstances(SRenderEntryInstance** pInstances, uint32_t lNumRenderEntryInstances);
         void InitRenderEntryInstance(SRenderEntryInstance *pRenderEntryInstance, uint8_t lLODMask, uint8_t lDrawDestination, uint32_t lFlags, uint32_t lBoneIndexMask);
         void AddToDrawChain(ZCmdList::ZCmd* pCmd, uint8_t lLODLevels, uint32_t lLayerMask, uint8_t lDrawDestination, uint8_t lTransparencyMask, bool bFirstPersonCamera);
@@ -104,6 +115,13 @@ namespace Glacier
         const SDrawArray* m_pDrawArray;                 // 0x7C. Verified by ZRenderDraw::AddRenderEntryArray & ZRenderEntryBones::SetRenderContext (PC). Name from XBox MiniNinjas PDB (there it is m_pDrawArray[2], PC keeps a single pointer)
     };
 
+    RE_VERIFY_SIZE(ZRenderEntry::STextureProjection, 0x54);
+    RE_VERIFY_OFFSET(ZRenderEntry::STextureProjection, matrix, 0x00);
+    RE_VERIFY_OFFSET(ZRenderEntry::STextureProjection, texture, 0x40);
+    RE_VERIFY_OFFSET(ZRenderEntry::STextureProjection, lightPosition, 0x44);
+    RE_VERIFY_OFFSET(ZRenderEntry::STextureProjection, color, 0x50);
+    RE_VERIFY_OFFSET(ZRenderEntry, m_lAttachedRenderState, 0x04);
+    RE_VERIFY_OFFSET(ZRenderEntry, m_lAttachedRenderStateSource, 0x18);
     RE_VERIFY_OFFSET(ZRenderEntry, m_unk14, 0x14);                    // PC sub_473BE0
     RE_VERIFY_OFFSET(ZRenderEntry, m_lLODLevelsActive, 0x28);         // Verified by ZRenderEntry::EndFrame (PC)
     RE_VERIFY_OFFSET(ZRenderEntry, m_lLODLevelsWanted, 0x29);

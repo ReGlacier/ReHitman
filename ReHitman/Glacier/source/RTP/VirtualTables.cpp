@@ -76,6 +76,7 @@ namespace Glacier::RTP
         void ExchangeValue(ISerializerStream& stream, const char* name, REFTAB*& value);
         void ExchangeValue(ISerializerStream& stream, const char* name, REFTAB32& value);
         void ExchangeValue(ISerializerStream& stream, const char* name, ZBaseGeom* (&value)[2]);
+        void ExchangeValue(ISerializerStream& stream, const char* name, ZGEOM* (&value)[10]);
 
         template <typename T>
         void ExchangeValue(ISerializerStream& stream, const char* name, ZBitfield<T>& value);
@@ -164,6 +165,39 @@ namespace Glacier::RTP
                 stream.Exchange(name, refName);
                 pEntry = ZBaseGeom::RefToPtr(g_pEngineData->GetREFByName(refName));
             }
+        }
+
+        void ExchangeValue(ISerializerStream& stream, const char* name, ZGEOM* (&value)[10])
+        {
+            stream.BeginArray(stream.GetToken(name), 10);
+            for (uint32_t i = 0; i < 10; ++i)
+            {
+                ZGEOM*& pEntry = value[i];
+
+                if (stream.TestStreamFilter(1u << ISerializerStream::CONTENT_SavedGame))
+                {
+                    uint32_t ref = pEntry ? pEntry->GetRef() : 0;
+                    stream.Exchange(name, ref);
+
+                    if (stream.IsLoading())
+                    {
+                        pEntry = ZGEOM::RefToPtr(ref);
+                    }
+
+                    continue;
+                }
+
+                if (stream.IsSaving())
+                {
+                    ZASSERT(false);
+                    continue;
+                }
+
+                const char* refName = nullptr;
+                stream.Exchange(name, refName);
+                pEntry = ZGEOM::RefToPtr(g_pEngineData->GetREFByName(refName));
+            }
+            stream.EndArray();
         }
 
         void ExchangeValue(ISerializerStream& stream, const char* name, ZMsg& value)
@@ -626,6 +660,7 @@ namespace Glacier::RTP
         tVirtualTable<ZDataProperty<ZBaseGeom*[2]>> Data_ZBaseGeom_ptr_2 = MakeDataTable<ZBaseGeom*[2]>();
         tVirtualTable<ZDataProperty<ZROOM*>> Data_ZROOM_ptr = MakeDataTable<ZROOM*>();
         tVirtualTable<ZDataProperty<ZGEOM*>> Data_ZGEOM_ptr = MakeDataTable<ZGEOM*>();
+        tVirtualTable<ZDataProperty<ZGEOM*[10]>> Data_ZGEOM_ptr_10 = MakeDataTable<ZGEOM*[10]>();
         tVirtualTable<ZDataProperty<ZIKLNKOBJ*>> Data_ZIKLNKOBJ_ptr = MakeDataTable<ZIKLNKOBJ*>();
         tVirtualTable<ZDataProperty<ZParticleEmitter*>> Data_ZParticleEmitter_ptr = MakeDataTable<ZParticleEmitter*>();
         tVirtualTable<ZDataProperty<Animation::Header*>> Data_Animation_Header_ptr = MakeDataTable<Animation::Header*>();

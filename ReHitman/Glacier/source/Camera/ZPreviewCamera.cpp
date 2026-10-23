@@ -4,7 +4,6 @@
 #include <Glacier/Debug/ZDebugInt.h>
 #include <Glacier/Physics/ZCollisionBase.h>
 #include <Glacier/Physics/SExtendedImpactInfo.h>
-#include <Glacier/Render/Debug/ZLocationMenu.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/Input/SysInput.h>
@@ -34,18 +33,13 @@ namespace Glacier
 
     void ZPreviewCamera::Init()
     {
+        // PC 0x535680: the retail build only validates the base geom here and
+        // returns it; it does not apply the location-menu position.  The PS2
+        // build applied the last stored location, but GetLastPosition leaves
+        // its output arrays untouched when the .cam file has no entries
+        // (m_lCount == 0), which moved the default camera to uninitialized
+        // coordinates.
         ZASSERT(m_pBaseGeom);
-
-        // PS2 0x2CE2B0: apply the last stored debug-menu location to the
-        // preview camera geom.
-        ZGEOM* pGeom = GetGeom();
-        if (g_pLocationMenu && pGeom)
-        {
-            float fTM[9];
-            float fPos[3];
-            g_pLocationMenu->GetLastPosition(fTM, fPos);
-            pGeom->SetRootTM(ZMat3x3(fTM), ZVector3(fPos[0], fPos[1], fPos[2]));
-        }
     }
 
     void ZPreviewCamera::FrameUpdate()

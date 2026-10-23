@@ -52,6 +52,15 @@ namespace Glacier
 
     namespace
     {
+        IDirect3DTexture9* GetShadowColorSlotTexture(const ZTextureBase& slot)
+        {
+            // PC 0x00489C90 and SharedResources store procedural textures in the first DWORD.
+            IDirect3DTexture9* texture = nullptr;
+            static_assert(sizeof(IDirect3DTexture9*) == sizeof(slot.m_usSize));
+            memcpy(&texture, &slot.m_usSize, sizeof(IDirect3DTexture9*));
+            return texture;
+        }
+
         // PC 0x007F6D68. Only display modes present in this table are exposed to the game.
         constexpr _GLC_RENDER_RESOLUTION kRenderResolutions[] =
         {
@@ -1640,7 +1649,7 @@ namespace Glacier
                     g_pd3dDevice->SetTexture(i, nullptr);
 
                 IDirect3DSurface9* pSurface = nullptr;
-                auto* pColorMap = reinterpret_cast<IDirect3DTexture9*>(g_texShadowMapColor[lPass].m_pUserData);
+                auto* pColorMap = GetShadowColorSlotTexture(g_texShadowMapColor[lPass]);
                 pColorMap->GetSurfaceLevel(0, &pSurface);
 
                 if (!g_bD3DViewportInited)
@@ -1665,7 +1674,7 @@ namespace Glacier
             if (lShadowMode == ZSharedResourcesD3D::SHADOWMODE_DEPTH)
             {
                 IDirect3DSurface9* pSurface = nullptr;
-                auto* pColorMap = reinterpret_cast<IDirect3DTexture9*>(g_texShadowMapColor[0].m_pUserData);
+                auto* pColorMap = GetShadowColorSlotTexture(g_texShadowMapColor[0]);
                 pColorMap->GetSurfaceLevel(0, &pSurface);
                 g_pd3dDevice->SetRenderTarget(0, pSurface);
                 pSurface->Release();

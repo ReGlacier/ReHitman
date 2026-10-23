@@ -1,5 +1,6 @@
 #include <BloodMoney/Engine/ZHM3Camera.h>
 #include <BloodMoney/Game/LevelControls/ZHM3LevelControl.h>
+#include <BloodMoney/Game/OnLevel/ZFurniture.h>
 #include <BloodMoney/Game/ZHitman3.h>
 #include <BloodMoney/Game/ZHM3Actor.h>
 #include <BloodMoney/Game/ZHM3GameData.h>
@@ -15,12 +16,17 @@
 #include <Glacier/Input/SysInput.h>
 #include <Glacier/Input/ZSysInput.h>
 #include <Glacier/Materials/BS_Runtime.h>
+#include <Glacier/PF4/ZData.h>
+#include <Glacier/Physics/COLI.h>
+#include <Glacier/Physics/ZCollisionWintel.h>
+#include <Glacier/ZEntityTracker.h>
 #include <Glacier/System/CConfiguration.h>
 #include <Glacier/ZMessageResolver.h>
 #include <Glacier/ZUniMemory.h>
 #include <Tests/EngineFixture.h>
 #include <cmath>
 #include <cstddef>
+#include <cstring>
 #include <limits>
 #include <type_traits>
 
@@ -155,7 +161,112 @@ namespace
     {
     public:
         using ZROOM::ZROOM;
-        bool ChkLineColi(COLI*, eGlobalTreeType, int32_t, int32_t, bool, bool) override { return false; }
+        bool ChkLineColi(COLI* coli, eGlobalTreeType, int32_t, int32_t, bool, bool) override
+        {
+            ++lineQueries;
+            if (!lineHit) return false;
+            // Non-const Vector3::operator* scales its receiver in place.
+            const ZVector3 direction = coli->ln;
+            coli->cp = coli->lp + direction * 0.25f;
+            EXPECT_EQ(coli->ln, direction);
+            coli->t = 0.25f;
+            coli->ColiRef = hitRef;
+            return true;
+        }
+        bool lineHit = false;
+        ZREF hitRef = 0;
+        int lineQueries = 0;
+    };
+
+    class ActorAuditFurniture final : public ZGEOM
+    {
+    public:
+        ActorAuditFurniture(const char* name, ZBaseGeom* base) : ZGEOM(name, base)
+        {
+            furniture.InitBaseConRout(&ZFurniture::ZFurniture_Producer.m_Data);
+            furniture.m_pBaseGeom = this;
+            furniture.m_iMaxNumUser = 1;
+        }
+        ~ActorAuditFurniture() override
+        {
+            // FindEvent lends this member; it was never attached to the owner's event list.
+            furniture.m_pBaseGeom = nullptr;
+        }
+        void CalcCenSize() override {}
+        ZEventBase* FindEvent(const char* name) const override
+        {
+            if (std::strcmp(name, "Furniture") == 0)
+                return const_cast<ZFurniture*>(&furniture);
+            return ZGEOM::FindEvent(name);
+        }
+        ZFurniture furniture;
+    };
+
+    class ActorAuditCollision final : public ZCollisionWintel
+    {
+    public:
+        ActorAuditCollision() : ZCollisionWintel(false) {}
+        uint32_t GetInnerRoomsLst(ZROOM** begin, ZROOM** end, const float*,
+            const float*, const float* size, bool includeBackdrop) override
+        {
+            EXPECT_EQ(end - begin, 16);
+            EXPECT_FLOAT_EQ(size[0], 1.0f);
+            EXPECT_FLOAT_EQ(size[1], 1.0f);
+            EXPECT_FLOAT_EQ(size[2], 1.0f);
+            EXPECT_FALSE(includeBackdrop);
+            begin[0] = room;
+            return 1;
+        }
+        uint32_t GetGeomsInBox(ZBaseGeom**, ZBaseGeom**, eGlobalTreeType,
+            const float*, const float*, const float*, int, bool, bool, bool) override
+        {
+            return 0;
+        }
+        ZROOM* room = nullptr;
+    };
+
+    class ActorAuditPathfinder final : public PF4::ZData
+    {
+    public:
+        int FindNodes(const PF4::ZLocation&, ZResult* results, int capacity,
+            float distance, int type) override
+        {
+            EXPECT_EQ(capacity, 32);
+            queryDistance = distance;
+            queryType = type;
+            if (!node) return 0;
+            results[0] = {0.0f, node};
+            return 1;
+        }
+        PF4::ZMetaNode* node = nullptr;
+        float queryDistance = 0.0f;
+        int queryType = -1;
+    };
+
+    class ActorAuditElevator final : public ZGEOM
+    {
+    public:
+        using ZGEOM::ZGEOM;
+        void CalcCenSize() override {}
+        void SendCommand(ZMSGID message, void* data, ZGEOM*) override
+        {
+            if (message == g_pEngineData->RegisterZMsg("GETELEVBOUND", 0, __FILE__, __LINE__))
+            {
+                ++boundsQueries;
+                *static_cast<ZGEOM**>(data) = bounds;
+            }
+            else if (message == g_pEngineData->RegisterZMsg("GetHatchGeom", 0, __FILE__, __LINE__))
+            {
+                ++hatchQueries;
+                *static_cast<ZREF*>(data) = hatch;
+            }
+            else
+                ADD_FAILURE() << "Unexpected elevator query: " << message;
+        }
+        ZGEOM* bounds = nullptr;
+        ZREF hatch = 0;
+        int boundsQueries = 0;
+        int hatchQueries = 0;
     };
 
     class RH4MovementIntegration : public Tests::EngineFixture
@@ -615,6 +726,195 @@ namespace
         EXPECT_FLOAT_EQ(hero->m_fCurrentTrailSize, 45.0f);
         EXPECT_FLOAT_EQ(hero->m_NextWaitTimeBloodTrails, 3.0f);
         EXPECT_FLOAT_EQ(hero->m_fMovementSpeedPrc, 0.6f);
+    }
+
+    // PC 0x63AE00 checks the movement flag before a missing door when the path exists.
+    TEST_F(RH4MovementIntegration, ActorDoorUsePreservesInactivePathStateWithoutCurrentDoor)
+    {
+        actor->m_Path.m_Size = 1;
+        actor->m_UseDoorInfo.m_CurrentDoorGeom = nullptr;
+        actor->m_UseDoorInfo.m_LastDoorPing = 1234;
+        actor->m_UseDoorInfo.m_LastDirectPathQuery = 5678;
+        actor->m_DoorMovementFlags &= ~1u;
+        actor->UpdateDoorUse();
+        EXPECT_EQ(actor->m_UseDoorInfo.m_LastDoorPing, 1234);
+        EXPECT_EQ(actor->m_UseDoorInfo.m_LastDirectPathQuery, 5678);
+        actor->m_Path.m_Size = 0;
+    }
+
+    TEST_F(RH4MovementIntegration, ActorDoorUseStillResetsEmptyPathWithMovementDisabled)
+    {
+        actor->m_Path.m_Size = 0;
+        actor->m_UseDoorInfo.m_CurrentDoorGeom = nullptr;
+        actor->m_UseDoorInfo.m_LastDoorPing = 1234;
+        actor->m_UseDoorInfo.m_LastDirectPathQuery = 5678;
+        actor->m_DoorMovementFlags &= ~1u;
+        actor->UpdateDoorUse();
+        EXPECT_EQ(actor->m_UseDoorInfo.m_LastDoorPing, 0);
+        EXPECT_EQ(actor->m_UseDoorInfo.m_LastDirectPathQuery, 0);
+    }
+
+    // PC 0x635EA0: the secondary test has a squared 30-unit tolerance (900).
+    TEST_F(RH4MovementIntegration, ActorShotPathIncludesConeEdgeToleranceButNotOutsideOrBehind)
+    {
+        ActorAuditPathfinder pathfinder;
+        ZEntityTracker tracker(&pathfinder);
+        MovementSaved<ZEntityTracker*> savedTracker(EngineData().m_pEntityTracker);
+        EngineData().m_pEntityTracker = &tracker;
+        auto* other = Make<MovementActor>("shot_path_actor");
+        other->m_ActorState = ZActor::ACTORSTATE_AWAKE;
+        PF4::ZMetaNode node;
+        node.m_Data = other;
+        pathfinder.node = &node;
+        actor->BaseGeom()->m_vPos.Reset();
+        struct Sample { float x, z; bool blocked; };
+        const Sample samples[]{{500.0f, 0.0f, true}, {500.0f, 40.0f, true},
+            {500.0f, 50.0f, false}, {-500.0f, 0.0f, false}};
+        for (const auto& sample : samples)
+        {
+            SCOPED_TRACE(testing::Message() << sample.x << ", " << sample.z);
+            other->BaseGeom()->m_vPos = {sample.x, 200.0f, sample.z};
+            ZVector3 direction{1000.0f, 47.0f, 0.0f};
+            EXPECT_EQ(actor->IsActorInShotPath(direction, 1.0f), sample.blocked);
+            ExpectVector(direction, {1.0f, 0.0f, 0.0f});
+            EXPECT_FLOAT_EQ(pathfinder.queryDistance, 1000.0f);
+            EXPECT_EQ(pathfinder.queryType, EngineData().m_pEntityTracker->ActorType());
+        }
+        other->BaseGeom()->m_vPos = {500.0f, 0.0f, 0.0f};
+        other->m_ActorState = ZActor::ACTORSTATE_SLEEPING;
+        ZVector3 direction{1000.0f, 0.0f, 0.0f};
+        EXPECT_FALSE(actor->IsActorInShotPath(direction, 1.0f));
+        node.m_Data = actor;
+        direction = {1000.0f, 0.0f, 0.0f};
+        EXPECT_FALSE(actor->IsActorInShotPath(direction, 1.0f));
+    }
+
+    // PC 0x6354F0 measures from lp + ln to cp, not from lp to cp.
+    TEST_F(RH4MovementIntegration, ActorBedApproachMeasuresCollisionFromRayEndpoint)
+    {
+        ActorAuditCollision collision;
+        MovementSaved<ZCollisionBase*> savedCollision(ZCollisionBase::s_pCollisionBase);
+        ZCollisionBase::s_pCollisionBase = &collision;
+        collision.room = root;
+        auto* bed = Make<ActorAuditFurniture>("approach_bed");
+        bed->furniture.m_iType = BED;
+        bed->BaseGeom()->m_vSize = {200.0f, 20.0f, 80.0f};
+        root->m_FurnitureList.Add(bed->GetRef());
+        root->lineHit = true;
+        root->hitRef = bed->GetRef();
+        actor->BaseGeom()->m_vPos.Reset();
+        for (bool mirrored : {false, true})
+        {
+            bed->furniture.m_iNumUsers = 0;
+            ZVector3 position, direction;
+            ASSERT_TRUE(actor->FindBedUse(position, direction, mirrored));
+            EXPECT_EQ(actor->m_pChair, bed);
+            EXPECT_NEAR(vlen(position), 225.0f, 0.001f);
+            EXPECT_NEAR(vlen(actor->m_vUseFurniture), 145.0f, 0.001f);
+            EXPECT_NEAR(vlen(direction), 1.0f, 0.00001f);
+        }
+        EXPECT_EQ(root->lineQueries, 2);
+        actor->m_pChair = nullptr;
+    }
+
+    TEST_F(RH4MovementIntegration, ActorBedApproachUsesSizeFallbackForMissOrDifferentHit)
+    {
+        ActorAuditCollision collision;
+        MovementSaved<ZCollisionBase*> savedCollision(ZCollisionBase::s_pCollisionBase);
+        ZCollisionBase::s_pCollisionBase = &collision;
+        collision.room = root;
+        auto* bed = Make<ActorAuditFurniture>("fallback_bed");
+        bed->furniture.m_iType = BED;
+        bed->BaseGeom()->m_vSize = {200.0f, 20.0f, 80.0f};
+        root->m_FurnitureList.Add(bed->GetRef());
+        root->hitRef = root->GetRef();
+        actor->BaseGeom()->m_vPos.Reset();
+        for (bool hit : {false, true})
+        {
+            root->lineHit = hit;
+            bed->furniture.m_iNumUsers = 0;
+            ZVector3 position, direction;
+            ASSERT_TRUE(actor->FindBedUse(position, direction, true));
+            EXPECT_NEAR(vlen(position), 210.0f, 0.001f);
+        }
+        actor->m_pChair = nullptr;
+    }
+
+    TEST_F(RH4MovementIntegration, ActorFurnitureSearchRejectsNegativeTypeBeforeReservingSeat)
+    {
+        ActorAuditCollision collision;
+        MovementSaved<ZCollisionBase*> savedCollision(ZCollisionBase::s_pCollisionBase);
+        ZCollisionBase::s_pCollisionBase = &collision;
+        collision.room = root;
+        auto* invalid = Make<ActorAuditFurniture>("invalid_furniture");
+        invalid->furniture.m_iType = static_cast<EFurnitureType>(-1);
+        root->m_FurnitureList.Add(invalid->GetRef());
+        ZVector3 position, direction;
+        bool barSeat = true;
+        EXPECT_FALSE(actor->FindFurnitureUse(position, direction, barSeat, 0, 0));
+        EXPECT_FALSE(barSeat);
+        EXPECT_EQ(actor->m_pChair, nullptr);
+        EXPECT_EQ(invalid->furniture.m_iNumUsers, 0);
+    }
+
+    TEST_F(RH4MovementIntegration, ActorBedSearchUsesInclusiveRadiusAndLastUnoccupiedTie)
+    {
+        ActorAuditCollision collision;
+        MovementSaved<ZCollisionBase*> savedCollision(ZCollisionBase::s_pCollisionBase);
+        ZCollisionBase::s_pCollisionBase = &collision;
+        collision.room = root;
+        auto* first = Make<ActorAuditFurniture>("first_bed");
+        auto* last = Make<ActorAuditFurniture>("last_bed");
+        auto* occupied = Make<ActorAuditFurniture>("occupied_bed");
+        for (auto* bed : {first, last, occupied})
+        {
+            bed->furniture.m_iType = BED;
+            root->m_FurnitureList.Add(bed->GetRef());
+        }
+        actor->BaseGeom()->m_vPos.Reset();
+        first->BaseGeom()->m_vPos = {400.0f, 0.0f, 0.0f};
+        last->BaseGeom()->m_vPos = {-400.0f, 0.0f, 0.0f};
+        occupied->furniture.m_iNumUsers = 1;
+        ZVector3 position, direction;
+        ASSERT_TRUE(actor->FindBedUse(position, direction, true));
+        EXPECT_EQ(actor->m_pChair, last);
+        EXPECT_EQ(first->furniture.m_iNumUsers, 0);
+        EXPECT_EQ(last->furniture.m_iNumUsers, 1);
+        actor->m_pChair = nullptr;
+    }
+
+    // PC 0x63B120/0x746230: GetHatchGeom adds height only without custom bounds.
+    TEST_F(RH4MovementIntegration, ActorElevatorHatchExtendsOnlyHeightWithoutCustomBounds)
+    {
+        auto* elevator = Make<ActorAuditElevator>("audit_elevator");
+        auto* bounds = Make<ZGROUP>("audit_elevator_bounds");
+        elevator->BaseGeom()->m_vSize = {100.0f, 50.0f, 100.0f};
+        bounds->BaseGeom()->m_vSize = {100.0f, 50.0f, 100.0f};
+        game->m_Elevators.Add(elevator->GetRef());
+        struct Sample { bool customBounds, hatch; ZVector3 position; bool inside; };
+        const Sample samples[]{
+            {false, false, {0.0f, 175.0f, 0.0f}, false},
+            {false, true, {0.0f, 175.0f, 0.0f}, true},
+            {false, true, {150.0f, 50.0f, 0.0f}, false},
+            {false, true, {0.0f, 50.0f, 150.0f}, false},
+            {true, true, {0.0f, 125.0f, 0.0f}, false},
+            {true, true, {0.0f, 75.0f, 0.0f}, true}};
+        for (const auto& sample : samples)
+        {
+            SCOPED_TRACE(testing::Message() << sample.customBounds << ", " << sample.hatch
+                << ", " << sample.position.x << ", " << sample.position.y << ", " << sample.position.z);
+            elevator->bounds = sample.customBounds ? bounds : nullptr;
+            elevator->hatch = sample.hatch ? 123u : 0u;
+            actor->BaseGeom()->m_vPos = sample.position;
+            actor->m_rContainingElevator = 0;
+            actor->m_sActorElevatorInfo.eAEState = AE_MOVE_INSIDEELEVATOR;
+            actor->m_ExtraFlags.m_bUpdateElevatorState = true;
+            actor->UpdateElevatorState(true);
+            EXPECT_EQ(actor->m_rContainingElevator, sample.inside ? elevator->GetRef() : 0u);
+        }
+        EXPECT_EQ(elevator->boundsQueries, 6);
+        EXPECT_EQ(elevator->hatchQueries, 6);
+        actor->m_rContainingElevator = 0;
     }
 
     TEST_F(RH4MovementIntegration, StopWithoutDragDoesNotRestoreCameraOrReleaseUnrelatedForce)

@@ -2,138 +2,184 @@
 #include <BloodMoney/Game/OnLevel/ZUsePoint.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/ZSTL/STLport.h>
-#include <cmath>
 #include <Glacier/Geom/ZLIST.h>
 #include <Glacier/ZUniAssert.h>
-
+#include <cmath>
 
 namespace Hitman
 {
+    // PC 0x654450.
     int ZPathFollower::GetClosestWaypoint()
     {
-        Glacier::ZVector3 vActorPosition;
+        Glacier::ZVector3 actorPosition;
         ZASSERT(m_pBaseGeom);
-        m_pBaseGeom->GetRootPoint(vActorPosition);
+        m_pBaseGeom->GetRootPoint(actorPosition);
 
-        auto* pList = reinterpret_cast<Glacier::ZLIST*>(m_currentWaypointList)->m_pZList;
-        if (!pList)
+        auto* list = static_cast<Glacier::ZLIST*>(m_pCurrentWaypointList)->m_pZList;
+        if (!list)
             return 0;
 
-        float fClosestDistance = 100000000.0f;
-        int iIndex = -1;
-        int rClosest = 0;
+        float closestDistance = 100000000.0f;
+        int index = -1;
+        int closest = 0;
         Glacier::RefRun run;
-        pList->RunInitNxtRef(&run);
-        for (auto rWaypoint = pList->RunNxtRef(&run); run; rWaypoint = pList->RunNxtRef(&run))
+        list->RunInitNxtRef(&run);
+        for (auto reference = list->RunNxtRef(&run); run; reference = list->RunNxtRef(&run))
         {
-            ++iIndex;
-            auto* pWaypoint = Glacier::ZGEOM::RefToPtr(rWaypoint);
-            if (!pWaypoint)
+            ++index;
+            auto* waypoint = Glacier::ZGEOM::RefToPtr(reference);
+            if (!waypoint)
                 continue;
 
-            Glacier::ZVector3 vWaypointPosition;
-            pWaypoint->GetRootPoint(vWaypointPosition);
-            const auto vDelta = vActorPosition - vWaypointPosition;
-            const double fDistance = std::sqrt(static_cast<double>(vDelta.y) * vDelta.y
-                + static_cast<double>(vDelta.z) * vDelta.z + static_cast<double>(vDelta.x) * vDelta.x);
-            if (fDistance < fClosestDistance)
+            Glacier::ZVector3 waypointPosition;
+            waypoint->GetRootPoint(waypointPosition);
+            const auto delta = actorPosition - waypointPosition;
+            const double distance = std::sqrt(static_cast<double>(delta.y) * delta.y
+                + static_cast<double>(delta.z) * delta.z + static_cast<double>(delta.x) * delta.x);
+            if (distance < closestDistance)
             {
-                fClosestDistance = static_cast<float>(fDistance);
-                m_waypointIndex = iIndex;
-                rClosest = static_cast<int>(rWaypoint);
+                closestDistance = static_cast<float>(distance);
+                m_iWaypointIndex = index;
+                closest = static_cast<int>(reference);
             }
         }
-        return rClosest;
+        return closest;
     }
 
+    // PC 0x654580 uses a process-wide scratch table: weight, REF, stride 8.
     int ZPathFollower::GetRndUsePoint()
     {
-        auto* pList = reinterpret_cast<Glacier::ZLIST*>(m_currentWaypointList)->m_pZList;
-        ZASSERT(pList->Count() < 64);
-
-        // PC 0x654580 uses a shared scratch table: weight at +0, REF at +4, stride 8.
-        static stlp::pair<float, Glacier::ZREF> aSelectList[64];
-        static_assert(sizeof(aSelectList[0]) == 8);
-        float fTotalWeight = 0.0f;
-        int iCount = 0;
-        for (int i = 0; i < pList->Count(); ++i)
+        auto* list = static_cast<Glacier::ZLIST*>(m_pCurrentWaypointList)->m_pZList;
+        ZASSERT(list->Count() < 64);
+        static stlp::pair<float, Glacier::ZREF> selectList[64];
+        static_assert(sizeof(selectList[0]) == 8);
+        float totalWeight = 0.0f;
+        int count = 0;
+        for (int i = 0; i < list->Count(); ++i)
         {
-            auto* pWaypoint = Glacier::ZGEOM::RefToPtr(pList->GetRefNr(i));
-            if (i == m_waypointIndex)
+            auto* waypoint = Glacier::ZGEOM::RefToPtr(list->GetRefNr(i));
+            if (i == m_iWaypointIndex)
                 continue;
 
-            float fWeight = 1.0f;
-            if ((pWaypoint->GetObjectId() & ZUsePoint::m_Mask) == ZUsePoint::m_Id)
+            float weight = 1.0f;
+            if (waypoint->IsDerivedFrom<ZUsePoint>())
             {
-                auto* pUsePoint = static_cast<ZUsePoint*>(pWaypoint);
-                if (pUsePoint->m_bLocked)
+                auto* usePoint = static_cast<ZUsePoint*>(waypoint);
+                if (usePoint->m_bLocked)
                     continue;
-                fWeight = pUsePoint->m_fProbability;
+                weight = usePoint->m_fProbability;
             }
-
-            aSelectList[iCount].first = fWeight;
-            aSelectList[iCount].second = pList->GetRefNr(i);
-            fTotalWeight += fWeight;
-            ++iCount;
+            selectList[count].first = weight;
+            selectList[count].second = list->GetRefNr(i);
+            totalWeight += weight;
+            ++count;
         }
 
-        if (!iCount)
+        if (!count)
             return 0;
-        if (iCount == 1)
-            return static_cast<int>(aSelectList[0].second);
+        if (count == 1)
+            return static_cast<int>(selectList[0].second);
 
-        const float fRandom = Glacier::g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__);
-        const float fInverseWeight = 1.0f / fTotalWeight;
-        double fCumulativeWeight = 0.0;
-        for (int i = 0; i < iCount; ++i)
+        const float random = Glacier::g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__);
+        const float inverseWeight = 1.0f / totalWeight;
+        double cumulativeWeight = 0.0;
+        for (int i = 0; i < count; ++i)
         {
-            fCumulativeWeight += static_cast<double>(fInverseWeight) * aSelectList[i].first;
-            if (fCumulativeWeight > fRandom)
-                return static_cast<int>(aSelectList[i].second);
+            cumulativeWeight += static_cast<double>(inverseWeight) * selectList[i].first;
+            if (cumulativeWeight > random)
+                return static_cast<int>(selectList[i].second);
         }
-        return static_cast<int>(aSelectList[iCount - 1].second);
+        return static_cast<int>(selectList[count - 1].second);
     }
 
-    void ZPathFollower::SetExternalWaypointList(Glacier::ZREF REF)
+    // PC 0x6543F0: an external list does not change the validity flag.
+    void ZPathFollower::SetExternalWaypointList(Glacier::ZREF reference)
     {
-        if (!REF)
+        if (!reference)
             return;
-
-        auto* pList = Glacier::ZGEOM::RefToPtr(REF);
-        if (pList && (pList->GetObjectId() & Glacier::ZLIST::m_Mask) == Glacier::ZLIST::m_Id)
+        auto* geom = Glacier::ZGEOM::RefToPtr(reference);
+        if (geom && geom->IsDerivedFrom<Glacier::ZLIST>())
         {
-            auto* pWaypointList = static_cast<Glacier::ZLIST*>(pList);
-            m_currentWaypointList = reinterpret_cast<int>(pWaypointList);
-            m_totalWaypoints = pWaypointList->m_pZList->Count();
-            m_waypointIndex = -1;
-            field_60 = 1;
+            m_pCurrentWaypointList = geom;
+            m_iWaypointCount = static_cast<Glacier::ZLIST*>(geom)->m_pZList->Count();
+            m_iWaypointIndex = -1;
+            m_iWaypointDirection = 1;
         }
     }
 
+    // PC 0x654270.
     void ZPathFollower::SetWaypointIndex(int index)
     {
-        ZASSERT(index >= 0 && index < m_totalWaypoints);
-        m_waypointIndex = index;
+        ZASSERT(index >= 0 && index < m_iWaypointCount);
+        m_iWaypointIndex = index;
     }
 
+    // PC 0x654380: invalid state stays invalid even after selecting a valid list.
     void ZPathFollower::SetWaypointList(int listIndex)
     {
-        if (listIndex >= m_countOfWaypoints)
+        if (listIndex >= m_iWaypointListCount)
             return;
-
-        auto* pList = Glacier::ZGEOM::RefToPtr(m_listsOfWaypoints.GetRefNr(listIndex));
-        m_currentWaypointList = reinterpret_cast<int>(pList);
-        if (pList && (pList->GetObjectId() & Glacier::ZLIST::m_Mask) == Glacier::ZLIST::m_Id)
+        auto* geom = Glacier::ZGEOM::RefToPtr(m_WaypointLists.GetRefNr(listIndex));
+        m_pCurrentWaypointList = geom;
+        if (geom && geom->IsDerivedFrom<Glacier::ZLIST>())
         {
-            m_totalWaypoints = static_cast<Glacier::ZLIST*>(pList)->m_pZList->Count();
-            if (m_totalWaypoints < 2)
-                m_isPathFollowerValid = false;
-            m_waypointIndex = -1;
-            field_60 = 1;
+            m_iWaypointCount = static_cast<Glacier::ZLIST*>(geom)->m_pZList->Count();
+            if (m_iWaypointCount < 2)
+                m_bValid = false;
+            m_iWaypointIndex = -1;
+            m_iWaypointDirection = 1;
         }
         else
         {
-            m_isPathFollowerValid = false;
+            m_bValid = false;
         }
+    }
+
+    // PC 0x6547A0; script entry 0x6A98D0 resolves the event and tail-calls here.
+    Glacier::ZREF ZPathFollower::GetNextWaypoint()
+    {
+        auto* geom = m_pCurrentWaypointList;
+        if (!geom || !geom->IsDerivedFrom<Glacier::ZLIST>())
+            return 0;
+        if (m_iWaypointIndex == -1 && m_ePathType != ePathType::RANDOM)
+        {
+            if (m_bUseClosestOnStart)
+                return static_cast<Glacier::ZREF>(GetClosestWaypoint());
+            m_iWaypointIndex = 0;
+            return static_cast<Glacier::ZLIST*>(m_pCurrentWaypointList)->m_pZList->GetRefNr(0);
+        }
+
+        switch (m_ePathType)
+        {
+        case ePathType::LOOPING:
+            if (++m_iWaypointIndex >= m_iWaypointCount)
+                m_iWaypointIndex = 0;
+            break;
+        case ePathType::PINGPONG:
+            m_iWaypointIndex += m_iWaypointDirection;
+            if (m_iWaypointIndex == m_iWaypointCount || m_iWaypointIndex == -1)
+            {
+                m_iWaypointDirection = -m_iWaypointDirection;
+                m_iWaypointIndex += 2 * m_iWaypointDirection;
+            }
+            break;
+        case ePathType::RANDOM:
+        {
+            const auto reference = static_cast<Glacier::ZREF>(GetRndUsePoint());
+            m_iWaypointIndex = static_cast<int>(
+                static_cast<Glacier::ZLIST*>(m_pCurrentWaypointList)->m_pZList->GetIndex(reference));
+            break;
+        }
+        case ePathType::ONEWAY:
+            if (m_iWaypointIndex >= m_iWaypointCount - 1)
+                m_pBaseGeom->SendCommand(2116, nullptr, nullptr);
+            else
+                ++m_iWaypointIndex;
+            break;
+        default:
+            break;
+        }
+        return m_iWaypointIndex == -1 ? 0
+            : static_cast<Glacier::ZLIST*>(m_pCurrentWaypointList)->m_pZList->GetRefNr(m_iWaypointIndex);
     }
 }

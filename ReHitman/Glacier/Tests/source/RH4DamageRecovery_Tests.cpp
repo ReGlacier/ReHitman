@@ -218,12 +218,14 @@ namespace
     public:
         using ZHM3Actor::ZHM3Actor;
         bool ActivateRagdoll(bool, bool, bool) override { ++RagdollCalls; return false; }
+        void OnCameraEnter() override { ++CameraEnterCalls; }
         void SendCommand(ZMSGID message, void*, ZGEOM*) override
         {
             ++Commands;
             LastCommand = message;
         }
         int RagdollCalls = 0;
+        int CameraEnterCalls = 0;
         int Commands = 0;
         ZMSGID LastCommand = 0;
     };
@@ -553,6 +555,9 @@ namespace
         RecoverySavedValue<SysInput::ZInterface*> SavedInput{SysInput::instance};
         RecoverySavedValue<ZActionManager*> SavedActions{Action::instance};
         RecoverySavedValue<BS_Runtime::ZMaterialDescriptionDB*> MaterialInstance{BS_Runtime::ZMaterialDescriptionDB::m_Instance};
+        // Restore after TearDown has destroyed every actor, since the native destructor clears the cache.
+        RecoverySavedValue<bool> ActorStaticAnimations{ZHM3Actor::bInitializedStaticAnimsZHM3Actor};
+        RecoverySavedValue<float> ActorSpeechTime{ZHM3Actor::m_TimeOfLastAnyActorSpeech};
         stlp::vector<SavedResolver> Resolvers;
         stlp::vector<ZGEOM*> Geoms;
         stlp::vector<ZGEOM*> DirectGeoms;
@@ -700,6 +705,192 @@ namespace
         Hero->TakeDamage(5.0f, nullptr, nullptr, 1, false);
         EXPECT_EQ(Hero->m_CurrentStatus & 0x400u, 0x400u);
         EXPECT_EQ(Hero->DragCalls, 0);
+    }
+
+    TEST_F(RH4DamageRecovery, ActorConstructorAppliesPCInitializeDefaults)
+    {
+        // PC 0x63C2F0 calls 0x638720; these are constructor defaults, not ClassInit defaults.
+        ZHM3Actor::m_TimeOfLastAnyActorSpeech = 42.0f;
+        ZHM3Actor::bInitializedStaticAnimsZHM3Actor = true;
+        auto* actor = MakeDirectGeom<ActorDamageReceiver>("actor_pc_defaults");
+        actor->ZIKLNKOBJ::CreateActionDispatcher();
+
+        EXPECT_EQ(actor->m_Flags.m_LoadSaveMask, 0xC0E200E0u);
+        EXPECT_EQ(actor->m_ExtraFlags.loadSaveMask2 & ~0xFFu, 0x01000800u);
+        EXPECT_TRUE(actor->m_ExtraFlags.m_bUpdateElevatorState);
+        EXPECT_TRUE(actor->m_ExtraFlags.m_bWantBloodOnHit);
+        EXPECT_TRUE(actor->m_bUBHoldAnimsEnabled);
+        EXPECT_TRUE(actor->m_bOnScreenLastFrame);
+        EXPECT_FALSE(actor->m_bBlinkingDisabled);
+        EXPECT_FALSE(actor->m_bIsInWater);
+        EXPECT_FALSE(actor->m_bIsInOutsideLocation);
+        EXPECT_FLOAT_EQ(actor->m_BlinkCycle, 1.0f);
+        EXPECT_FLOAT_EQ(actor->m_fBaseForce, 1.0f);
+        EXPECT_FLOAT_EQ(actor->m_fLastHitForce, 1.0f);
+        // The PC immediate 0xC479C000 is -999.0f, not a fixed-point time conversion.
+        EXPECT_FLOAT_EQ(actor->m_fTimeSinceLastOneliner, -999.0f);
+        EXPECT_FLOAT_EQ(ZHM3Actor::m_TimeOfLastAnyActorSpeech, -999.0f);
+        EXPECT_TRUE(ZHM3Actor::bInitializedStaticAnimsZHM3Actor);
+        EXPECT_EQ(actor->m_ActorSpeciesValue, static_cast<uint32_t>(eHuman));
+        EXPECT_EQ(actor->m_pPutBodyOnTable.iIndex, -1);
+        EXPECT_EQ(actor->m_sActorElevatorInfo.eAEState, AE_NONE);
+        EXPECT_EQ(actor->m_sActorElevatorInfo.nCellIdx, -1);
+        EXPECT_EQ(actor->m_sActorElevatorInfo.rElevator, 0u);
+        EXPECT_FALSE(actor->m_sActorElevatorInfo.bMoving);
+        EXPECT_EQ(actor->m_DoorOpenStateFlags & 3u, 2u);
+        EXPECT_EQ(actor->m_pBreathEmitter, nullptr);
+        EXPECT_EQ(actor->m_pMouthEmitters, nullptr);
+        EXPECT_EQ(actor->m_pLastDamageFromWeapon, nullptr);
+        EXPECT_FLOAT_EQ(actor->m_PushAnnoyance.value, 0.0f);
+        EXPECT_FLOAT_EQ(actor->m_PushAnnoyance.m_fTim, 5.0f);
+        EXPECT_FLOAT_EQ(actor->m_PushAnnoyance.m_fMax, 100.0f);
+        const float needs[] = {actor->m_fHunger, actor->m_fThirst, actor->m_fToilet, actor->m_fInterest};
+        for (float need : needs)
+        {
+            EXPECT_GE(need, 0.0f);
+            EXPECT_LE(need, 100.0f);
+        }
+    }
+
+    TEST_F(RH4DamageRecovery, ActorInitializeResetsRuntimeStateWithoutReinitializingBase)
+    {
+        auto* actor = MakeDamageActor();
+        auto* boid = actor->m_pkBoid;
+        actor->m_MoveSetBindings.m_PreferredSpeed = 237.5f;
+        actor->m_Locomotion.m_MoveSetNr = 7;
+        actor->m_fHungerTime = 12.5f;
+        actor->m_LoadSaveMask = 0xFFFFu;
+        actor->m_Flags.m_LoadSaveMask = 0xFFFFFFFFu;
+        actor->m_ExtraFlags.loadSaveMask2 = 0xFFFFFFFFu;
+        actor->m_ActorSpeciesValue = 0xFFFFFF02u;
+        actor->m_iDragBone = 11;
+        actor->m_iDragParticle = 7;
+        actor->m_bBlinkingDisabled = true;
+        actor->m_bUBHoldAnimsEnabled = false;
+        actor->m_bOnScreenLastFrame = false;
+        actor->m_bIsInWater = actor->m_bIsInOutsideLocation = true;
+        actor->m_sActorElevatorInfo.eAEState = AE_MOVE_OUTSIDEELEVATOR;
+        actor->m_sActorElevatorInfo.nCellIdx = 4;
+        actor->m_sActorElevatorInfo.bMoving = true;
+        actor->m_rContainingElevator = actor->m_rOldParent = 123u;
+        actor->m_DoorMovementFlags = 0xFFFFFFFFu;
+        actor->m_DoorOpenStateFlags = 0xFFFFFFFFu;
+        actor->m_fLastHitForce = 99.0f;
+        actor->m_tFriskBoxIntrusionStartTime.secs = 1234;
+
+        actor->Initialize("actor_pc_reinitialize", actor->BaseGeom());
+
+        EXPECT_EQ(actor->m_pkBoid, boid);
+        EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_PreferredSpeed, 237.5f);
+        EXPECT_EQ(actor->m_Locomotion.m_MoveSetNr, 7);
+        EXPECT_FLOAT_EQ(actor->m_fHungerTime, 12.5f);
+        EXPECT_EQ(actor->m_LoadSaveMask, 0xE084u);
+        EXPECT_EQ(actor->m_Flags.m_LoadSaveMask, (0xFFFFFFFFu & 0x3800401Cu) | 0xC0E200E0u);
+        EXPECT_EQ(actor->m_ActorSpeciesValue, static_cast<uint32_t>(eHuman));
+        EXPECT_EQ(actor->m_iDragBone, 11);
+        EXPECT_EQ(actor->m_iDragParticle, 0);
+        EXPECT_FALSE(actor->m_bBlinkingDisabled);
+        EXPECT_TRUE(actor->m_bUBHoldAnimsEnabled);
+        EXPECT_TRUE(actor->m_bOnScreenLastFrame);
+        EXPECT_TRUE(actor->m_ExtraFlags.m_bUpdateElevatorState);
+        EXPECT_TRUE(actor->m_ExtraFlags.m_bWantBloodOnHit);
+        EXPECT_FALSE(actor->m_ExtraFlags.m_bRigidBodyInUse);
+        EXPECT_FALSE(actor->m_ExtraFlags.m_bDisableRagdollForShots);
+        EXPECT_FALSE(actor->m_ExtraFlags.m_bIsHoldingShootableItemL);
+        EXPECT_FALSE(actor->m_ExtraFlags.m_bIsHoldingShootableItemR);
+        EXPECT_FALSE(actor->m_bIsInWater);
+        EXPECT_FALSE(actor->m_bIsInOutsideLocation);
+        EXPECT_EQ(actor->m_sActorElevatorInfo.eAEState, AE_NONE);
+        EXPECT_EQ(actor->m_sActorElevatorInfo.nCellIdx, -1);
+        EXPECT_FALSE(actor->m_sActorElevatorInfo.bMoving);
+        EXPECT_EQ(actor->m_rContainingElevator, 0u);
+        EXPECT_EQ(actor->m_rOldParent, 0u);
+        EXPECT_EQ(actor->m_DoorMovementFlags, 0xFFFFFFFEu);
+        EXPECT_EQ(actor->m_DoorOpenStateFlags, 0xFFFFFFFEu);
+        EXPECT_EQ(actor->m_tFriskBoxIntrusionStartTime.secs, 0);
+        EXPECT_FLOAT_EQ(actor->m_vLastHitPos.x, 0.0f);
+        EXPECT_FLOAT_EQ(actor->m_vLastHitPos.y, 0.0f);
+        EXPECT_FLOAT_EQ(actor->m_vLastHitPos.z, 0.0f);
+        EXPECT_FLOAT_EQ(actor->m_vLastHitDir.x, 0.0f);
+        EXPECT_FLOAT_EQ(actor->m_vLastHitDir.y, 0.0f);
+        EXPECT_FLOAT_EQ(actor->m_vLastHitDir.z, 0.0f);
+        EXPECT_FLOAT_EQ(actor->m_fLastHitForce, 1.0f);
+    }
+
+    TEST_F(RH4DamageRecovery, ActorDestructorResetsStaticAnimationCache)
+    {
+        auto* actor = MakeDamageActor();
+        auto* base = actor->BaseGeom();
+        ZHM3Actor::bInitializedStaticAnimsZHM3Actor = true;
+        DirectGeoms.pop_back();
+        base->m_lControl |= 0x80000000u;
+        ZUniMemory::Delete(actor);
+        base->m_pExtraGeom = nullptr;
+        base->~ZBaseGeom();
+
+        // PC 0x6322A0 invalidates this cache even without ClassInit/animation lookup.
+        EXPECT_FALSE(ZHM3Actor::bInitializedStaticAnimsZHM3Actor);
+    }
+
+    TEST_F(RH4DamageRecovery, ActorWaterBoxMessagesUseNativeNamesAndForwardToBase)
+    {
+        auto* actor = MakeDamageActor();
+        actor->m_bIsInOutsideLocation = true;
+        const auto enter = EngineData().RegisterZMsg("WaterBoxEnter", 0, __FILE__, __LINE__);
+        const auto leave = EngineData().RegisterZMsg("WaterBoxLeave", 0, __FILE__, __LINE__);
+        ASSERT_NE(enter, leave);
+        RecoverySavedValue<uint32_t> cameraMessage(ZActor::m_msgEnterCamera.m_MessageID);
+
+        // PC resolver constructors 0x746270/0x746290; both actor branches then call 0x502700.
+        ZActor::m_msgEnterCamera.m_MessageID = enter;
+        EXPECT_EQ(actor->ClassCommand(enter, nullptr), 0);
+        EXPECT_TRUE(actor->m_bIsInWater);
+        EXPECT_EQ(actor->CameraEnterCalls, 1);
+        EXPECT_EQ(actor->ClassCommand(enter, nullptr), 0);
+        EXPECT_TRUE(actor->m_bIsInWater);
+        EXPECT_EQ(actor->CameraEnterCalls, 2);
+        ZActor::m_msgEnterCamera.m_MessageID = leave;
+        EXPECT_EQ(actor->ClassCommand(leave, nullptr), 0);
+        EXPECT_FALSE(actor->m_bIsInWater);
+        EXPECT_EQ(actor->CameraEnterCalls, 3);
+        EXPECT_EQ(actor->ClassCommand(leave, nullptr), 0);
+        EXPECT_FALSE(actor->m_bIsInWater);
+        EXPECT_EQ(actor->CameraEnterCalls, 4);
+
+        actor->ClassCommand(EngineData().RegisterZMsg("WaterEnter", 0, __FILE__, __LINE__), nullptr);
+        EXPECT_FALSE(actor->m_bIsInWater);
+        actor->m_bIsInWater = true;
+        actor->ClassCommand(EngineData().RegisterZMsg("WaterExit", 0, __FILE__, __LINE__), nullptr);
+        EXPECT_TRUE(actor->m_bIsInWater);
+        EXPECT_TRUE(actor->m_bIsInOutsideLocation);
+        EXPECT_EQ(actor->CameraEnterCalls, 4);
+        EXPECT_EQ(actor->RagdollCalls, 0);
+        EXPECT_EQ(actor->Commands, 0);
+    }
+
+    TEST_F(RH4DamageRecovery, ActorHitObjectSkipsActorPenetrationAliasButStillCallsBase)
+    {
+        auto* actor = MakeDamageActor();
+        const auto hitObject = EngineData().RegisterZMsg("HitObject", 0, __FILE__, __LINE__);
+        RecoverySavedValue<uint32_t> cameraMessage(ZActor::m_msgEnterCamera.m_MessageID);
+        RecoverySavedValue<uint32_t> penetrationMessage(ZActor::m_msgCanPenetrate.m_MessageID);
+        ZActor::m_msgEnterCamera.m_MessageID = hitObject;
+        ZActor::m_msgCanPenetrate.m_MessageID = hitObject;
+        SDoorPenetrationRequest request{};
+        request.bCanPenetrate = true;
+        request.iPenetrationCount = 7;
+
+        // PC 0x63F1C6 skips later actor branches, but not ZActor::ClassCommand.
+        EXPECT_EQ(actor->ClassCommand(hitObject, &request), 0);
+        EXPECT_EQ(actor->CameraEnterCalls, 1);
+        EXPECT_EQ(actor->m_LoadSaveMask & 0x800u, 0u);
+        EXPECT_TRUE(request.bCanPenetrate);
+        EXPECT_EQ(request.iPenetrationCount, 7);
+        EXPECT_FLOAT_EQ(actor->m_vLastHitPos.x, -1.0f);
+        EXPECT_FLOAT_EQ(actor->m_vLastHitDir.z, -2.0f);
+        EXPECT_FLOAT_EQ(actor->m_fLastHitForce, -3.0f);
+        EXPECT_EQ(actor->RagdollCalls, 0);
+        EXPECT_EQ(actor->Commands, 0);
     }
 
     TEST_F(RH4DamageRecovery, ActorProjectileHitDispatchesNative24ByteHitInfo)

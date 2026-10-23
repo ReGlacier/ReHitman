@@ -3,8 +3,13 @@
 #include <Glacier/Render/Debug/ZDrawDebugText.h>
 #include <Glacier/Render/Debug/ZDebugFrame.h>
 #include <Glacier/Render/Debug/ZDrawDebugTimer.h>
+#include <Glacier/Camera/ZBaseCamera.h>
 #include <Glacier/Data/ZEngineDataBase.h>
+#include <Glacier/Data/ZGameData.h>
+#include <Glacier/GameBase/ZPlayer.h>
+#include <Glacier/Render/Draw/IDraw.h>
 #include <Glacier/Render/Globals.h>
+#include <Glacier/Render/View/IView.h>
 #include <Glacier/Render/ZDirect3DDevice.h>
 #include <Glacier/Render/ZRenderX86.h>
 #include <Glacier/System/ZSysInterface.h>
@@ -28,7 +33,7 @@ namespace Glacier
         constexpr const char* pMipCoverage[2] { "Disp Mip Off", "Disp Mip On" };
         constexpr const char* pSInfoMode[2] { "Sound Info Off", "Sound Info On" };
         constexpr const char* pInfoMode[2] { "Info Off", "Info On" };
-        constexpr const char* pCameraMode[3] { "Fixed Camera", "Free Camera", "Free Camera 2" };
+        constexpr const char* pCameraMode[2] { "Fixed Camera", "Free Camera" };
         constexpr const char* pDrawMode[4] { "Normal", "Texture", "Light", "Wire" };
 
         // Pause state toggled from the menu; EndEdit restores it after unfreezing
@@ -37,7 +42,7 @@ namespace Glacier
 
         void UpdateRenderMenuText()
         {
-            RenderDebugItems[0].pText = pCameraMode[g_RenderDebugMenu.m_lCameraModeIndex % 3];
+            RenderDebugItems[0].pText = pCameraMode[g_RenderDebugMenu.m_lCameraModeIndex % 2];
             RenderDebugItems[1].pText = pDrawMode[g_RenderDebugMenu.m_lDrawModeIndex % 4];
             RenderDebugItems[2].pText = pMipCoverage[g_dwMipFilter != 0];
             RenderDebugItems[3].pText = pInfoMode[g_bInfoDisplayEnabled];
@@ -169,9 +174,62 @@ namespace Glacier
         }
     }
 
+    // Xbox_KL1 0x822D04C0. Toggles between the fixed and the free camera and
+    // applies the mode to the main camera's BaseCamera/HM3Camera event. The
+    // retail PC build has no debug menu, so the camera side uses the PC
+    // ZBaseCamera::SetFreeCam() API (0x592650).
     void ZRenderDebugMenu::ToggleCameraMode()
     {
-        m_lCameraModeIndex = (m_lCameraModeIndex + 1) % 3;
+        m_lCameraModeIndex = 1 - m_lCameraModeIndex;
+        RenderDebugItems[0].pText = pCameraMode[m_lCameraModeIndex];
+
+        ZPlayer* pPlayer = g_pGameData ? g_pGameData->GetPlayer(0) : nullptr;
+
+        ZCAMERA* pCamera = nullptr;
+        if (pPlayer)
+        {
+            pCamera = pPlayer->GetCamera();
+        }
+        else if (IView* pView = IDraw::Instance()->GetViewByIndex(0))
+        {
+            pCamera = pView->GetCamera(0);
+        }
+
+        if (!pCamera)
+        {
+            return;
+        }
+
+        ZEventBase* pEvent = pCamera->FindEvent("BaseCamera");
+        if (!pEvent)
+        {
+            pEvent = pCamera->FindEvent("HM3Camera");
+        }
+
+        if (!pEvent)
+        {
+            return;
+        }
+
+        auto* pBaseCamera = static_cast<ZBaseCamera*>(pEvent);
+        if (m_lCameraModeIndex)
+        {
+            if (pPlayer)
+            {
+                pPlayer->DisableControls();
+            }
+
+            pBaseCamera->SetFreeCam(true);
+        }
+        else
+        {
+            if (pPlayer)
+            {
+                pPlayer->EnableControls();
+            }
+
+            pBaseCamera->SetFreeCam(false);
+        }
     }
 
     // Xbox_KL1 0x822CEE88. The 2-bit mode is applied as the camera DrawConForbid

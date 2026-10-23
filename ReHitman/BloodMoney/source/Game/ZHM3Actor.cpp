@@ -4,6 +4,11 @@
 #include <BloodMoney/Game/Elevator/CElevatorHouse.h>
 #include <Glacier/Animation/Model.h>
 #include <BloodMoney/Game/ZHM3Actor.h>
+#include <BloodMoney/Game/ZHM3AccessoryGeom.h>
+#include <BloodMoney/Engine/ZHM3Camera.h>
+#include <BloodMoney/Engine/ZHM3CameraBase.h>
+#include <Glacier/EventBase/ZAttachGeomToBone.h>
+#include <Glacier/Geom/ExGeomData.h>
 #include <BloodMoney/Game/ZHM3HitEvent.h>
 #include <BloodMoney/Game/ZHM3MessagePayloads.h>
 #include <BloodMoney/Game/ZHitman3.h>
@@ -19,6 +24,7 @@
 #include <BloodMoney/Game/LevelControls/ZHM3LevelControl.h>
 #include <BloodMoney/Game/OnLevel/ZFurniture.h>
 #include <BloodMoney/Game/UI/CUIAction.h>
+#include <BloodMoney/Game/UI/ZOSD.h>
 #include <BloodMoney/Game/Items/ZHM3Item.h>
 #include <BloodMoney/Game/Items/ZHM3ItemTemplate.h>
 #include <BloodMoney/Game/Items/ZHM3ItemTemplateWeapon.h>
@@ -31,6 +37,10 @@
 #include <Glacier/Physics/SRigidBodyVelocity.h>
 #include <BloodMoney/Game/ZHM3Damage.h>
 #include <BloodMoney/Game/ZHM3GameData.h>
+#include <BloodMoney/Game/ZHM3DialogControl.h>
+#include <BloodMoney/Game/Items/ZHM3ItemBomb.h>
+#include <BloodMoney/Game/ZClothTracker.h>
+#include <Glacier/ScriptEngine/ScriptEngine.h>
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/Animation/ActiveAnimation.h>
 #include <Glacier/Animation/Header.h>
@@ -64,6 +74,12 @@
 #include <Glacier/EventBase/ZEventBase.h>
 #include <Glacier/Render/Prim/SBoneDefinition.h>
 #include <Glacier/Render/Prim/ZPrimControlBase.h>
+#include <Glacier/Render/Prim/ZPrimHandle.h>
+#include <Glacier/Render/Prim/SPrimObjectHeader.h>
+#include <Glacier/Render/Prim/SPrimDrawSetup.h>
+#include <Glacier/Render/Prim/SPrimHeaderStrip.h>
+#include <Glacier/ZSTL/zstring.h>
+#include <Glacier/ZAction.h>
 #include <Glacier/ResourceCollection.h>
 #include <Glacier/ZSTL/StringUtils.h>
 #include <Glacier/Materials/BS_Runtime.h>
@@ -77,6 +93,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 
 namespace Hitman
@@ -126,7 +143,8 @@ namespace Hitman
                     ZASSERT(candidate != nullptr);
                     auto* event = static_cast<ZFurniture*>(candidate->FindEvent("Furniture"));
                     ZASSERT(event != nullptr);
-                    if (event->IsOccupied() || (bed ? event->m_iType != BED : event->m_iType > SOFA_3PERS))
+                    const uint8_t type = static_cast<uint8_t>(event->m_iType);
+                    if (event->IsOccupied() || (bed ? type != BED : type > SOFA_3PERS))
                         continue;
                     Glacier::ZVector3 candidatePosition{};
                     candidate->GetRootPoint(candidatePosition);
@@ -344,9 +362,13 @@ namespace Hitman
         , m_fLastDragActionStatusChange(0.0f)
         , m_fieldB5C(0)
     {
+        Initialize(psName, pBaseGeom);
     }
 
-    ZHM3Actor::~ZHM3Actor() = default;
+    ZHM3Actor::~ZHM3Actor()
+    {
+        bInitializedStaticAnimsZHM3Actor = false;
+    }
 
     bool ZHM3Actor::PostLoad(Glacier::ISerializerStream& stream)
     {
@@ -662,6 +684,10 @@ namespace Hitman
             else
                 HandleDamageMessage(static_cast<ZHM3Damage*>(pData));
         }
+        else if (msg == Glacier::g_pEngineData->RegisterZMsg("HitObject", 0, __FILE__, __LINE__))
+        {
+            // PC 0x63F1C6 bypasses the remaining actor handlers, but still calls the base.
+        }
         else if (msg == static_cast<Glacier::ZMSGID>(2085))
         {
             ZHM3GameData* gameData = static_cast<ZHM3GameData*>(Glacier::g_pGameData);
@@ -734,8 +760,100 @@ namespace Hitman
         return 0;
     }
 
-    void ZHM3Actor::LocalStateIK() { Glacier::ZLNKOBJ::LocalStateIK(); }
-    void ZHM3Actor::AnimEnd(Glacier::Animation::ActiveAnimation* pAnim, int lControl) { Glacier::ZActor::AnimEnd(pAnim, lControl); }
+    void ZHM3Actor::LocalStateIK()
+    {
+        // PC 0x63BCC0: this override does not chain to the base IK hook.
+        if ((m_LoadSaveMask & 0x400u) == 0)
+        {
+            m_Model->m_PelvisPlacement.m_Quat.i = -2.0f;
+            m_Model->m_PelvisPlacement.m_Pos.x = -2.0f;
+            m_HumanShieldWeight = 0.0f;
+            return;
+        }
+
+        auto* player = static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_Hitman3;
+        auto* playerModel = player->m_Model;
+        const auto* playerState = playerModel->m_State;
+        Glacier::ZQuat pelvisQuaternion;
+        Glacier::qmul(pelvisQuaternion, playerState->m_Quats[0], playerState->m_Quats[1]);
+        Glacier::ZVector3 position(playerState->m_Floats);
+        Glacier::vscalar(position, playerModel->m_ScaleInfo.m_HipScale);
+        Glacier::ZVector3 stateOffset;
+        Glacier::qtran(stateOffset.Get(), &playerState->m_Quats[0].i, &playerState->m_Floats[3]);
+        position += stateOffset;
+
+        Glacier::ZMat3x3 placement, rootMatrix;
+        Glacier::quattomat(placement, pelvisQuaternion);
+        Glacier::mreset(rootMatrix);
+        Glacier::ZVector3 rootPosition{};
+        player->GetRootTM(rootMatrix, rootPosition);
+        Glacier::mmmul(placement.data, rootMatrix.data);
+        Glacier::vmmul(position.Get(), rootMatrix.data);
+        position += rootPosition;
+
+        // PC 0x63BDF7..0x63BF3A: authored reference poses, preserving their float bits.
+        const Glacier::ZVector3 referencePosition{-1.41174316f, 0.82309866f, 123.606331f};
+        const Glacier::ZVector3 shieldPosition{8.99928284f, -26.4767151f, 121.003044f};
+        const Glacier::ZMat3x3 referenceMatrix{
+            0.893612921f, 0.444842547f, 0.059759248f,
+            0.443800092f, -0.895608544f, 0.0304439571f,
+            -0.0670636594f, 0.000683952589f, 0.997748435f};
+        const Glacier::ZMat3x3 shieldMatrix{
+            0.841830194f, 0.530109107f, -0.101519816f,
+            0.534585893f, -0.792968631f, 0.292264819f,
+            -0.0744302198f, 0.300308406f, 0.950933754f};
+        Glacier::ZVector3 offset = shieldPosition - referencePosition;
+        Glacier::ZMat3x3 adjustment;
+        Glacier::mmtmul(adjustment, shieldMatrix, referenceMatrix);
+        Glacier::vmtmul(offset.Get(), referenceMatrix.data);
+        std::swap(offset.y, offset.z);
+
+        // PC 0x63BF57..0x63BFF3 swaps the first two stored rows on both sides of tmat.
+        Glacier::ZMat3x3 transposed;
+        Glacier::tmat(transposed.data, adjustment.data);
+        for (int i = 0; i < 3; ++i)
+            std::swap(transposed.data[i], transposed.data[i + 3]);
+        Glacier::tmat(adjustment.data, transposed.data);
+        for (int i = 0; i < 3; ++i)
+            std::swap(adjustment.data[i], adjustment.data[i + 3]);
+        Glacier::vmmul(offset.Get(), placement.data);
+        position += offset;
+        const Glacier::ZMat3x3 oldPlacement = placement;
+        Glacier::mmmul(placement.data, adjustment.data, oldPlacement.data);
+
+        GetRootTM(rootMatrix, rootPosition);
+        for (int row = 2; row >= 0; --row)
+            Glacier::vmtmul(&placement.data[row * 3], rootMatrix.data);
+        position -= rootPosition;
+        Glacier::vmtmul(position.Get(), rootMatrix.data);
+        const float target = Glacier::g_pGameData->GetPlayer(0)->HumanShieldLockSpineToHero() ? 1.0f : 0.0f;
+        const float step = static_cast<float>(static_cast<double>(Glacier::g_pSysInterface->DeltaFrameTime) * 1500.0f);
+        Glacier::PullToValue(m_HumanShieldWeight, target, step);
+        m_Model->m_PelvisPlacementWeight = m_HumanShieldWeight;
+        m_Model->m_PelvisPlacement.m_Pos = position;
+        Glacier::mattoquat(m_Model->m_PelvisPlacement.m_Quat, placement);
+
+        Glacier::ZVector3 wanted = position + Glacier::ZVector3{0.0f, -30.0f, 0.0f};
+        Glacier::ZVector3 pelvis(m_Model->m_State->m_Floats);
+        Glacier::vscalar(pelvis, m_Model->m_ScaleInfo.m_HipScale);
+        // PC 0x802CC0 is a read-only 0.8f coefficient (only xref: 0x63C199).
+        const float pull = 0.8f * m_HumanShieldWeight;
+        Glacier::vscalar(pelvis, 1.0f - pull);
+        Glacier::vaddscalar(pelvis.Get(), pelvis.Get(), wanted.Get(), pull);
+        Glacier::vscalar(pelvis, 1.0f / m_Model->m_ScaleInfo.m_HipScale);
+        m_Model->m_State->m_Floats[0] = pelvis.x;
+        m_Model->m_State->m_Floats[1] = pelvis.y;
+        m_Model->m_State->m_Floats[2] = pelvis.z;
+    }
+    void ZHM3Actor::AnimEnd(Glacier::Animation::ActiveAnimation* pAnim, int lControl)
+    {
+        Glacier::ZActor::AnimEnd(pAnim, lControl);
+        auto* camera = static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_Hitman3->m_pCameraControl;
+        ZASSERT(camera != nullptr);
+        // PC 0x637160: raw MOV EDX,[ECX+0xC8], despite IDA's mislabeled +0xCC field.
+        if (camera->m_dwSnapFlags == static_cast<uint32_t>(pAnim->sequenceId))
+            camera->PopCameraMode(eCameraMode_None);
+    }
     bool ZHM3Actor::IsInElevator() const { return m_rContainingElevator != 0; }
 
     // PC 0x637FE0, inherited slot 398. Contact lookup must retain virtual dispatch.
@@ -750,9 +868,11 @@ namespace Hitman
         Glacier::ZGEOM* pElevator = Glacier::ZGEOM::RefToPtr(m_rContainingElevator);
         if (pElevator == nullptr)
             return 0.0f;
-        Glacier::ZVector3 position{};
-        pElevator->GetRootPoint(position);
-        return position.y - m_sActorElevatorInfo.vLinkEndPos.y;
+        // PC 0x6364A0 queries the elevator's per-frame delta, not its absolute height.
+        float deltaY = 0.0f;
+        pElevator->SendCommand(Glacier::g_pEngineData->RegisterZMsg("RequestDeltaY", 0, __FILE__, __LINE__),
+            &deltaY, nullptr);
+        return deltaY;
     }
 
     bool ZHM3Actor::WantBloodOnHit() const { return m_ExtraFlags.m_bWantBloodOnHit; }
@@ -874,33 +994,242 @@ namespace Hitman
 
     Glacier::Animation::Header* ZHM3Actor::GetAimAnim(Glacier::Animation::Header** pRecoil, uint32_t& lExtraFlags) const
     {
-        return Glacier::ZLNKWHANDS::GetAimAnim(pRecoil, lExtraFlags);
+        // PC 0x6384F0 selects HM3 first-person hold/recoil resources, not the base hold.
+        *pRecoil = nullptr;
+        lExtraFlags = 0;
+        Glacier::ZItemWeapon* right = GetRHandWeapon();
+        if (right == nullptr)
+            return nullptr;
+        Glacier::ZItemTemplateWeapon* weaponTemplate = right->GetWeaponTemplate();
+        const int weaponType = weaponTemplate->GetWeaponType();
+        auto* actor = const_cast<ZHM3Actor*>(this);
+        switch (weaponType)
+        {
+        case Glacier::WT_PISTOL:
+        case Glacier::WT_REVOLVER:
+        {
+            Glacier::ZItemWeapon* left = GetLHandWeapon();
+            if (left != nullptr && left->GetWeaponTemplate()->GetWeaponType() == weaponType)
+                return ResolveActorAnim(actor, m_pAimRHandGuns);
+            *pRecoil = ResolveActorAnim(actor, m_pFirstPersonRecoilTaurus);
+            return ResolveActorAnim(actor, m_pFirstPersonHoldTaurus);
+        }
+        case Glacier::WT_SUBMACHINEGUN:
+        case Glacier::WT_MACHINEGUN:
+        case Glacier::WT_RIFLE:
+        case Glacier::WT_PUMPGUN:
+        case Glacier::WT_SHOTGUN:
+        {
+            auto* hm3Template = static_cast<ZHM3ItemTemplateWeapon*>(weaponTemplate);
+            const Glacier::ZAnimVariationHandle recoil = hm3Template->Get1stPersonRecoilId();
+            if ((recoil.iIndex & 0x8000u) == 0)
+                *pRecoil = ResolveActorAnim(actor, recoil);
+            const Glacier::ZAnimVariationHandle hold = hm3Template->Get1stPersonAimId();
+            return (hold.iIndex & 0x8000u) == 0 ? ResolveActorAnim(actor, hold) : nullptr;
+        }
+        default:
+            return nullptr;
+        }
     }
 
     void ZHM3Actor::GetPoseEffects(float* poseWeights, int16_t* poseIdToIndex)
     {
+        // PC 0x636890..0x637032; 0x637034/0x637044 are its two jump tables.
+        const auto apply = [poseWeights, poseIdToIndex](int moodPose, float weight)
+        {
+            const int id = m_MoodPoseIds[moodPose];
+            if (id != 127)
+            {
+                const int index = poseIdToIndex[id];
+                if (index != 127)
+                    poseWeights[index] = weight;
+            }
+        };
+        if (m_pBoneModify != nullptr && m_pBoneModify->IsRagdollActive())
+        {
+            if (static_cast<uint8_t>(m_Mood) < 16)
+                m_Mood = static_cast<int8_t>((Glacier::g_pSysInterface->Rand(
+                    const_cast<char*>(__FILE__), __LINE__) & 3) + 16);
+            switch (static_cast<uint8_t>(m_Mood))
+            {
+            case 16: apply(9, 0.2f); apply(0, 0.3f); apply(10, 0.2f); break;
+            case 17: apply(0, 0.4f); apply(11, 0.25f); break;
+            case 18: apply(9, 0.15f); apply(12, 0.3f); apply(13, 0.2f); break;
+            case 19:
+                apply(12, 0.3f); apply(13, 0.2f); apply(11, 0.25f);
+                apply(14, 0.25f); apply(15, 0.15f);
+                break;
+            default: break;
+            }
+            return;
+        }
+
         Glacier::ZLNKWHANDS::GetPoseEffects(poseWeights, poseIdToIndex);
+        if (m_Model->m_FaceAnimated || !m_Model->m_Animated)
+            return;
+        const int blinkIndex = m_MoodPoseIds[0] == 127 ? -1 : poseIdToIndex[m_MoodPoseIds[0]];
+        const double scale = static_cast<double>(Glacier::g_pSysInterface->DeltaFrameTime) * 0.5f + m_MoodScale;
+        m_MoodScale = static_cast<float>(scale <= 0.3f ? scale : 0.3f);
+        if (!IsDead() && !m_bBlinkingDisabled && blinkIndex > 0)
+        {
+            m_BlinkCycle -= Glacier::g_pSysInterface->DeltaFrameTime;
+            float blink;
+            if (m_BlinkCycle < 0.0f)
+            {
+                m_BlinkCycle = static_cast<float>(static_cast<double>(Glacier::g_pSysInterface->FRand(
+                    const_cast<char*>(__FILE__), __LINE__)) * 4.0f + 0.7f);
+                blink = 0.0f;
+            }
+            else if (m_BlinkCycle > 0.3f)
+                blink = 0.0f;
+            else if (m_BlinkCycle > 0.2f)
+                blink = static_cast<float>(1.0 - (static_cast<double>(m_BlinkCycle) - 0.2f) * 10.0f);
+            else if (m_BlinkCycle > 0.1f)
+                blink = 1.0f;
+            else
+                blink = m_BlinkCycle * 10.0f;
+            poseWeights[blinkIndex] = blink * 0.4f;
+        }
+        if (m_pPoseAnim != nullptr)
+            return;
+
+        const auto applyScale = [this, poseWeights, poseIdToIndex](int moodPose)
+        {
+            const int id = m_MoodPoseIds[moodPose];
+            const int index = id == 127 ? -1 : poseIdToIndex[id];
+            if (index > 0)
+                poseWeights[index] = m_MoodScale;
+            // PC checks the existing slot even when the >0 assignment was skipped.
+            ZASSERT(poseWeights[index] > -5.0f && poseWeights[index] < 5.0f);
+        };
+        switch (static_cast<uint8_t>(m_Mood))
+        {
+        case 1: apply(1, 0.3f); apply(2, 0.2f); break;
+        case 2: apply(9, 0.3f); apply(10, 0.4f); apply(15, 0.35f); break;
+        case 3: applyScale(5); break;
+        case 4: applyScale(4); break;
+        case 5: apply(6, 0.25f); apply(4, 0.35f); apply(11, 0.15f); break;
+        case 6: apply(9, 0.25f); apply(13, 0.3f); apply(14, 0.35f); break;
+        case 7: apply(9, 0.35f); apply(21, 0.25f); apply(10, 0.35f); break;
+        case 8: apply(10, 0.5f); apply(15, 0.25f); break;
+        case 9: apply(9, 0.25f); apply(20, 0.15f); apply(1, 0.35f); break;
+        case 10: apply(22, 0.35f); apply(16, 0.35f); apply(18, 0.35f); break;
+        case 11: apply(8, 0.5f); apply(19, 0.25f); break;
+        case 12: applyScale(10); break;
+        case 13: applyScale(14); break;
+        case 14: applyScale(15); break;
+        case 15: apply(17, 0.5f); apply(16, 0.25f); apply(18, 0.5f); break;
+        default: break;
+        }
     }
 
-    float ZHM3Actor::GetDrawWeaponSpeed() { return Glacier::ZLNKWHANDS::GetDrawWeaponSpeed(); }
-    void ZHM3Actor::PickupItem(Glacier::ZItem* pItem) { Glacier::ZLNKWHANDS::PickupItem(pItem); }
+    float ZHM3Actor::GetDrawWeaponSpeed()
+    {
+        // PC 0x6360D0 rounds the random factor before applying the difficulty multiplier.
+        const float factor = static_cast<float>(
+            static_cast<double>(Glacier::g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__)) *
+            static_cast<double>(0.40000001f) + static_cast<double>(0.80000001f));
+        return factor * static_cast<ZHM3GameData*>(Glacier::g_pGameData)->GetDifficultySettings().fdrawspeedmultiplier;
+    }
+    void ZHM3Actor::PickupItem(Glacier::ZItem* pItem)
+    {
+        Glacier::ZLNKWHANDS::PickupItem(pItem);
+        // PC 0x6337F0 -> 0x633790 detaches the placed remote bomb's trigger line.
+        if (pItem != nullptr && ZHM3ItemTool::GetHM3Type(pItem) == EHM3ItemType::eHM3RemoteBomb)
+        {
+            static_cast<ZHM3ItemBomb*>(pItem)->SetPlaceBombActionGeom(nullptr);
+            pItem->SendCommand(Glacier::g_pEngineData->RegisterZMsg("RemoveTriggerLine", 0, __FILE__, __LINE__),
+                nullptr, nullptr);
+        }
+    }
     int32_t ZHM3Actor::GetAmmoFor(Glacier::ZItemWeapon*) { return 999; }
 
     Glacier::SREF ZHM3Actor::PlaySpeech(uint32_t lDefinitionIndex, int lSoundEvent, bool bUseFilter)
     {
-        return bUseFilter ? PlaySpeechResourceWithFilter(lDefinitionIndex, lSoundEvent, 1.0f, 0.0f, 0.0f)
-                          : Glacier::ZLNKWHANDS::PlaySpeech(lDefinitionIndex, lSoundEvent, false);
+        // PC 0x63B9F0 resolves the definition enum before either resource path.
+        if (Glacier::g_pSysInterface->GetSoundDll() == nullptr)
+            return 0;
+        const uint32_t soundIndex = m_SoundDef.GetSoundFromEnumIndex(static_cast<uint8_t>(lDefinitionIndex));
+        if (bUseFilter)
+            return PlaySpeechResource(soundIndex, lSoundEvent);
+        const Glacier::SREF soundRef = Glacier::ZLNKWHANDS::PlaySpeechResource(soundIndex, lSoundEvent);
+        if (auto* sound = Glacier::g_pEngineData->SRefToPtr(soundRef))
+        {
+            // PC 0x6373E0: unfiltered actor speech still has a directional cone.
+            sound->m_fInnerConeAngle = 120.0f;
+            sound->m_fOuterConeAngle = 250.0f;
+            sound->m_OuterConeVolume = -5;
+            sound->m_fLPCutOffFreq = 0.0f;
+        }
+        return soundRef;
     }
 
     Glacier::SREF ZHM3Actor::PlayFootStep(Glacier::ZLNKWHANDS::EFootSide side)
     {
-        return Glacier::ZLNKWHANDS::PlayFootStep(side);
+        // PC 0x63DCD0 traces the floor only near the player or in the same room.
+        auto* soundDll = Glacier::g_pSysInterface->GetSoundDll();
+        if (soundDll == nullptr)
+            return 0;
+        auto* player = static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_Hitman3;
+        if (player->BaseGeom()->GetOwnerRoom() != BaseGeom()->GetOwnerRoom())
+        {
+            Glacier::ZVector3 relative{};
+            player->GetRootPoint(relative);
+            GetLocalPoint(relative);
+            if (std::fabs(relative.y) > 200.0f || Glacier::vlen2(relative) > 1000000.0f)
+                return Glacier::ZLNKWHANDS::PlayFootStep(side);
+        }
+
+        Glacier::ZMat3x3 footMat;
+        Glacier::ZVector3 footPos;
+        if (side == Glacier::ZLNKWHANDS::CENTER)
+        {
+            EmitFootDustParticle(static_cast<float>(Glacier::g_pSysInterface->FrameTime), -1);
+            GetMatPos(footMat, footPos);
+        }
+        else
+        {
+            const int bone = side == Glacier::ZLNKWHANDS::LEFT ? LToeBoneIndex() : RToeBoneIndex();
+            GetIKBoneMatPos(bone, footMat, footPos);
+            EmitFootDustParticle(static_cast<float>(Glacier::g_pSysInterface->FrameTime), bone);
+        }
+        Glacier::vaddscalar(footPos.Get(), footPos.Get(), footMat.ZAxis().Get(), 10.0f);
+        Glacier::COLI collision;
+        collision.lp = footPos;
+        GetRootPoint(collision.lp);
+        collision.lp.y += 20.0f;
+        collision.ln = {0.0f, -50.0f, 0.0f};
+        collision.m_bBothSides = false;
+        uint32_t material;
+        if (Glacier::g_pEngineData->m_pRoot->ChkLineColi(&collision, Glacier::GT_StdObjs, 7, 0xFFFFFFFFu, true, false))
+        {
+            if (!m_SoundMappingMaterial || m_MaterialProperty_SoundMaterial.m_Value <= 0)
+                return 0;
+            material = collision.m_iColiMaterialDescId;
+        }
+        else
+            material = m_ContactMaterialDescID.m_Value;
+        const int soundMaterial = material
+            ? *Glacier::BS_Runtime::ZMaterialDescriptionDB::Instance().GetProperty<int>(
+                Glacier::BS_Runtime::PT_ResID_Audio, material, m_MaterialProperty_SoundMaterial.m_Value)
+            : 0;
+        int soundIndex = static_cast<int>(soundDll->GetMapping(m_SoundMappingMaterial, soundMaterial));
+        if (soundIndex == 0)
+            return 0;
+        int soundEvent = m_lFootStepEvent;
+        if (!m_bFootStepSoundsEnabled)
+            soundIndex = 0;
+        if (!m_bFootStepEventsEnabled)
+            soundEvent = 0;
+        return BaseGeom()->ParentGroup()->AddSound3d(
+            footMat.data, footPos.Get(), soundIndex, soundEvent, GetRef(), 0);
     }
 
     float ZHM3Actor::GetCombatStrength()
     {
+        const float health = GetHealth();
         const float strength = GetWeaponStrength();
-        return GetHealth() * (strength < 0.0f ? 0.0f : strength);
+        return health * (strength < 0.0f ? 0.0f : strength);
     }
 
     void ZHM3Actor::SetActorState(Glacier::ZActor::ACTORSTATE state)
@@ -942,13 +1271,89 @@ namespace Hitman
             ActivateRagdollOrAnim();
     }
 
-    void ZHM3Actor::ShootIntoGround(float* pPosition, bool bOne, bool bTwo) { Glacier::ZActor::ShootIntoGround(pPosition, bOne, bTwo); }
+    void ZHM3Actor::ShootIntoGround(float* pPosition, bool bOne, bool bTwo)
+    {
+        // PC 0x63B510 refreshes elevator ownership before the ground query.
+        if (m_sActorElevatorInfo.eAEState != AE_NONE && m_rContainingElevator == 0)
+            UpdateElevatorState(true);
+        if (!m_bShootIntoGround)
+            return;
+        m_LoadSaveMask |= 0x1000u;
+        Glacier::ZActor::ShootIntoGround(pPosition, bOne, bTwo);
+
+        Glacier::ZREF elevatorRef = m_rContainingElevator;
+        if (elevatorRef == 0 &&
+            (m_sActorElevatorInfo.eAEState == AE_MOVE_INSIDEELEVATOR ||
+             m_sActorElevatorInfo.eAEState == AE_MOVE_OUTSIDEELEVATOR ||
+             m_sActorElevatorInfo.eAEState == AE_INSIDE_ELEVATOR))
+            elevatorRef = m_sActorElevatorInfo.rElevator;
+        if (elevatorRef != 0)
+        {
+            SElevatorBoundsPayload bounds{};
+            SendCommand(elevatorRef,
+                Glacier::g_pEngineData->RegisterZMsg("GETELEVBOUND", 0, __FILE__, __LINE__), &bounds);
+            Glacier::ZGEOM* geometry = bounds.pBounds != nullptr
+                ? bounds.pBounds : Glacier::ZGEOM::RefToPtr(elevatorRef);
+            Glacier::ZMat3x3 matrix;
+            Glacier::ZVector3 position, size;
+            geometry->GetRootTM(matrix, position);
+            geometry->GetSize(size);
+            if (std::fabs(pPosition[0] - position.x) < size.x &&
+                std::fabs(pPosition[2] - position.z) < size.z)
+            {
+                float deltaY = 0.0f;
+                SendCommand(elevatorRef,
+                    Glacier::g_pEngineData->RegisterZMsg("RequestDeltaY", 0, __FILE__, __LINE__), &deltaY);
+                if (GetActorState() != ACTORSTATE_AWAKE)
+                    deltaY += 10.0f;
+                pPosition[1] = position.y + deltaY;
+            }
+        }
+        if (m_rContainingElevator != 0 && m_sActorElevatorInfo.eAEState == AE_INSIDE_ELEVATOR)
+            m_pkBoid->TeleportPositionBoidOnly(Glacier::ZVector3(pPosition));
+    }
     void ZHM3Actor::OnPathRequest(uint32_t pathId) { Glacier::ZActor::OnPathRequest(pathId); PreparePath(); }
     void ZHM3Actor::OnPathFinished(uint32_t pathId) { Glacier::ZActor::OnPathFinished(pathId); PreparePath(); }
     void ZHM3Actor::OnPathCanceled(Glacier::ZActor::PATH_CANCEL_REASONS reason) { Glacier::ZActor::OnPathCanceled(reason); PreparePath(); }
     void ZHM3Actor::OnPathCanceledLockedDoor(uint32_t doorRef) { Glacier::ZActor::OnPathCanceledLockedDoor(doorRef); PreparePath(); }
     void ZHM3Actor::OnPathNotify() { Glacier::ZActor::OnPathNotify(); PreparePath(); }
-    void ZHM3Actor::OnSound(Glacier::REFTAB* pRooms) { Glacier::ZActor::OnSound(pRooms); }
+    void ZHM3Actor::OnSound(Glacier::REFTAB* pRooms)
+    {
+        if (pRooms == nullptr)
+            return;
+        Glacier::RefRun run;
+        pRooms->RunInitNxtRef(&run);
+        for (const uint32_t* sound = pRooms->RunNxtRefPtr(&run); sound != nullptr;
+            sound = pRooms->RunNxtRefPtr(&run))
+        {
+            // PC 0x636120 translates sound kinds into the game's perception events.
+            int event;
+            switch (sound[3])
+            {
+            case 1: event = 19; break;
+            case 2: case 3: case 21: event = 25; break;
+            case 4: event = 20; break;
+            case 5: event = 23; break;
+            case 6: event = 24; break;
+            case 7: event = 26; break;
+            case 8: event = 29; break;
+            case 10: event = 27; break;
+            case 11: event = 21; break;
+            case 14: event = 22; break;
+            case 15: event = 31; break;
+            case 16: event = 32; break;
+            case 17: event = 30; break;
+            case 18: event = 28; break;
+            case 19: event = 33; break;
+            case 20: event = 34; break;
+            default: continue;
+            }
+            const float* values = reinterpret_cast<const float*>(sound);
+            SClothPerception perception{event, values[4], {values[0], values[1], values[2]},
+                sound[5], 0, 0, static_cast<float>(Glacier::g_pSysInterface->FrameTime), 0};
+            Glacier::ScriptSendCommand(this, static_cast<Glacier::ZMSGID>(0x91F), &perception);
+        }
+    }
 
     void ZHM3Actor::Die()
     {
@@ -959,7 +1364,8 @@ namespace Hitman
         auto* weapon = Glacier::geom_cast<Glacier::ZItemWeapon>(weaponGeom);
         if (weapon != nullptr && weapon->GetItemOwner() == this)
         {
-            weapon->SetProjectilesInMagazine(weapon->GetProjectilesInMagazine());
+            // PC 0x63CA80 calls weapon+0x2F8 (capacity), then +0x2F4 (set count).
+            weapon->SetProjectilesInMagazine(weapon->GetProjectilesPerMagazine());
             weapon->SetBulletInChamber(true);
         }
         DropItemsInHand();
@@ -999,9 +1405,36 @@ namespace Hitman
         ActivateRagdollOrAnim();
     }
 
-    void ZHM3Actor::LookAt(uint32_t ref) { Glacier::ZActor::LookAt(ref); }
+    void ZHM3Actor::LookAt(uint32_t ref)
+    {
+        m_ExtraFlags.m_iLookAtTime = 0;
+        Glacier::ZActor::LookAt(ref);
+    }
     bool ZHM3Actor::WantToLookAt(Glacier::ZGEOM* pGeom, uint8_t priority) { return Glacier::ZActor::WantToLookAt(pGeom, priority); }
-    bool ZHM3Actor::VerifyPlayerVisible() { return Glacier::ZActor::VerifyPlayerVisible(); }
+    bool ZHM3Actor::VerifyPlayerVisible()
+    {
+        // PC 0x632B30: visibility also publishes the maximum partial OSD visibility.
+        if (m_Flags.m_bHitmanVisible || m_fTension > 30.0f)
+            return true;
+        auto* game = static_cast<ZHM3GameData*>(Glacier::g_pGameData);
+        auto* player = game->m_Hitman3;
+        if ((player->m_iObjectVisibleFlags[0] & 0x50A0000u) != 0)
+            return true;
+        Glacier::ZVector3 relative{};
+        player->GetRootPoint(relative);
+        GetLocalPoint(relative);
+        double distance = std::sqrt(static_cast<double>(relative.x) * relative.x +
+            static_cast<double>(relative.y) * relative.y + static_cast<double>(relative.z) * relative.z);
+        if (distance <= 1.0)
+            distance = 1.0;
+        const double visibility = static_cast<double>(player->m_fVisionRangeMultiplier) * m_fRelaxedVisionRange / distance;
+        if (visibility >= 1.0)
+            return true;
+        const float percentage = static_cast<float>(visibility * 100.0);
+        if (percentage > game->m_OSD->m_fTargetVisibility)
+            game->m_OSD->m_fTargetVisibility = percentage;
+        return false;
+    }
 
     void ZHM3Actor::DeterminePathLookAt(Glacier::LocomotionInfo* pInfo, float* pMat, float* pPos, float* pLookMat, float* pLookPos)
     {
@@ -1058,22 +1491,72 @@ namespace Hitman
 
     void ZHM3Actor::ShootIntoGroundCallback(Glacier::SExtendedImpactInfo* pImpact)
     {
-        Glacier::ZActor::ShootIntoGroundCallback(pImpact);
+        // PC 0x637E50 relays only when requested; there is no base callback here.
+        if (m_Flags.m_bRelayShootIntoGroundCB)
+        {
+            auto* level = static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_LevelControl;
+            if (level != nullptr)
+                level->SetShootIntoGroundData(pImpact);
+        }
     }
 
     Glacier::Animation::ActiveAnimation* ZHM3Actor::ActivateAnimSegmentWithCameraBone(Glacier::Animation::Header* pHeader, int control, float startFrame, float endFrame, float speed)
     {
-        return ActivateAnimSegment(pHeader, control, startFrame, endFrame, speed);
+        auto* active = Glacier::ZLNKOBJ::ActivateAnimSegment(pHeader, control, startFrame, endFrame, speed);
+        auto* camera = static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_Hitman3->m_pCameraControl;
+        ZASSERT(camera != nullptr);
+        if (pHeader->HasBone(Glacier::g_pEngineData->m_AnimationManager, Glacier::eCamera))
+            camera->SetAndActivatePositionalCameraFollowCameraBone(this, active);
+        return active;
     }
 
     Glacier::SREF ZHM3Actor::PlaySpeechResource(uint32_t soundIndex, int soundEvent)
     {
-        return Glacier::ZLNKWHANDS::PlaySpeechResource(soundIndex, soundEvent);
+        return PlaySpeechResourceWithFilter(soundIndex, soundEvent, 1.0f, 0.0f, 0.0f);
     }
 
-    Glacier::SREF ZHM3Actor::PlaySpeechResourceWithFilter(uint32_t soundIndex, int soundEvent, float, float, float)
+    Glacier::SREF ZHM3Actor::PlaySpeechResourceWithFilter(uint32_t soundIndex, int soundEvent,
+        float actorInterval, float globalInterval, float repeatInterval)
     {
-        return Glacier::ZLNKWHANDS::PlaySpeechResource(soundIndex, soundEvent);
+        // PC 0x63BA50: all intervals use FrameTime ticks, not wall-clock time.
+        const int nowTicks = Glacier::g_pSysInterface->FrameTime.secs;
+        const float now = static_cast<float>(static_cast<double>(nowTicks) / 1024.0);
+        const auto ticks = [](float seconds)
+        {
+            return static_cast<int32_t>(static_cast<int64_t>(static_cast<double>(seconds) * 1024.0));
+        };
+        const auto elapsed = [](int32_t current, int32_t previous)
+        {
+            return static_cast<int32_t>(static_cast<uint32_t>(current) - static_cast<uint32_t>(previous));
+        };
+        if (IsSpeechPlaying() ||
+            elapsed(nowTicks, ticks(m_fTimeSinceLastOneliner)) < ticks(actorInterval) ||
+            elapsed(nowTicks, ticks(m_TimeOfLastAnyActorSpeech)) < ticks(globalInterval))
+            return 0;
+
+        const Glacier::SREF soundRef = Glacier::ZLNKWHANDS::PlaySpeechResource(soundIndex, soundEvent);
+        auto* sound = Glacier::g_pEngineData->SRefToPtr(soundRef);
+        if (sound == nullptr)
+            return 0;
+        const uint32_t originalSound = sound->m_rSound;
+        auto* packed = Glacier::g_pSysInterface->GetSoundDll()->GetPackedObject(originalSound);
+        auto* dialog = static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_DialogControl;
+        if (packed == nullptr || packed->m_Type != Glacier::ZAudioTypes::Sound || dialog == nullptr)
+            return 0;
+
+        const int32_t lastPlayed = dialog->GetLastTimeOfSpeech(originalSound);
+        if (lastPlayed == 0 || elapsed(ticks(now), lastPlayed) >= ticks(repeatInterval))
+        {
+            dialog->SetLastTimeOfSpeech(originalSound, Glacier::g_pSysInterface->FrameTime.secs);
+            m_TimeOfLastAnyActorSpeech = now;
+            m_fTimeSinceLastOneliner = now;
+        }
+        else
+        {
+            Glacier::ZSoundObject::DestroyAndRelease(sound);
+        }
+        // PC also returns the allocated SREF after a repeat rejection; resolution then fails.
+        return soundRef;
     }
 
     void ZHM3Actor::SetWeapon(Glacier::ZREF rWeapon)
@@ -1090,17 +1573,22 @@ namespace Hitman
 
         if ((ZHM3ItemWeapon::m_Mask & pWeaponGeom->GetObjectId()) == ZHM3ItemWeapon::m_Id)
         {
-            Glacier::ZItemTemplate* pTemplate = static_cast<ZHM3ItemWeapon*>(pWeaponGeom)->GetItemTemplate();
-            if (pTemplate != nullptr)
-                SetWeaponTemplate(pTemplate->GetRef());
+            StoreWeaponAnimHandle(ZHM3ItemTool::GetHM3ItemTemplateWeapon(static_cast<ZHM3ItemWeapon*>(pWeaponGeom)));
         }
 
         m_rWeapon = rWeapon;
         m_Flags.m_bWeaponCreated = true;
+        m_rWeaponTemplate = static_cast<Glacier::ZItemWeapon*>(pWeaponGeom)->GetItemTemplate()->GetRef();
     }
 
     Glacier::ZREF ZHM3Actor::GetWeapon() const { return m_rWeapon; }
-    void ZHM3Actor::SetWeaponTemplate(Glacier::ZREF rTemplate) { m_rWeaponTemplate = rTemplate; }
+    void ZHM3Actor::SetWeaponTemplate(Glacier::ZREF rTemplate)
+    {
+        // PC 0x6393E0 refreshes reload handles before storing the reference.
+        if (auto* weaponTemplate = Glacier::ZGEOM::RefToPtr(rTemplate))
+            StoreWeaponAnimHandle(static_cast<ZHM3ItemTemplateWeapon*>(weaponTemplate));
+        m_rWeaponTemplate = rTemplate;
+    }
     Glacier::ZREF ZHM3Actor::GetWeaponTemplate() const { return m_rWeaponTemplate; }
 
     // PC slot 414, 0x633380: FMUL float accuracy at 0x633522; 0x63340C stores wantSoundEvent at weapon+0xD9.
@@ -1171,9 +1659,12 @@ namespace Hitman
             return;
         Glacier::ZVector3 direction(pDirection);
         Glacier::vneg(direction);
+        pDirection[0] = direction.x;
+        pDirection[1] = direction.y;
+        pDirection[2] = direction.z;
         Glacier::ZMat3x3 matrix;
         Glacier::createmat(matrix, direction, nullptr);
-        auto* action = ZUniMemory::New<ZHM3ActorBite>(this,
+        auto* action = Glacier::ZLnkAction::s_LinkActionPool.Alloc<ZHM3ActorBite>(this,
             Glacier::g_pEngineData->m_AnimationManager->FromIndex(animIndex), damage, callbackFrame,
             Glacier::ZVector3(pPosition), matrix);
         RunLnkAction(action);
@@ -1184,10 +1675,20 @@ namespace Hitman
         if (CurrentLnkActionId() != 0)
             return;
         Glacier::ZAnimVariationHandle handle = m_pPunchUnarmed;
-        if (GetRHandWeapon())
-            handle = IsRHandWeaponOneHanded() ? m_pPunchOneHanded : m_pPunchTwoHanded;
-        auto* action = ZUniMemory::New<ZHM3ActorPunch>(this, rightHand,
-            ResolveActorAnim(this, handle), GetRHandWeapon() ? 7 : 10);
+        int damage = 10;
+        Glacier::ZItemWeapon* weapon = GetRHandWeapon();
+        if (weapon != nullptr && weapon->GetItemTemplate()->GetItemHands() == Glacier::IH_TWOHANDED)
+        {
+            handle = m_pPunchTwoHanded;
+            damage = 12;
+        }
+        else if (rightHand && IsRHandWeaponOneHanded())
+        {
+            handle = m_pPunchOneHanded;
+            damage = 7;
+        }
+        auto* action = Glacier::ZLnkAction::s_LinkActionPool.Alloc<ZHM3ActorPunch>(this, rightHand,
+            ResolveActorAnim(this, handle), damage);
         RunLnkAction(action);
     }
 
@@ -1207,9 +1708,14 @@ namespace Hitman
         ZASSERT(pTarget && pKnife);
         if (!pTarget || !pKnife)
             return;
-        Glacier::ZVector3 targetPos;
+        Glacier::ZVector3 targetPos{};
+        if (pTarget->IsDerivedFrom<Glacier::ZCTRLIKLNKOBJ>())
+        {
+            Glacier::ZMat3x3 targetMat;
+            static_cast<Glacier::ZCTRLIKLNKOBJ*>(pTarget)->GetFocusMatPos(targetMat.data, targetPos.Get());
+        }
         pTarget->GetRootPoint(targetPos);
-        auto* pThrower = static_cast<ZKnifeThrower*>(pKnife->AddEvent("KnifeThrower"));
+        auto* pThrower = static_cast<ZKnifeThrower*>(pKnife->AddEvent("ZGEOM_KnifeThrower"));
         if (pThrower)
         {
             pThrower->InitializeThrow(targetPos);
@@ -1236,8 +1742,7 @@ namespace Hitman
             return ResolveActorAnim(this, GetAnimVariationHandle(name));
         };
         Glacier::Animation::Header* anim = nullptr;
-        Glacier::ZGEOM* contact = Glacier::ZGEOM::RefToPtr(GetContactGeom());
-        if ((contact == nullptr || (contact->BaseGeom()->m_lControl & 0x100u) == 0) && !IsInElevator())
+        if (!IsOnStairs() && !IsInElevator())
         {
             const Glacier::ZBone* bones = GetBoneModifier()->GetBones(this);
             const Glacier::ZVector3 headPosition = bones[GetBoneNrFromId(7)]._Pos;
@@ -1322,11 +1827,11 @@ namespace Hitman
 
     Glacier::ZItem* ZHM3Actor::CreateItemFromItemTemplate(Glacier::ZREF rTemplate)
     {
+        if (FindEvent("Inventory") == nullptr)
+            AddEvent("ZGEOM_Inventory");
         Glacier::ZItemTemplate* pTemplate = GetItemTemplate(rTemplate);
         if (pTemplate == nullptr)
             return nullptr;
-        if (FindEvent("Inventory") == nullptr)
-            AddEvent("ZGEOM_Inventory");
 
         Glacier::ZItem* pItem = pTemplate->CreateItem(
             Glacier::g_pEngineData->m_pRoot,
@@ -1363,8 +1868,47 @@ namespace Hitman
         return true;
     }
 
-    void ZHM3Actor::EnablePickupClothes() { m_Flags.m_bTakeClothesActionActive = true; }
-    void ZHM3Actor::DisablePickupClothes() { m_Flags.m_bTakeClothesActionActive = false; }
+    void ZHM3Actor::EnablePickupClothes()
+    {
+        if (!m_Flags.m_bWearingClothes || m_Flags.m_bTakeClothesActionActive)
+            return;
+
+        auto* suit = Glacier::ZGEOM::RefCast<ZHM3HmAs>(m_rHitmanAs);
+        auto* resources = Glacier::g_pEngineData->m_pLocaleResources;
+        const char* actionName = resources->GetResourceText("AllLevels/Actions", "TakeClothes");
+        Glacier::zstring localized(actionName);
+        if (suit)
+        {
+            localized.append(" ", 1);
+            // PC 0x63F890 reads HmAs +0x9C (ExtraOptionName), not footwear +0x50.
+            const char* extra = resources->GetResourceText("AllLevels", suit->ExtraOptionName.c_str());
+            localized.append(extra, static_cast<uint32_t>(std::strlen(extra)));
+        }
+        const auto message = Glacier::g_pEngineData->RegisterZMsg("MSG_CHANGECLOTHES", 0, __FILE__, __LINE__);
+        ZASSERT(message != 0);
+        Glacier::ZAction::AddAction(this, localized.c_str(), actionName,
+            Glacier::AT_CLOTHES, message, GetRef(), 40, 200);
+        m_Flags.m_bTakeClothesActionActive = true;
+        m_ExtraFlags.m_bClothActionShown = false;
+    }
+
+    void ZHM3Actor::DisablePickupClothes()
+    {
+        if (!m_Flags.m_bTakeClothesActionActive)
+            return;
+
+        auto* suit = Glacier::ZGEOM::RefCast<ZHM3HmAs>(m_rHitmanAs);
+        auto* resources = Glacier::g_pEngineData->m_pLocaleResources;
+        Glacier::zstring localized(resources->GetResourceText("AllLevels/Actions", "TakeClothes"));
+        if (suit)
+        {
+            localized.append(" ", 1);
+            const char* extra = resources->GetResourceText("AllLevels", suit->ExtraOptionName.c_str());
+            localized.append(extra, static_cast<uint32_t>(std::strlen(extra)));
+        }
+        RemoveCUIAction(this, localized.c_str());
+        m_Flags.m_bTakeClothesActionActive = false;
+    }
     bool ZHM3Actor::IsWearingClothes() const { return m_Flags.m_bWearingClothes; }
     void ZHM3Actor::OnHitmanChangedClothes() {}
     Glacier::ZREF ZHM3Actor::GetHitmanAs() const { return m_rHitmanAs; }
@@ -1483,12 +2027,6 @@ namespace Hitman
         if (pGameData == nullptr)
             return;
 
-        Glacier::Animation::Header* const animations[] = {
-            m_pUB_Hold_Toolbox, m_pUB_Hold_Suitcase, m_pUB_CarryBox, m_pUB_HoldCoffeeCup,
-            m_pUB_Hold_Tray, m_pUB_Hold_Camera, m_pUB_Hold_Glass, m_pUB_Hold_Bottle,
-            m_pUB_Hold_Crate, m_pUB_Carry_Bucket, m_pUB_Carry_Bible, m_pUB_Hold_Camera_Spec,
-            m_pUB_Hold_Cane, m_pUB_Hold_Mobile, m_pUB_Hold_Miv, m_pUB_Hold_Champagne};
-
         const int count = pGameData->m_ItemTemplates.Count();
         for (int i = 0; i < count; ++i)
         {
@@ -1497,29 +2035,27 @@ namespace Hitman
                 continue;
 
             const uint32_t objectId = pGeom->GetObjectId();
-            Glacier::Animation::Header* pActorHoldAnim = nullptr;
+            const char* actorHoldAnimName = nullptr;
             int* pActorHoldAnimIdx = nullptr;
             if ((ZHM3ItemTemplate::m_Mask & objectId) == ZHM3ItemTemplate::m_Id)
             {
                 ZHM3ItemTemplate* pTemplate = static_cast<ZHM3ItemTemplate*>(pGeom);
-                pActorHoldAnim = GetAnimHeaderFromHandleName(pTemplate->m_szActorHoldAnim.c_str());
+                actorHoldAnimName = pTemplate->m_szActorHoldAnim.c_str();
                 pActorHoldAnimIdx = &pTemplate->m_nActorHoldAnimIdx;
             }
             else if ((ZHM3ItemTemplateContainer::m_Mask & objectId) == ZHM3ItemTemplateContainer::m_Id)
             {
                 ZHM3ItemTemplateContainer* pTemplate = static_cast<ZHM3ItemTemplateContainer*>(pGeom);
-                pActorHoldAnim = GetAnimHeaderFromHandleName(pTemplate->m_szActorHoldAnim.c_str());
+                actorHoldAnimName = pTemplate->m_szActorHoldAnim.c_str();
                 pActorHoldAnimIdx = &pTemplate->m_nActorHoldAnimIdx;
             }
 
             if (pActorHoldAnimIdx == nullptr)
                 continue;
-            if (pActorHoldAnim != nullptr)
-            {
-                const int index = GetUBHoldAnimIndex(pActorHoldAnim->m_Name);
-                if (index != -1)
-                    *pActorHoldAnimIdx = index;
-            }
+            // PC 0x639C10 passes the template handle name, not a resolved header's resource name.
+            const int index = GetUBHoldAnimIndex(actorHoldAnimName);
+            if (index != -1)
+                *pActorHoldAnimIdx = index;
         }
     }
 
@@ -1547,24 +2083,50 @@ namespace Hitman
     {
         if (pInput == nullptr)
             return;
-        uint8_t characterType = static_cast<uint8_t>(m_eCharacterType);
+        // PC 0x63F480, with inline exchanges from 0x63C220/0x63F3B0/0x63E050.
+        char characterType = static_cast<char>(m_eCharacterType);
         pInput->Exchange("m_eCharacterType", characterType);
         m_eCharacterType = static_cast<eCharacterType>(characterType);
-        pInput->Exchange("LoadSaveMask", m_LoadSaveMask);
-        uint8_t bodyPosition = static_cast<uint8_t>(m_eBodyPosition);
+        pInput->Exchange("value", m_PushAnnoyance.value);
+        pInput->Exchange("m_fTime", m_PushAnnoyance.m_fTim);
+        pInput->Exchange("m_fMax", m_PushAnnoyance.m_fMax);
+        pInput->Exchange("m_fMin", m_PushAnnoyance.m_fMin);
+        int16_t loadSaveMask = static_cast<int16_t>(m_LoadSaveMask);
+        pInput->Exchange("LoadSaveMask", loadSaveMask);
+        m_LoadSaveMask = static_cast<uint16_t>(loadSaveMask);
+        char bodyPosition = static_cast<char>(m_eBodyPosition);
         pInput->Exchange("m_eBodyPosition", bodyPosition);
         m_eBodyPosition = static_cast<EActorBodyPosition>(bodyPosition);
-        uint8_t sittingDetails = static_cast<uint8_t>(m_eSittingDetails);
+        char sittingDetails = static_cast<char>(m_eSittingDetails);
         pInput->Exchange("m_eSittingDetails", sittingDetails);
         m_eSittingDetails = static_cast<ESittingDetails>(sittingDetails);
-        pInput->Exchange("MFlagsLoadSaveMask", m_Flags.m_LoadSaveMask);
-        uint8_t species = m_eActorSpecies;
+        int32_t flags = static_cast<int32_t>(m_Flags.m_LoadSaveMask);
+        pInput->Exchange("MFlagsLoadSaveMask", flags);
+        m_Flags.m_LoadSaveMask = static_cast<uint32_t>(flags);
+        char species = static_cast<char>(m_eActorSpecies);
         pInput->Exchange("m_eActorSpecies", species);
-        m_eActorSpecies = static_cast<EActorSpecies>(species);
-        uint8_t pushedLevel = static_cast<uint8_t>(m_eLastPushedLevel);
+        m_ActorSpeciesValue = static_cast<uint32_t>(species);
+        for (int i = 0; i < static_cast<uint8_t>(m_iMaxBody); ++i)
+        {
+            pInput->Exchange("pBody", m_BodyArray[i].pBody);
+            pInput->Exchange("oldPos", m_BodyArray[i].oldpos);
+            pInput->Exchange("bNude", m_BodyArray[i].bNude);
+        }
+        char pushedLevel = static_cast<char>(m_eLastPushedLevel);
         pInput->Exchange("m_eLastPushedLevel", pushedLevel);
         m_eLastPushedLevel = static_cast<eInterestLevel>(pushedLevel);
+        pInput->Exchange("rFrom", m_sActorElevatorInfo.rFrom);
+        pInput->Exchange("rTo", m_sActorElevatorInfo.rTo);
+        pInput->Exchange("rElevator", m_sActorElevatorInfo.rElevator);
+        char elevatorState = static_cast<char>(m_sActorElevatorInfo.eAEState);
+        pInput->Exchange("eAEState", elevatorState);
+        m_sActorElevatorInfo.eAEState = static_cast<eActorElevatorState>(elevatorState);
+        pInput->ExchangeArray("vLinkEndPos", m_sActorElevatorInfo.vLinkEndPos.Get(), 3);
+        pInput->Exchange("secs", m_sActorElevatorInfo.tEndPosReqTime.secs);
+        pInput->Exchange("nCellIdx", m_sActorElevatorInfo.nCellIdx);
+        pInput->Exchange("bMoving", m_sActorElevatorInfo.bMoving);
         pInput->Exchange("loadSaveMask2", m_ExtraFlags.loadSaveMask2);
+        pInput->Exchange("m_CurrentDoorGeom", m_UseDoorInfo.m_CurrentDoorGeom);
         pInput->Exchange("m_LastDoorPing", m_UseDoorInfo.m_LastDoorPing);
         pInput->Exchange("m_LastDirectPathQuery", m_UseDoorInfo.m_LastDirectPathQuery);
         pInput->Exchange("m_HasPausedSecs", m_UseDoorInfo.m_HasPausedSecs);
@@ -1603,7 +2165,7 @@ namespace Hitman
             Glacier::mrotaxis(rotation.data, 5.0f, axis.x, axis.y, axis.z);
             Glacier::mmmul(velocity.m_mMat.data, rotation.data);
             velocity.m_vPos = velocity.m_vOldPos - Glacier::ZVector3(hitmanMatrix.data) * 40.0f;
-            velocity.m_fTime = 0.018000001f;
+            velocity.m_fTime = 0.017999999f;
         }
         rigidBody->Call(32, &velocity,
             Glacier::g_pEngineData->RegisterZMsg("SetVelocity", 0, __FILE__, __LINE__));
@@ -1675,8 +2237,8 @@ namespace Hitman
 
     void ZHM3Actor::CheckHitmanVicinity(float distance)
     {
-        const Glacier::TIMETYPE threshold = distance <= 300.0f ? 1536 : 6144;
-        if (Glacier::g_pSysInterface->FrameTime.secs - m_tBeganSeeingHitmanRunning.secs > threshold.secs)
+        const int threshold = distance <= 300.0f ? 1536 : 6144;
+        if (Glacier::g_pSysInterface->FrameTime.secs - m_tBeganSeeingHitmanRunning.secs > threshold)
         {
             m_LoadSaveMask |= 0x8u;
             ZHM3GameData* gameData = static_cast<ZHM3GameData*>(Glacier::g_pGameData);
@@ -1796,15 +2358,15 @@ namespace Hitman
     {
         if (!weaponTemplate)
             return;
-        Glacier::ZAnimVariationHandle handle;
-        Glacier::ZAnimTemplatesNames names;
-        if (!names.Init() || !names.FindAnimVariationHandle(handle, weaponTemplate->GetAnimNameActorReload(0)))
+        const Glacier::ZAnimVariationHandle handle = GetAnimVariationHandle(weaponTemplate->GetAnimNameActorReload(0));
+        if ((handle.iIndex & 0x8000u) != 0)
             return;
         switch (weaponTemplate->GetWeaponType())
         {
         case Glacier::WT_PISTOL: m_pReloadPistolRight = handle; break;
         case Glacier::WT_REVOLVER: m_pReloadRevolverRight = handle; break;
         case Glacier::WT_SUBMACHINEGUN: m_pReloadSubMachineGunRight = handle; break;
+        case Glacier::WT_MACHINEGUN:
         case Glacier::WT_RIFLE: m_pReloadRifle = handle; break;
         case Glacier::WT_SHOTGUN: m_pReloadShotgun = handle; break;
         case Glacier::WT_PUMPGUN: m_pReloadPumpgun = handle; break;
@@ -1896,36 +2458,81 @@ namespace Hitman
     }
 
     void ZHM3Actor::ProcessProjectileAgainstHeldItems(Glacier::ZVector3& position,
-        Glacier::ZVector3& direction, int flags, int extra)
+        Glacier::ZVector3& direction, int weaponRef, int weaponOwnerRef)
     {
-        Glacier::ZItem* items[] = {GetRHandItem(), GetLHandItem()};
-        const int bones[] = {32, 31};
-        for (int i = 0; i < 2; ++i)
+        const auto processItem = [&](Glacier::ZItem* item, uint32_t bone, bool leftHand)
         {
-            Glacier::ZItem* item = items[i];
             if (!item)
-                continue;
+                return;
+
+            // PC 0x64B650 uses the main item's primitive bounds, not the item group's size.
+            const auto* base = item->GetMain()->BaseGeom();
+            auto* primitives = Glacier::ZPrimControlBase::Instance();
+            const auto* header = static_cast<const Glacier::SPrimHeader*>(primitives->GetPrimData(base->Prim()));
+            ZASSERT(header != nullptr);
+            if (!header)
+                return;
+            Glacier::ZVector3 minimum, maximum;
+            if (header->lType == 7)
+            {
+                const auto* object = static_cast<const Glacier::SPrimObjectHeader*>(primitives->GetPrimData(base->Prim()));
+                minimum = object->vMin;
+                maximum = object->vMax;
+            }
+            else
+            {
+                ZASSERT(header->lType < 2);
+                if (header->lType >= 2)
+                    return;
+                Glacier::ZPrimHandle handle;
+                handle.m_lHandleValue = base->Prim();
+                const auto* draw = handle.Get<Glacier::SPrimDrawSetup>();
+                const auto* strip = static_cast<const Glacier::SPrimHeaderStrip*>(primitives->GetPrimData(draw->lTempHeader));
+                minimum = strip->vMin;
+                maximum = strip->vMax;
+            }
+            Glacier::ZVector3 size = (maximum - minimum) * 0.5f;
+            size.x = std::fabs(size.x);
+            size.y = std::fabs(size.y);
+            size.z = std::fabs(size.z);
+            size += Glacier::ZVector3(3.0f);
+            Glacier::ZVector3 center = (minimum + maximum) * 0.5f;
+            if (leftHand)
+            {
+                const float y = center.y;
+                center.y = -center.z;
+                center.z = y;
+            }
+
             Glacier::ZMat3x3 matrix;
             Glacier::ZVector3 bonePos;
-            GetBoneModifier()->GetBoneMatPos(matrix, bonePos, bones[i], this);
-            GetRootMatPos(matrix, bonePos);
-            Glacier::ZVector3 localPos = position - bonePos;
-            Glacier::vmtmul(localPos, localPos, matrix);
-            Glacier::ZVector3 localDir = direction;
-            Glacier::vmtmul(localDir, localDir, matrix);
-            Glacier::vscalar(localDir, 1000.0f);
-            Glacier::ZVector3 size;
-            item->GetSize(size);
-            size += Glacier::ZVector3(3.0f);
-            float fraction = 0.0f;
+            GetBoneModifier()->GetBoneMatPos(matrix, bonePos, bone, this);
+            Glacier::ZVector3 itemPos;
+            Glacier::vmmul(itemPos, center, matrix);
+            Glacier::vadd(itemPos, bonePos);
+            GetRootMatPos(matrix, itemPos);
+            // Native processes left then right, modifying the caller's vectors even on a miss.
+            position -= itemPos;
+            Glacier::vmtmul(position, position, matrix);
+            Glacier::vmtmul(direction, direction, matrix);
+            Glacier::vscalar(direction, 1000.0f);
+            float fraction;
             if (!Glacier::ZCommonAlgorithms::LineVS_AABB(-size.x, -size.y, -size.z,
-                    size.x, size.y, size.z, localPos.x, localPos.y, localPos.z,
-                    localDir.x, localDir.y, localDir.z, &fraction))
-                continue;
-            SHeldProjectileHitPayload payload{static_cast<uint32_t>(flags), item->GetRef(),
-                &position, &direction, fraction, static_cast<uint32_t>(extra)};
-            item->SendCommand(Glacier::g_pEngineData->RegisterZMsg("ProjectileHit", 0, __FILE__, __LINE__), &payload, nullptr);
-        }
+                    size.x, size.y, size.z, position.x, position.y, position.z,
+                    direction.x, direction.y, direction.z, &fraction))
+                return;
+
+            // PC passes SHitInfo with null COLI and zero range, not the local held-hit packet.
+            Glacier::SHitInfo hit{};
+            hit.rShot = item->GetRef();
+            hit.rWeapon = static_cast<Glacier::ZREF>(weaponRef);
+            hit.rWeaponOwner = static_cast<Glacier::ZREF>(weaponOwnerRef);
+            item->SendCommand(Glacier::g_pEngineData->RegisterZMsg("ProjectileHit", 0, __FILE__, __LINE__), &hit, nullptr);
+        };
+        if (m_ExtraFlags.m_bIsHoldingShootableItemL)
+            processItem(GetLHandItem(), 32, true);
+        if (m_ExtraFlags.m_bIsHoldingShootableItemR)
+            processItem(GetRHandItem(), 31, false);
     }
 
     float ZHM3Actor::CalcDamage(Glacier::ZIKLNKOBJ::SIKBoneCollision* collision, int damageType, float defaultDamage)
@@ -2034,7 +2641,7 @@ namespace Hitman
         if (m_eBodyPosition != eNormal)
         {
             ZASSERT(m_eBodyPosition >= eSittingDown);
-            return ResolveActorAnim(this, m_pSyringeLying);
+            return m_eBodyPosition >= eSittingDown ? ResolveActorAnim(this, m_pSyringeLying) : nullptr;
         }
         if ((m_pSyringeSitting.iIndex & 0x8000u) == 0)
         {
@@ -2125,8 +2732,8 @@ namespace Hitman
             {0.0f, 0.0f, -1.0f}, {0.0f, 0.0f, 1.0f},
             {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 1.0f}};
         static const Glacier::ZVector3 localDirection[] = {
-            {0.0f, 0.0f, -80.0f}, {-80.0f, 0.0f, 0.0f},
-            {60.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}};
+            {0.0f, 0.0f, -75.0f}, {-75.0f, 0.0f, 0.0f},
+            {75.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}};
         ZASSERT(useType >= 0 && useType < 4);
         position = localDirection[useType];
         direction = localPosition[useType];
@@ -2194,7 +2801,7 @@ namespace Hitman
         const bool bedHit = Glacier::g_pEngineData->m_pRoot->ChkLineColi(
             &coli, Glacier::GT_StdObjs, 32, 0x200002, true, false) &&
             Glacier::ZGEOM::RefToPtr(coli.ColiRef) == bed;
-        const float approach = bedHit ? -Glacier::vdist(userOffset + edge + Glacier::ZVector3(0.0f, 40.0f, 0.0f), coli.cp) - 75.0f
+        const float approach = bedHit ? -Glacier::vdist(coli.lp + coli.ln, coli.cp) - 75.0f
                                       : -size.x * 0.5f - 110.0f;
         position = {approach, 0.0f, 0.0f};
         Glacier::ZVector3 animPosition{approach + 80.0f, 0.0f, 0.0f};
@@ -2271,6 +2878,8 @@ namespace Hitman
         edge.y += radius / directionLength;
         Glacier::vnorm(edge);
         const float coneDot = Glacier::vdot(edge, direction);
+        const double coneSin = std::sin(std::acos(static_cast<double>(coneDot)));
+        const float coneSinSq = static_cast<float>(coneSin * coneSin);
         for (int i = 0; i < count; ++i)
         {
             auto* actor = results[i].pNode ? results[i].pNode->GetOwner<ZHM3Actor>() : nullptr;
@@ -2280,9 +2889,16 @@ namespace Hitman
             actor->GetRootPoint(toActor);
             toActor.y = 0.0f;
             toActor -= origin;
-            Glacier::vnorm(toActor);
-            const float dot = Glacier::vdot(toActor, direction);
-            if (dot > 0.0f && dot > coneDot)
+            const float actorDistance = Glacier::vnorm(toActor);
+            const double dot = Glacier::vdot(toActor, direction);
+            if (dot <= 0.0)
+                continue;
+            if (dot > coneDot)
+                return true;
+            // PC 0x635EA0 also accepts actors within 30 units of the cone edge.
+            const double projectedDistance = dot / coneDot * actorDistance;
+            if (static_cast<double>(actorDistance) * actorDistance * (1.0 - dot * dot) -
+                projectedDistance * projectedDistance * coneSinSq < 900.0)
                 return true;
         }
         return false;
@@ -2459,7 +3075,7 @@ namespace Hitman
     }
 
     void ZHM3Actor::StartRemoveCIAAction(Glacier::ZLNKOBJ* target, int bed, int cellDoor,
-        int elevatorDoor, int cameraPos1, int cameraPos2, int cameraId)
+        int elevatorDoor, int cameraPos1, int cameraPos2, int bedObstacle)
     {
         if (CurrentLnkActionId() != 0)
             RemoveCurrentLnkAction();
@@ -2467,12 +3083,13 @@ namespace Hitman
         auto* action = static_cast<ZHM3WardenRemovesCIAAgent*>(CreateLnkAction(0x2000000E));
         ZASSERT(action && target);
         action->m_pWarden = static_cast<ZHM3Actor*>(target);
-        action->m_pBed = Glacier::ZGEOM::RefToPtr(static_cast<Glacier::ZREF>(bed));
-        action->m_pCellDoor = Glacier::ZGEOM::RefToPtr(static_cast<Glacier::ZREF>(cellDoor));
-        action->m_pElevatorDoor = Glacier::ZGEOM::RefToPtr(static_cast<Glacier::ZREF>(elevatorDoor));
-        action->m_pEvCamPos1 = Glacier::ZGEOM::RefToPtr(static_cast<Glacier::ZREF>(cameraPos1));
-        action->m_pEvCamPos2 = Glacier::ZGEOM::RefToPtr(static_cast<Glacier::ZREF>(cameraPos2));
-        action->m_nEvCamId = cameraId;
+        // PC 0x6374B0 / 0x6410C0 forwards pointers unchanged; the last argument is the bed obstacle.
+        action->m_pBed = reinterpret_cast<Glacier::ZGEOM*>(static_cast<uintptr_t>(bed));
+        action->m_pCellDoor = reinterpret_cast<Glacier::ZGEOM*>(static_cast<uintptr_t>(cellDoor));
+        action->m_pElevatorDoor = reinterpret_cast<Glacier::ZGEOM*>(static_cast<uintptr_t>(elevatorDoor));
+        action->m_pEvCamPos1 = reinterpret_cast<Glacier::ZGEOM*>(static_cast<uintptr_t>(cameraPos1));
+        action->m_pEvCamPos2 = reinterpret_cast<Glacier::ZGEOM*>(static_cast<uintptr_t>(cameraPos2));
+        action->m_pBedObstacle = reinterpret_cast<Glacier::PF4::ZDynamicObstacle*>(static_cast<uintptr_t>(bedObstacle));
         action->m_pRemoveAgent1 = target->GetAnimHeaderFromHandleName("/_Special/RemoveCIA_01");
         action->m_pRemoveAgent2 = target->GetAnimHeaderFromHandleName("/_Special/RemoveCIA_02");
         action->m_pCIAAnim1 = GetAnimHeaderFromHandleName("/_Special/CIA_Removed");
@@ -2588,8 +3205,8 @@ namespace Hitman
             (ragdollMoving && m_Flags.m_bMovingRagdoll);
         m_Flags.m_bMovingRagdoll = ragdollMoving;
 
-        const float now = static_cast<float>(Glacier::g_pSysInterface->m_fRealTime.secs) * (1.0f / 1024.0f);
-        if (m_Flags.m_bTakeClothesActionActive && Glacier::g_pSysInterface->m_fRealTime.secs >=
+        const float now = static_cast<float>(Glacier::g_pSysInterface->FrameTime.secs) * (1.0f / 1024.0f);
+        if (m_Flags.m_bTakeClothesActionActive && Glacier::g_pSysInterface->FrameTime.secs >=
             static_cast<int>((m_fLastClothActionStatusChange + 1.0f) * 1024.0f))
         {
             if (unavailable && m_ExtraFlags.m_bClothActionShown)
@@ -2604,7 +3221,7 @@ namespace Hitman
             }
         }
 
-        if (m_Flags.m_bDrageActionActive && Glacier::g_pSysInterface->m_fRealTime.secs >=
+        if (m_Flags.m_bDrageActionActive && Glacier::g_pSysInterface->FrameTime.secs >=
             static_cast<int>((m_fLastDragActionStatusChange + 1.0f) * 1024.0f))
         {
             if (unavailable && m_ExtraFlags.m_bDragActionShown)
@@ -2813,7 +3430,7 @@ namespace Hitman
     {
         if (m_Flags.m_bWeaponCreated)
             return m_rWeapon;
-        Glacier::ZItem* weapon = CreateItemFromItemTemplate(m_rWeaponTemplate);
+        Glacier::ZItem* weapon = CreateItemFromItemTemplate(GetWeaponTemplate());
         m_rWeapon = weapon != nullptr ? weapon->GetRef() : 0;
         m_Flags.m_bWeaponCreated = true;
         auto* firearm = Glacier::geom_cast<Glacier::ZItemWeapon>(weapon);
@@ -2825,7 +3442,7 @@ namespace Hitman
             firearm->GetBulletInChamber();
             if (ammoTemplate != nullptr && weaponTemplate != nullptr && weaponTemplate->CanFireProjectiles())
             {
-                firearm->SetProjectilesInMagazine(firearm->GetProjectilesInMagazine());
+                firearm->SetProjectilesInMagazine(firearm->GetProjectilesPerMagazine());
                 firearm->SetBulletInChamber(true);
             }
         }
@@ -2920,22 +3537,7 @@ namespace Hitman
 
     bool ZHM3Actor::HandleSpecialPush(Glacier::ZItem* item)
     {
-        if (m_eActorSpecies != eHuman || item == nullptr)
-            return false;
-        const int type = static_cast<int>(ZHM3ItemTool::GetHM3Type(item));
-        switch (type)
-        {
-        case 7: case 26: case 37: case 39: case 59: case 202: case 313: case 314: case 315:
-            if (Glacier::g_pSysInterface->FrameTime.secs >
-                static_cast<int>((lastSpecialPushTime + 1.0f) * 1024.0f))
-            {
-                lastSpecialPushTime = static_cast<float>(Glacier::g_pSysInterface->FrameTime.secs) * (1.0f / 1024.0f);
-                OnPushed(nullptr, true, false);
-            }
-            return true;
-        default:
-            return false;
-        }
+        return TriggerWeaponPush(ZHM3ItemTool::GetHM3ItemTemplateWeapon(item));
     }
 
     void ZHM3Actor::BeginBodyPlacement(const Glacier::ZMat3x3& matrix,
@@ -3035,7 +3637,7 @@ namespace Hitman
 
     bool ZHM3Actor::ConcealWeaponInHand()
     {
-        Glacier::ZItem* weapon = Glacier::ZGEOM::RefCast<Glacier::ZItem>(m_rWeapon);
+        Glacier::ZItem* weapon = Glacier::ZGEOM::RefCast<Glacier::ZItem>(GetWeapon());
         if (weapon == nullptr)
             return true;
         RemoveAimTarget(0.0f, Glacier::ZIKCALLBACK{});
@@ -3134,11 +3736,15 @@ namespace Hitman
 
     void ZHM3Actor::UpdateDoorUse()
     {
-        bool reset = m_Path.m_Size <= 0 || m_UseDoorInfo.m_CurrentDoorGeom == nullptr;
+        bool reset = m_Path.m_Size <= 0;
         if (!reset)
         {
             if ((m_DoorMovementFlags & 1u) == 0)
                 return;
+            reset = m_UseDoorInfo.m_CurrentDoorGeom == nullptr;
+        }
+        if (!reset)
+        {
             Glacier::ZMat3x3 matrix;
             Glacier::ZVector3 position;
             GetActorRootTM(matrix.data, position.Get());
@@ -3219,11 +3825,9 @@ namespace Hitman
         if (closest != 0)
         {
             Glacier::ZGEOM* elevator = Glacier::ZGEOM::RefToPtr(closest);
-            SElevatorBoundsPayload bounds{};
+            Glacier::ZGEOM* bound = nullptr;
             elevator->SendCommand(
-                Glacier::g_pEngineData->RegisterZMsg("GETELEVBOUND", 0, __FILE__, __LINE__), &bounds, nullptr);
-
-            Glacier::ZGEOM* bound = bounds.pBounds;
+                Glacier::g_pEngineData->RegisterZMsg("GETELEVBOUND", 0, __FILE__, __LINE__), &bound, nullptr);
             Glacier::ZMat3x3 matrix;
             Glacier::ZVector3 center;
             Glacier::ZVector3 size;
@@ -3242,12 +3846,13 @@ namespace Hitman
                 center.y += size.y;
             }
 
-            bool elevatorMoving = false;
+            Glacier::ZREF hatch = 0;
             elevator->SendCommand(
-                Glacier::g_pEngineData->RegisterZMsg("MSG_ELEVATOR_MOVING", 0, __FILE__, __LINE__),
-                &elevatorMoving, nullptr);
-            if (bounds.bExpandDepth && !elevatorMoving)
-                size.z += 100.0f;
+                Glacier::g_pEngineData->RegisterZMsg("GetHatchGeom", 0, __FILE__, __LINE__),
+                &hatch, nullptr);
+            // PC 0x63B2BA..0x63B2D1 extends height only for a hatch without custom bounds.
+            if (hatch != 0 && bound == nullptr)
+                size.y += 100.0f;
 
             Glacier::ZMat3x3 actorMatrix;
             Glacier::ZVector3 actorPosition;
@@ -3575,11 +4180,12 @@ namespace Hitman
             Glacier::ZBaseGeom* child = group->FirstChild();
             while (child && index--)
                 child = child->Next();
-            bloodTemplate = child ? child->GetGeom() : nullptr;
+            if (child && child->IsDerivedFrom<Glacier::ZSTDOBJ>())
+                bloodTemplate = child->GetGeom();
         }
         Glacier::ZGEOM* splatters = Glacier::ZGEOM::RefToPtr(
             Glacier::g_pEngineData->GetSceneCom()->GetSceneRef("rBloodSplatters"));
-        if (!bloodTemplate || !splatters)
+        if (!bloodTemplate || !bloodTemplate->BaseGeom()->m_lPrim || !splatters)
             return;
         Glacier::ZVector3 shotDirection = direction;
         Glacier::vnorm(shotDirection);
@@ -3600,7 +4206,8 @@ namespace Hitman
         if (!Glacier::g_pSysInterface->m_bWantBlood || !m_ExtraFlags.m_bWantBloodOnHit)
             return;
         Glacier::ZMat3x3 matrix;
-        Glacier::ZVector3 position;
+        Glacier::mreset(matrix);
+        Glacier::ZVector3 position{};
         GetBoneMatPos(&matrix, &position, bone);
         GetRootMatPos(matrix, position);
         OrientBloodSpurt(matrix, direction);
@@ -3668,6 +4275,17 @@ namespace Hitman
         Glacier::ZItemTemplateAmmo* ammo = weaponTemplate->GetAmmoTemplate(0);
         m_vLastHitPos = hitInfo->pColi->cp;
         m_Flags.m_bLastDamageWeaponOwnerIsHitman = owner->IsDerivedFrom<ZHitman3>();
+        if (m_Flags.m_bLastDamageWeaponOwnerIsHitman)
+        {
+            auto* hitman = static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_Hitman3;
+            Glacier::ZVector3 cameraDirection{0.0f, 0.0f, 1.0f};
+            hitman->m_pCameraControl->m_pActiveSubCamera->CameraGeom()->GetRootVect(cameraDirection);
+            Glacier::vnorm(cameraDirection);
+            Glacier::ZVector3 hitDirection = hitInfo->pColi->ln;
+            Glacier::vnorm(hitDirection);
+            if (Glacier::vdot(hitDirection, cameraDirection) < 0.0f)
+                Glacier::vneg(hitInfo->pColi->ln);
+        }
         m_vLastHitDir = hitInfo->pColi->ln;
         m_fLastHitForce = static_cast<float>(weaponTemplate->CalcImpact(nullptr, hitInfo->fRange));
         if (GetActorState() == ACTORSTATE_DEAD)
@@ -3705,6 +4323,12 @@ namespace Hitman
         if (m_eActorSpecies == eRat)
             m_ActorState = ACTORSTATE_DEAD;
         auto* gameData = static_cast<ZHM3GameData*>(Glacier::g_pGameData);
+        if (gameData->m_LevelLinking.GetCurrentLevelNum() == 8 && owner == gameData->m_Hitman3)
+        {
+            gameData->m_Hitman3->m_Actions.m_fInjectingTime = 5.0f;
+            gameData->m_Hitman3->UpdateObjectVisibleFlags();
+            gameData->m_Hitman3->SendObjectVisibleUpdate();
+        }
         if (GetActorState() != ACTORSTATE_DEAD && owner->IsDerivedFrom<ZHitman3>() &&
             m_eActorSpecies == eHuman && gameData->m_LevelControl != nullptr)
         {
@@ -3781,6 +4405,9 @@ namespace Hitman
         {
             if (ActivateRagdoll(true, true, false))
                 HitRagdoll(*damage->GetHitLocation(), *damage->GetHitNormal(), m_fLastHitForce);
+            auto* gameData = static_cast<ZHM3GameData*>(Glacier::g_pGameData);
+            if (gameData->m_LevelControl)
+                gameData->m_LevelControl->WeaponUsed(damage->HitInfo.rWeapon, GetRef());
             StopSpeech(false);
             SendCommand(static_cast<Glacier::ZMSGID>(2350), nullptr, nullptr);
             return;
@@ -3795,10 +4422,8 @@ namespace Hitman
         bInitializedStaticAnimsZHM3Actor = false;
     }
 
-    void ZHM3Actor::Initialize(const char* psName, Glacier::ZBaseGeom* pBaseGeom)
+    void ZHM3Actor::Initialize(const char*, Glacier::ZBaseGeom*)
     {
-        Glacier::ZActor::Initialize(psName, pBaseGeom);
-
         m_LoadSaveMask &= 0xE084u;
         ResetHitmanVisibilityState();
         m_Flags.m_LoadSaveMask = (m_Flags.m_LoadSaveMask & 0x3800401Cu) | 0xC0E200E0u;
@@ -3839,7 +4464,7 @@ namespace Hitman
         m_pDeathAnim = nullptr;
         m_pScriptUbAnim = nullptr;
         m_pSpecialPushAnim = nullptr;
-        m_eActorSpecies = eHuman;
+        m_ActorSpeciesValue = eHuman;
         m_fTension = 0.0f;
         m_iMaxBody = 0;
         m_iStoreBody = 0;
@@ -3867,8 +4492,9 @@ namespace Hitman
         m_vLastHitPos = {};
         m_vLastHitDir = {};
         m_fLastHitForce = 1.0f;
-        m_fTimeSinceLastOneliner = -975248.0f;
-        m_TimeOfLastAnyActorSpeech = -975248.0f;
+        m_fTimeSinceLastOneliner = -999.0f;
+        m_TimeOfLastAnyActorSpeech = -999.0f;
+        m_bBlinkingDisabled = false;
     }
 
     void ZHM3Actor::GetOverrideHitpoints(uint32_t& hitpoints)
@@ -3913,7 +4539,7 @@ namespace Hitman
 
         m_Flags.m_bDrageActionActive = true;
         const char* text = Glacier::g_pEngineData->m_pLocaleResources->GetResourceText("AllLevels/Actions", "Drag");
-        AddCUIAction(this, text, "Drag", 9, 0, 0, 150, 0);
+        AddCUIAction(this, text, text, 9, 0, 0, 0, 150);
         m_ExtraFlags.m_bDragActionShown = false;
     }
 
@@ -3922,14 +4548,18 @@ namespace Hitman
         if (m_Flags.m_bDrageActionActive)
         {
             m_Flags.m_bDrageActionActive = false;
-            RemoveCUIAction(this, "Drag");
+            const char* text = Glacier::g_pEngineData->m_pLocaleResources->GetResourceText("AllLevels/Actions", "Drag");
+            RemoveCUIAction(this, text);
         }
 
         if (!bForce)
         {
             auto* gameData = static_cast<ZHM3GameData*>(Glacier::g_pGameData);
             if (gameData && gameData->m_Hitman3 && gameData->m_Hitman3->GetDraggedActorRef() == GetRef())
+            {
                 gameData->m_Hitman3->DisableT1();
+                DisableDrag(true);
+            }
         }
     }
     bool ZHM3Actor::IsBeingPushed() const { return CurrentLnkActionId() == 0x2000000A; }
@@ -4021,10 +4651,38 @@ namespace Hitman
         m_lOriginalPrim = BaseGeom()->m_lPrim;
         m_lOriginalVariantId = m_lVariantId;
         m_lVariantId = 0;
+        Glacier::ZBaseGeom* accessories[12]{};
+        uint32_t accessoryCount = 0;
+        if (BaseGeom()->ChkEvents() && reinterpret_cast<intptr_t>(m_pExData) != -2)
+        {
+            auto& events = m_pExData->_Events;
+            Glacier::ZGeomEventListBuffers::ValueRun run{};
+            events.InitValueRun(run);
+            while (!run.m_bFin)
+            {
+                auto* event = Glacier::ZEventBase::RefToPtr(events.GetValueFromValueRun(run));
+                if (event && event->EventName() && Glacier::strcasecmp(event->EventName(), "AttachGeomToBone") == 0)
+                {
+                    auto* attachment = static_cast<Glacier::ZAttachGeomToBone*>(event);
+                    auto* accessory = Glacier::ZGEOM::RefCast<ZHM3AccessoryGeom>(attachment->m_rGeom);
+                    if (accessory)
+                    {
+                        accessories[accessoryCount++] = accessory->BaseGeom();
+                        accessory->Hide(true);
+                    }
+                }
+                events.NextValueRun(run);
+            }
+        }
         Glacier::ZBaseGeom* attached[12]{};
         const uint32_t count = GetBoneModifier()->GetAttachedBaseGeomsNoGroupTraverse(attached, this);
         for (uint32_t i = 0; i < count; ++i)
         {
+            bool accessory = false;
+            for (uint32_t j = 0; j < accessoryCount; ++j)
+                accessory = accessory || accessories[j] == attached[i];
+            if (accessory)
+                continue;
             const uint32_t bone = GetBoneModifier()->GetAttachedBaseGeomBoneId(attached[i]);
             GetBoneModifier()->DetachBaseGeomFromBone(attached[i], bone);
             attached[i]->Hide(true);
@@ -4094,23 +4752,25 @@ namespace Hitman
         if (Glacier::g_pSysInterface->m_lFrameCount <= 10)
             return;
 
-        Glacier::ZMat3x3 mouthMat{};
-        Glacier::ZVector3 mouthPos{};
-        GetBoneMatPos(&mouthMat, &mouthPos, 7);
-        Glacier::ZVector3 offset{13.0f, 0.0f, 1.0f};
-        Glacier::vmmul(offset, offset, mouthMat);
-        Glacier::vadd(mouthPos, offset);
-        BaseGeom()->GetRootMatPos(mouthMat, mouthPos);
-        Glacier::ZMat3x3 rotation;
-        Glacier::mrotaxis(rotation.data, 90.0f, mouthMat.data[3], mouthMat.data[4], mouthMat.data[5]);
-        Glacier::mmmul(mouthMat.data, rotation.data);
-
         for (int i = 0; i < m_pMouthEmitters->Count(); ++i)
         {
             Glacier::ZParticleEmitter* pEmitter = Glacier::ZGEOM::RefCast<Glacier::ZParticleEmitter>(m_pMouthEmitters->GetRefNr(i));
             ZASSERT(pEmitter != nullptr);
             if (pEmitter != nullptr && pEmitter->GetActive())
+            {
+                Glacier::ZMat3x3 mouthMat;
+                Glacier::mreset(mouthMat);
+                Glacier::ZVector3 mouthPos{};
+                GetBoneMatPos(&mouthMat, &mouthPos, 7);
+                Glacier::ZVector3 offset{13.0f, 0.0f, 1.0f};
+                Glacier::vmmul(offset, offset, mouthMat);
+                Glacier::vadd(mouthPos, offset);
+                BaseGeom()->GetRootMatPos(mouthMat, mouthPos);
+                Glacier::ZMat3x3 rotation;
+                Glacier::mrotaxis(rotation.data, 90.0f, mouthMat.data[3], mouthMat.data[4], mouthMat.data[5]);
+                Glacier::mmmul(mouthMat.data, rotation.data);
                 pEmitter->SetRootTM(mouthMat, mouthPos);
+            }
         }
     }
 
@@ -4232,7 +4892,7 @@ namespace Hitman
         else
         {
             m_pkBoid->TeleportPosition(info.vLinkEndPos);
-            SetActorRootTM(matrix.data, position.Get());
+            SetRootTMParent(matrix.data, position.Get());
             SetUseElevatorInfo(sUseElevatorInfo{});
             m_sActorElevatorInfo.bMoving = false;
         }

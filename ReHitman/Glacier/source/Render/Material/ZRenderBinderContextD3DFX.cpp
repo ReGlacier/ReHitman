@@ -393,10 +393,14 @@ namespace Glacier
             case 2:
             {
                 const auto* pLightOmni = static_cast<const SPrimLightOmni*>(pLight);
+                // PC 0x490CB0: GPU attenuation uses squared distances, not software-light ranges.
+                const double fNearSquared = static_cast<double>(pLightOmni->fNearRange) * pLightOmni->fNearRange;
+                const double fFarSquared = static_cast<double>(pLightOmni->fFarRange) * pLightOmni->fFarRange;
+                const double fInverseSquaredRange = 1.0 / (fFarSquared - fNearSquared);
                 const float aResult[4] =
                 {
-                    -pLightOmni->fNearRange * pLightOmni->fInverseFarMinusNear,
-                    pLightOmni->fInverseFarMinusNear,
+                    static_cast<float>(1.0 + fNearSquared * fInverseSquaredRange),
+                    static_cast<float>(std::sqrt(fInverseSquaredRange)),
                     pLight->fMultiplier,
                     1.0f / pLightOmni->fFarRange,
                 };
@@ -548,8 +552,7 @@ namespace Glacier
                 case 3:
                 case 4:
                 {
-                    const uint32_t lTexture = *reinterpret_cast<const uint32_t*>(&g_texWhite.m_usSize);
-                    SetTexture(reinterpret_cast<IDirect3DBaseTexture9*>(lTexture));
+                    SetTexture(g_texWhite.UserData<IDirect3DBaseTexture9>());
                     break;
                 }
                 case 2:
@@ -916,21 +919,25 @@ namespace Glacier
 
         case 64:
         {
-            // Matrix from drawable data
-            if (!pContext->m_pRenderObjectInstance->m_pRenderEntry || !pContext->m_pRenderStats)
+            ZASSERT(pContext->m_pRenderObjectInstance);
+            const auto* pEntry = pContext->m_pRenderObjectInstance->m_pRenderEntry;
+            if (!pEntry)
                 break;
-            SetFloatArray(reinterpret_cast<const float*>(pContext->m_pRenderStats->Data(m_lContextType)), 16);
+            const auto* pProjection = pEntry->GetTextureProjection(pContext->TextureProjectionIndex());
+            SetFloatArray(pProjection->matrix.data, 16);
             break;
         }
 
         case 65:
         {
-            // Color from drawable data
-            if (!pContext->m_pRenderObjectInstance->m_pRenderEntry || !pContext->m_pRenderStats)
+            ZASSERT(pContext->m_pRenderObjectInstance);
+            const auto* pEntry = pContext->m_pRenderObjectInstance->m_pRenderEntry;
+            if (!pEntry)
                 break;
-            const uint8_t* pData = pContext->m_pRenderStats->Data(m_lContextType);
-            const float fBlend = pContext->m_pRenderStats->Value(m_lContextType);
-            const uint32_t lColor = *reinterpret_cast<const uint32_t*>(pData + 0x50);
+            const uint32_t lIndex = pContext->TextureProjectionIndex();
+            const auto* pProjection = pEntry->GetTextureProjection(lIndex);
+            const float fBlend = pEntry->GetTextureProjectionWeight(lIndex);
+            const uint32_t lColor = pProjection->color;
             float aColor[4] {
                 static_cast<float>((lColor >> 16) & 0xFF) * (1.0f / 255.0f) * fBlend + 1.0f - fBlend,
                 static_cast<float>((lColor >> 8) & 0xFF) * (1.0f / 255.0f) * fBlend + 1.0f - fBlend,
@@ -943,11 +950,12 @@ namespace Glacier
 
         case 66:
         {
-            // Light position (object space) from drawable data
-            if (!pContext->m_pRenderObjectInstance->m_pRenderEntry || !pContext->m_pRenderStats)
+            ZASSERT(pContext->m_pRenderObjectInstance);
+            const auto* pEntry = pContext->m_pRenderObjectInstance->m_pRenderEntry;
+            if (!pEntry)
                 break;
-            const float* pData = reinterpret_cast<const float*>(pContext->m_pRenderStats->Data(m_lContextType));
-            float aLightPos[4] {pData[17], pData[18], pData[19], 1.0f};
+            const auto* pProjection = pEntry->GetTextureProjection(pContext->TextureProjectionIndex());
+            float aLightPos[4] {pProjection->lightPosition.x, pProjection->lightPosition.y, pProjection->lightPosition.z, 1.0f};
             vsub(aLightPos, pContext->m_ObjectToWorldMatrix.p0);
             vmtmul(aLightPos, pContext->m_ObjectToWorldMatrix.m0.data);
             SetFloatArray(aLightPos, 4);
@@ -956,11 +964,12 @@ namespace Glacier
 
         case 67:
         {
-            // Decal texture with address mode
-            if (pContext->m_pRenderObjectInstance->m_pRenderEntry && pContext->m_pRenderStats)
+            ZASSERT(pContext->m_pRenderObjectInstance);
+            const auto* pEntry = pContext->m_pRenderObjectInstance->m_pRenderEntry;
+            if (pEntry)
             {
-                const uint8_t* pData = pContext->m_pRenderStats->Data(m_lContextType);
-                const uint32_t lValue = *reinterpret_cast<const uint32_t*>(pData + 0x40);
+                const auto* pProjection = pEntry->GetTextureProjection(pContext->TextureProjectionIndex());
+                const uint32_t lValue = pProjection->texture;
                 g_pd3dDevice->SetSamplerState(0, D3DSAMP_ADDRESSU, (~((lValue & 0xC0000000) >> 30) & 2) | 1);
                 g_pd3dDevice->SetSamplerState(0, D3DSAMP_ADDRESSV, (~((lValue & 0xC0000000) >> 29) & 2) | 1);
                 ZTextureD3D* pTexture = g_pRenderDll->m_pTexCon->GetTexture(static_cast<uint16_t>(lValue), 0);

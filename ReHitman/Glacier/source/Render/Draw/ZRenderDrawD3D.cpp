@@ -41,6 +41,9 @@
 
 namespace Glacier
 {
+    // Shared by Update and command-execution regressions; no engine interface/layout change.
+    void ExecuteRenderCommandsD3D(ZRender* pRender, const ZCmdList& commands);
+
     namespace
     {
         struct ZCommandArena
@@ -312,6 +315,13 @@ namespace Glacier
         }
         UpdateBoneModifiers(&entryLists);
 
+        ExecuteRenderCommandsD3D(pRender, s_CommandArena.m_List);
+        viewSpace.Reset();
+        CleanupUnused();
+    }
+
+    void ExecuteRenderCommandsD3D(ZRender* pRender, const ZCmdList& commands)
+    {
         auto* pContext = static_cast<ZRenderX86*>(pRender)->m_pContext;
         if (pContext)
             pContext->m_pRender = pRender;
@@ -322,7 +332,7 @@ namespace Glacier
         uint32_t projectionDepth = 0;
         ZMatrix currentViewMatrix{};
 
-        for (char* pCurrent = s_CommandArena.m_List.m_Buffer; pCurrent < s_CommandArena.m_List.m_pCurrent; )
+        for (char* pCurrent = commands.m_Buffer; pCurrent < commands.m_pCurrent; )
         {
             auto* pCommand = reinterpret_cast<ZCmdList::ZCmd*>(pCurrent);
             const auto* pData = reinterpret_cast<const uint32_t*>(pCurrent + sizeof(ZCmdList::ZCmd));
@@ -367,11 +377,12 @@ namespace Glacier
             case ZCmdList::CMD_SHADOW_CASTERS_START_2:
                 if (pContext)
                     pContext->m_lShadowId[2] = 4;
-                pRender->m_bShadowMode = true;
-                static_cast<ZRenderX86*>(pRender)->ShadowRenderCasters(0);
+                // PC 0x004B0AF0: slot 101, despite the legacy command name.
+                static_cast<ZRenderX86*>(pRender)->ShadowRenderReceivers();
                 break;
             case ZCmdList::CMD_SHADOW_RECEIVERS_START:
-                static_cast<ZRenderX86*>(pRender)->ShadowRenderReceivers();
+                // PC 0x004B0AF0: slot 102 ends the receiver pass.
+                static_cast<ZRenderX86*>(pRender)->ShadowRenderEnd();
                 break;
             case ZCmdList::CMD_LIGHT_SETUP:
                 if (pContext && pCommand->m_lNrObjects >= 36)
@@ -707,10 +718,6 @@ namespace Glacier
 
             pCurrent = const_cast<char*>(reinterpret_cast<const char*>(pNext));
         }
-
-
-        viewSpace.Reset();
-        CleanupUnused();
     }
 
     ZRenderViewBase* ZRenderDrawD3D::NewView(ZRender* pRender, uint32_t lViewNumber, uint32_t lViewId)

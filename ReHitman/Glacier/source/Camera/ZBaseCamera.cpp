@@ -1,7 +1,6 @@
 #include <Glacier/Camera/ZBaseCamera.h>
 #include <Glacier/Camera/KeyControlGeom.h>
 #include <Glacier/Action/ActionInterface.h>
-#include <Glacier/Action/ZActionManager.h>
 #include <Glacier/Debug/ZDebugInt.h>
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/Input/SysInput.h>
@@ -36,6 +35,15 @@ namespace Glacier
                 "Mode1MouseM=hold(ms,middle);"
                 "Mode1MouseR=hold(ms,right);"
             "};"
+        };
+
+        // PC 0x7835xx: the retail build registers the debug keys as separate
+        // static bind blocks (they are not part of CameraControlDefsDebugBinding).
+        Action::ZStaticBinds CameraControlDefsDebugKeysFreeCam {
+            "DebugKeys={ToggleFreeCam=tap(kb,k);};"
+        };
+        Action::ZStaticBinds CameraControlDefsDebugKeysMisc {
+            "DebugKeys={ToggleGates=tap(kb,y);ToggleAlignment=tap(kb,v);};"
         };
         Action::ZHandle a_BaseCameraToggleFreeCam { "ToggleFreeCam" }; // PC 009ACE60
         Action::ZHandle a_BaseCameraToggleGates { "ToggleGates" }; // PC 009ACE6C
@@ -122,9 +130,6 @@ namespace Glacier
         m_bEnabled = false;
         m_bAlignment = false;
         m_KeyConOn = false;
-
-        // Register the free-camera debug controls (PC 0x007FEB9C = CameraControlDefsDebugBinding)
-        Action::instance->AddBindings(CameraControlDefsDebugBinding.GetBinds());
 	}
 
 	int ZBaseCamera::Command(Glacier::ZMSGID command, Glacier::ZDATA data)
@@ -354,13 +359,6 @@ namespace Glacier
         }
 
         if (!m_KeyConOn)
-        {
-            return false;
-        }
-
-        // Port: while the debug text UI is up the menu owns the input (see
-        // KeyControlGeom); the freecam movement/rotation must not react.
-        if (g_pDrawDebugText && g_pDrawDebugText->IsMenuActive())
         {
             return false;
         }

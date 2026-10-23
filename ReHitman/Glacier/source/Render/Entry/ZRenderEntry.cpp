@@ -20,6 +20,22 @@ namespace Glacier
 {
     ZRenderEntry::ZRenderEntry() = default;
 
+    const ZRenderEntry::STextureProjection* ZRenderEntry::GetTextureProjection(uint32_t lIndex) const
+    {
+        // PC 0x473700: the existing four-word table holds borrowed record pointers.
+        ZASSERT(m_unk14 <= 4u);
+        ZASSERT(lIndex < m_unk14);
+        return reinterpret_cast<const STextureProjection*>(static_cast<uintptr_t>(m_lAttachedRenderState[lIndex]));
+    }
+
+    float ZRenderEntry::GetTextureProjectionWeight(uint32_t lIndex) const
+    {
+        // PC 0x473720.
+        ZASSERT(m_unk14 <= 4u);
+        ZASSERT(lIndex < m_unk14);
+        return m_lAttachedRenderStateSource[lIndex];
+    }
+
     void ZRenderEntry::CopyAttachedRenderStateFrom(const ZRenderEntry& pSource)
     {
         const uint32_t lCount = pSource.m_unk14;

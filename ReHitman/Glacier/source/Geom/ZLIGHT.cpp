@@ -75,7 +75,7 @@ namespace Glacier
         {
             if (bActive)
             {
-                BaseGeom()->SetControl(0x3000000u, ZCINVIEW);
+                BaseGeom()->SetControl(0x3000000u, ZCINACTIVE);
                 if (auto* pList = g_pEngineData->GetListUser())
                     pList->NotifyAllMembers(BaseGeom());
 
@@ -85,7 +85,10 @@ namespace Glacier
             {
                 BaseGeom()->SetControl(0x1000000 | ZCINACTIVE, 0);
                 if (auto* pList = g_pEngineData->GetListUser())
+                {
+                    BaseGeom()->LightNotifyPotentialDetachment(false);
                     pList->NotifyAllMembers(BaseGeom());
+                }
 
                 ActivateStaticShadows(false);
             }
@@ -99,9 +102,9 @@ namespace Glacier
             return;
         }
 
-        ZVector3 vCenter, vSize;
-        ZPrimControlBase::Instance()->CalcPrimCenSize(Prim(), vCenter, vSize, true);
-        const float fRadius = vlen(vSize) + 1.0f;
+        auto* pBaseGeom = BaseGeom();
+        ZPrimControlBase::Instance()->CalcPrimCenSize(Prim(), pBaseGeom->m_vCen.Get(), pBaseGeom->m_vSize.Get(), true);
+        const float fRadius = vlen(pBaseGeom->m_vSize) + 1.0f;
         SetRadius(fRadius);
     }
 
@@ -269,7 +272,7 @@ namespace Glacier
             ZUniMemory::Free(m_pExcludeList);
         }
 
-        m_pExcludeList = (uint32_t*)ZUniMemory::Allocate(sizeof(uint32_t) * aExcludeList.Count() + 1);
+        m_pExcludeList = (uint32_t*)ZUniMemory::Allocate(sizeof(uint32_t) * (aExcludeList.Count() + 1));
         uint32_t lInsertIndex = 1u;
 
         for (auto it = aExcludeList.As<ZREF>().begin(); it != aExcludeList.As<ZREF>().end();)

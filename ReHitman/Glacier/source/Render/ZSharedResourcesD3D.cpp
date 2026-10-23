@@ -592,6 +592,13 @@ namespace Glacier
                 g_texShadowClip1x2.m_pUserData = nullptr;
             }
 
+            // These descriptors alias the procedural owners at +0x2C in PC memory.
+            // Rebuilt globals are separate objects; clear their non-owning views on reset.
+            g_texShadowMapDepth.m_pUserData = nullptr;
+            g_texNormalizer.m_pUserData = nullptr;
+            g_texShadowCubeMapColor.m_pUserData = nullptr;
+            g_texRefractionMap.m_pUserData = nullptr;
+
             if (g_pNormalizedCubeMap)
             {
                 g_pNormalizedCubeMap->Release();
@@ -735,6 +742,8 @@ namespace Glacier
         g_pd3dDevice->CreateCubeTexture(0x80, 0, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &pNormalizerCube, nullptr);
         CreateNormalizerMap(pNormalizerCube);
         g_pNormalizedCubeMap = pNormalizerCube;
+        // PC 0x90AD80 + 0x2C == 0x90ADAC; the wrapper is a non-owning binder view.
+        g_texShadowMapDepth.m_pUserData = pNormalizerCube;
 
         const auto CreateMapTexture = [](uint32_t lSize) -> IDirect3DTexture9* {
             IDirect3DTexture9* pTexture = nullptr;
@@ -753,14 +762,17 @@ namespace Glacier
         pMap = CreateMapTexture(0x80);
         CreateScatterMap(pMap);
         g_pScatterMap = pMap;
+        g_texNormalizer.m_pUserData = pMap;
 
         pMap = CreateMapTexture(0x80);
         CreatehgPhaseMap(pMap);
         g_pghPhaseMap = pMap;
+        g_texShadowCubeMapColor.m_pUserData = pMap;
 
         pMap = CreateMapTexture(0x80);
         CreateRefractionMap(pMap);
         g_pRefractionMap = pMap;
+        g_texRefractionMap.m_pUserData = pMap;
 
         const float kSpotRatios[2] = { 0.25f, 0.75f };
         for (int lSpotIndex = 0; lSpotIndex < 2; ++lSpotIndex)

@@ -296,7 +296,8 @@ namespace Hitman
             if (!camera || camera == selected)
                 continue;
             camera->DeactivateCam();
-            render->RemoveCamera(camera, 0);
+            // Registered cameras need not belong to any view; RemoveCamera assumes they do.
+            render->GetCameraList()->Remove(camera->GetRef());
             while (m_pView1->IsCameraInView(camera->BaseGeom()))
                 m_pView1->RemoveCamera(camera);
         }
