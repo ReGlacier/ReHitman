@@ -197,11 +197,6 @@ namespace Glacier
         g_pSysInterface->m_pEngineData->PauseScene(true);
         OnlyUpdateMe(true);
         m_pPlayer = ZWintelVideoBink::BuildInstance();
-        if (!m_pPlayer)
-        {
-            StopPlaying();
-            return;
-        }
 
         const char* pszFilename = m_pszFilename.c_str();
         MYSTR sFullPath = g_pSysInterface->ProjectPath();
@@ -209,11 +204,6 @@ namespace Glacier
         m_pPlayer->SetFileName(sFullPath);
         m_pPlayer->SetSubtitleFolder(m_sSubtitleFolder.c_str());
         m_pPlayer->Init();
-        if (!m_pPlayer->m_bInitialized)
-        {
-            StopPlaying();
-            return;
-        }
 
         if (DisplayMode == FREE)
         {

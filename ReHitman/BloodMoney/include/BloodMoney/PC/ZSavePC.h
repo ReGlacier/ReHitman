@@ -19,7 +19,7 @@ namespace Hitman
         void ForceCheckSaveDevice() override;
         int DoSaveDeviceCheck() override;
         bool ProfileOnSaveDevice() override;
-        void ResetProfileOnSaveDevice() override;
+        int ResetProfileOnSaveDevice() override;
         int CreateNewProfile(bool bAsync) override;
         int LoadProfile(bool bAsync) override;
         int SaveProfile(bool bAsync) override;

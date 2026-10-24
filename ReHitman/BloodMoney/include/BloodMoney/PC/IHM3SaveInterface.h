@@ -42,7 +42,7 @@ namespace Hitman
         virtual void ForceCheckSaveDevice() = 0;
         virtual int DoSaveDeviceCheck() = 0;
         virtual bool ProfileOnSaveDevice() = 0;
-        virtual void ResetProfileOnSaveDevice() = 0;
+        virtual int ResetProfileOnSaveDevice() = 0;
         virtual int GetNumOfSaves() = 0;
         virtual void IncNumOfSaves() = 0;
         virtual void KeepSave() = 0;

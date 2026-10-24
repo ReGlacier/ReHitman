@@ -1,6 +1,8 @@
 #include <BloodMoney/Game/UI/ZOnlineElements.h>
 
 #include <BloodMoney/Game/UI/Elements/ZSavedAccounts.h>
+#include <BloodMoney/Game/UI/Elements/ZOnlineDataInterfaces.h>
+#include <BloodMoney/Game/UI/Elements/ZOnlineStatisticsControls.h>
 #include <BloodMoney/Game/UI/Elements/ZStatBloodMoneyTable.h>
 #include <BloodMoney/Game/UI/Elements/ZStatBloodMoneyText.h>
 #include <BloodMoney/Game/UI/Elements/ZStatCareerEarningTable.h>
@@ -16,9 +18,9 @@ namespace Hitman
         , m_pStatBloodMoneyTable(ZUniMemory::New<ZStatBloodMoneyTable>())
         , m_pPlayersList(nullptr)
         , m_pStatCareerEarningTable(ZUniMemory::New<ZStatCareerEarningTable>())
-        , m_pNameList(nullptr)
-        , m_pPersonalBestList(nullptr)
-        , m_pOnlineFriendList(nullptr)
+        , m_pNameList(ZUniMemory::New<ZOnlineListInterface>())
+        , m_pPersonalBestList(ZUniMemory::New<ZOnlineListPersonalBest>())
+        , m_pOnlineFriendList(ZUniMemory::New<ZOnlineFriendListInterface>())
     {
     }
 
@@ -26,10 +28,16 @@ namespace Hitman
     {
         ZUniMemory::Delete(m_pStatBloodMoneyTable);
         ZUniMemory::Delete(m_pStatCareerEarningTable);
+        ZUniMemory::Delete(m_pNameList);
+        ZUniMemory::Delete(m_pPersonalBestList);
+        ZUniMemory::Delete(m_pOnlineFriendList);
     }
 
-    Glacier::ZListDataInterface* ZOnlineElements::GetListDataInterface(const char*)
+    Glacier::ZListDataInterface* ZOnlineElements::GetListDataInterface(const char* name)
     {
+        if (std::strcmp(name, "ZOnlineListInterface") == 0) return m_pNameList;
+        if (std::strcmp(name, "ZOnlineListPersonalBest") == 0) return m_pPersonalBestList;
+        if (std::strcmp(name, "ZOnlineFriendListInterface") == 0) return m_pOnlineFriendList;
         return nullptr;
     }
 
@@ -49,6 +57,8 @@ namespace Hitman
 
     Glacier::IGUIElement* ZOnlineElements::GUIElementFactory(const char* pszName)
     {
+        if (std::strcmp(pszName, "ZOnlineStat") == 0)
+            return ZUniMemory::New<ZOnlineStat>();
         if (std::strcmp(pszName, "SavedAccounts") == 0)
             return ZUniMemory::New<ZSavedAccounts>();
         if (std::strcmp(pszName, "StatCareerEarningTextClass") == 0)

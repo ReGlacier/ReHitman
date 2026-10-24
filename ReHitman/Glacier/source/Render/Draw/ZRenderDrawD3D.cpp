@@ -1,6 +1,7 @@
 #include <Glacier/Render/Draw/ZRenderDrawD3D.h>
 #include <Glacier/Render/View/ZRenderViewD3D.h>
 #include <Glacier/Render/Entry/ZRenderEntryBones.h>
+#include <Glacier/Render/Entry/ZRenderEntrySprite.h>
 #include <Glacier/Render/Entry/ZRenderEntryLists.h>
 #include <Glacier/Render/Cmd/ZCmdList.h>
 #include <Glacier/Render/ZDirect3DDevice.h>
@@ -35,7 +36,6 @@
 #include <Glacier/ZUniMemory.h>
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 #include <cstring>
 
 
@@ -50,6 +50,11 @@ namespace Glacier
         {
             ZCmdList m_List{};
             char* m_pStorage{ nullptr };
+
+            ~ZCommandArena()
+            {
+                ZUniMemory::Free(m_pStorage);
+            }
 
             void Init()
             {
@@ -66,7 +71,6 @@ namespace Glacier
             }
         };
 
-        ZCommandArena s_CommandArena;
 
         struct SReducedBoneLight
         {
@@ -81,50 +85,65 @@ namespace Glacier
             SReducedBoneLight& light = pLights[lNumLights++];
             light.m_vColor = vColor;
             light.m_vDirection = vDirection;
-            light.m_fIntensity = vColor.x + vColor.y + vColor.z;
+            light.m_fIntensity = static_cast<float>((static_cast<double>(vColor.y) + vColor.x) + vColor.z);
             if (lNumLights < 4)
                 return;
 
             uint32_t lWeakest = 0;
-            for (uint32_t i = 1; i < 4; ++i)
+            float fWeakestIntensity = 9.9999997e37f;
+            for (uint32_t i = 0; i < 4; ++i)
             {
-                if (pLights[i].m_fIntensity < pLights[lWeakest].m_fIntensity)
+                if (pLights[i].m_fIntensity < fWeakestIntensity)
+                {
                     lWeakest = i;
+                    fWeakestIntensity = pLights[i].m_fIntensity;
+                }
             }
 
-            uint32_t lMerge = lWeakest == 0 ? 1 : 0;
+            // PC retains slot zero even when all other directions oppose the weakest.
+            uint32_t lMerge = 0;
             float fBestDot = 0.0f;
             for (uint32_t i = 0; i < 4; ++i)
             {
                 if (i == lWeakest)
                     continue;
-                const float fDot = pLights[lWeakest].m_vDirection.x * pLights[i].m_vDirection.x
-                    + pLights[lWeakest].m_vDirection.y * pLights[i].m_vDirection.y
-                    + pLights[lWeakest].m_vDirection.z * pLights[i].m_vDirection.z;
+                const double fDot = static_cast<double>(pLights[i].m_vDirection.y) * pLights[lWeakest].m_vDirection.y
+                    + static_cast<double>(pLights[i].m_vDirection.z) * pLights[lWeakest].m_vDirection.z
+                    + static_cast<double>(pLights[i].m_vDirection.x) * pLights[lWeakest].m_vDirection.x;
                 if (fDot > fBestDot)
                 {
-                    fBestDot = fDot;
+                    fBestDot = static_cast<float>(fDot);
                     lMerge = i;
                 }
             }
 
             pLights[lMerge].m_vColor += pLights[lWeakest].m_vColor;
-            pLights[lMerge].m_vDirection = pLights[lMerge].m_vDirection * pLights[lMerge].m_fIntensity;
-            ZVector3 weightedWeak = pLights[lWeakest].m_vDirection * pLights[lWeakest].m_fIntensity;
-            pLights[lMerge].m_vDirection += weightedWeak;
-            vnorm(pLights[lMerge].m_vDirection.Get());
+            vscalar(pLights[lWeakest].m_vDirection.Get(), pLights[lWeakest].m_fIntensity);
+            vscalar(pLights[lMerge].m_vDirection.Get(), pLights[lMerge].m_fIntensity);
+            pLights[lMerge].m_vDirection += pLights[lWeakest].m_vDirection;
+            ZVector3& vMergedDirection = pLights[lMerge].m_vDirection;
+            if (vMergedDirection.x != 0.0f || vMergedDirection.y != 0.0f || vMergedDirection.z != 0.0f)
+            {
+                const double fInverseLength = 1.0 / std::sqrt(
+                    static_cast<double>(vMergedDirection.x) * vMergedDirection.x
+                    + static_cast<double>(vMergedDirection.y) * vMergedDirection.y
+                    + static_cast<double>(vMergedDirection.z) * vMergedDirection.z);
+                vMergedDirection.x = static_cast<float>(vMergedDirection.x * fInverseLength);
+                vMergedDirection.y = static_cast<float>(vMergedDirection.y * fInverseLength);
+                vMergedDirection.z = static_cast<float>(vMergedDirection.z * fInverseLength);
+            }
             pLights[lMerge].m_fIntensity += pLights[lWeakest].m_fIntensity;
             if (lWeakest != 3)
                 pLights[lWeakest] = pLights[3];
             lNumLights = 3;
         }
 
-        ZVector3 ColorFromD3D(uint32_t lColor, float fScale)
+        ZVector3 ColorFromD3D(uint32_t lColor, float fScale, float fNormalization)
         {
             return {
-                static_cast<float>((lColor >> 16) & 0xFF) * fScale,
-                static_cast<float>((lColor >> 8) & 0xFF) * fScale,
-                static_cast<float>(lColor & 0xFF) * fScale
+                static_cast<float>(static_cast<double>((lColor >> 16) & 0xFF) * fScale * fNormalization),
+                static_cast<float>(static_cast<double>((lColor >> 8) & 0xFF) * fScale * fNormalization),
+                static_cast<float>(static_cast<double>(lColor & 0xFF) * fScale * fNormalization)
             };
         }
 
@@ -227,32 +246,48 @@ namespace Glacier
 
     void ZRenderDrawD3D::Update(ZRender* pRender)
     {
-
-        m_pEntryReuse = nullptr;
+        m_lLightBoneSelfShadowCount = 0;
+        ZRenderView* apViews[32]{};
+        uint32_t lNumViews = 0;
+        for (uint32_t i = 0; i < m_Views.Count(); ++i)
+        {
+            ZRenderViewBase* pView = *m_Views.Get(i);
+            if (pView && pView->m_pRender == pRender)
+            {
+                ZASSERT(lNumViews < 32);
+                if (lNumViews == 32)
+                    break;
+                apViews[lNumViews++] = static_cast<ZRenderView*>(pView);
+            }
+        }
+        static_cast<ZRenderX86*>(pRender)->m_pContext->m_pRender = pRender;
 
         ZRenderEntryMap entryReuse;
         for (uint32_t i = 0; i < m_lRenderEntriesCount; ++i)
         {
             ZRenderEntry* pEntry = m_apRenderEntries[i];
             if (pEntry && (pEntry->m_lControl & ZRenderEntry::RE_ADDTOREUSE) != 0)
-                entryReuse.Add(pEntry->GetPrim(), pEntry);
+            {
+                if (pEntry->GetType() != ZRenderEntry::RT_SPRITE)
+                    entryReuse.Add(pEntry->GetPrim(), pEntry);
+                else
+                {
+                    auto* pSpriteEntry = static_cast<ZRenderEntrySprite*>(pEntry);
+                    entryReuse.Add(pSpriteEntry->m_lPrim, pEntry);
+                    pSpriteEntry->m_pSpriteArray = nullptr;
+                }
+            }
         }
         m_pEntryReuse = &entryReuse;
 
         ZRenderEntryLists entryLists;
         ZViewSpace viewSpace;
-        s_CommandArena.Init();
+        static ZCommandArena commandArena;
+        commandArena.Init();
 
-        const bool bMovieRunning = static_cast<ZRenderWintelD3D*>(pRender)->m_bMovieRunning;
-        for (uint32_t i = 0; i < m_Views.Count(); ++i)
+        for (uint32_t i = 0; i < lNumViews; ++i)
         {
-            if (bMovieRunning)
-                break;
-
-            ZRenderViewBase* pViewBase = *m_Views.Get(i);
-            if (!pViewBase || pViewBase->m_pRender != pRender)
-                continue;
-            auto* pView = static_cast<ZRenderView*>(pViewBase);
+            ZRenderView* pView = apViews[i];
             for (uint32_t cameraIndex = 0; cameraIndex < pView->m_Cameras.Count(); ++cameraIndex)
             {
                 ZCAMERA* pCamera = *pView->m_Cameras.Get(cameraIndex);
@@ -260,22 +295,10 @@ namespace Glacier
                 if (!pCamera || !pCamera->IsActive() || !pCameraGeom || !pCameraGeom->m_lDrawId)
                     continue;
 
-                bool bHierarchyActive = true;
-                for (ZBaseGeom* pGeom = pCameraGeom; pGeom; pGeom = pGeom->Parent())
-                {
-                    if ((pGeom->Control() & ZCINACTIVE) != 0)
-                    {
-                        bHierarchyActive = false;
-                        break;
-                    }
-                }
-                if (!bHierarchyActive)
-                    continue;
-
                 ZRenderEntry* pEntry = m_apRenderEntryLookup[pCameraGeom->m_lDrawId];
                 if (pEntry)
                 {
-                    pEntry->GetVisible(&s_CommandArena.m_List, nullptr, &viewSpace, pView, &entryLists);
+                    pEntry->GetVisible(&commandArena.m_List, nullptr, &viewSpace, pView, &entryLists);
                     viewSpace.Reset();
                 }
             }
@@ -315,7 +338,7 @@ namespace Glacier
         }
         UpdateBoneModifiers(&entryLists);
 
-        ExecuteRenderCommandsD3D(pRender, s_CommandArena.m_List);
+        ExecuteRenderCommandsD3D(pRender, commandArena.m_List);
         viewSpace.Reset();
         CleanupUnused();
     }
@@ -325,7 +348,7 @@ namespace Glacier
         auto* pContext = static_cast<ZRenderX86*>(pRender)->m_pContext;
         if (pContext)
             pContext->m_pRender = pRender;
-        D3DVIEWPORT9 savedViewport{};
+        D3DVIEWPORT9 alphaBlendViewport{};
         SurfaceState surfaceStack[8]{};
         uint32_t surfaceDepth = 0;
         ZMat4x4 projectionStack[8]{};
@@ -388,7 +411,7 @@ namespace Glacier
                 if (pContext && pCommand->m_lNrObjects >= 36)
                 {
                     pContext->m_pCurrentLight = reinterpret_cast<const SPrimLight*>(pData[1]);
-                    pContext->m_lShadowId[3] = pData[0] != 0;
+                    reinterpret_cast<uint8_t*>(&pContext->m_lShadowId[3])[0] = pData[0] != 0;
                     memcpy(&pContext->m_pRenderView, pData + 2, 0x18);
                     memcpy(&pContext->m_ObjectToViewMatrix, pData + 8, sizeof(pContext->m_ObjectToViewMatrix));
                     memcpy(&pContext->m_aLightClipMatrix[0], pData + 20, sizeof(pContext->m_aLightClipMatrix[0]));
@@ -398,7 +421,7 @@ namespace Glacier
                 if (pContext && pCommand->m_lNrObjects >= 36)
                 {
                     pContext->m_pCurrentLight = reinterpret_cast<const SPrimLight*>(pData[1]);
-                    pContext->m_lShadowId[3] = pData[0] != 0;
+                    reinterpret_cast<uint8_t*>(&pContext->m_lShadowId[3])[0] = pData[0] != 0;
                     memcpy(&pContext->m_pRenderView, pData + 2, 0x18);
                     memcpy(&pContext->m_WorldToLightMatrix[0], pData + 8, sizeof(pContext->m_WorldToLightMatrix[0]));
                     memcpy(&pContext->m_aLightClipMatrix[1], pData + 20, sizeof(pContext->m_aLightClipMatrix[1]));
@@ -456,14 +479,14 @@ namespace Glacier
             case ZCmdList::CMD_CLEAR_AND_BEGIN_ALPHABLEND_MAX:
                 if (static_cast<ZRenderX86*>(pRender)->m_lDrawMask && g_pd3dDevice)
                 {
-                    g_pd3dDevice->GetViewport(&savedViewport);
+                    g_pd3dDevice->GetViewport(&alphaBlendViewport);
                     auto* pWintel = static_cast<ZRenderWintelD3D*>(pRender);
                     g_pd3dDevice->SetRenderTarget(0, g_pRenderDll->m_lAntialias
                         ? pWintel->m_pAntialiasSurface : pWintel->m_pAlphaBlendSurface);
                     g_pd3dDevice->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE);
                     g_pd3dDevice->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
                     g_pd3dDevice->SetRenderState(D3DRS_COLORWRITEENABLE, 5);
-                    g_pd3dDevice->SetViewport(&savedViewport);
+                    g_pd3dDevice->SetViewport(&alphaBlendViewport);
                 }
                 break;
             case ZCmdList::CMD_BEGIN_ALPHABLEND_MAX:
@@ -471,7 +494,7 @@ namespace Glacier
                 {
                     g_pd3dDevice->SetRenderState(D3DRS_COLORWRITEENABLE, 1);
                     g_pd3dDevice->SetRenderTarget(0, static_cast<ZRenderWintelD3D*>(pRender)->m_pBackBufferSurface);
-                    g_pd3dDevice->SetViewport(&savedViewport);
+                    g_pd3dDevice->SetViewport(&alphaBlendViewport);
                 }
                 break;
             case ZCmdList::CMD_END_ALPHABLEND_MAX:
@@ -482,6 +505,7 @@ namespace Glacier
                     g_pd3dDevice->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
                     g_pd3dDevice->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ZERO);
                     g_pd3dDevice->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_SRCCOLOR);
+                    g_pd3dDevice->SetRenderState(D3DRS_COLORWRITEENABLE, 1);
                     g_pd3dDevice->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
                     g_pd3dDevice->SetRenderState(D3DRS_FOGENABLE, FALSE);
                     auto* pWintel = static_cast<ZRenderWintelD3D*>(pRender);
@@ -489,14 +513,18 @@ namespace Glacier
                         g_pd3dDevice->StretchRect(pWintel->m_pAntialiasSurface, nullptr,
                                                  pWintel->m_pAlphaBlendSurface, nullptr, D3DTEXF_NONE);
                     g_pd3dDevice->SetTexture(0, pWintel->m_pAlphaBlendTexture);
-                    g_pd3dDevice->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_MODULATE);
+                    g_pd3dDevice->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG2);
                     g_pd3dDevice->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_CURRENT);
                     g_pd3dDevice->SetTextureStageState(0, D3DTSS_COLORARG2, D3DTA_TEXTURE);
-                    g_pd3dDevice->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_MODULATE);
+                    g_pd3dDevice->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG2);
                     g_pd3dDevice->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_CURRENT);
                     g_pd3dDevice->SetTextureStageState(0, D3DTSS_ALPHAARG2, D3DTA_TEXTURE);
                     g_pd3dDevice->SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+                    g_pd3dDevice->SetTextureStageState(1, D3DTSS_COLORARG1, D3DTA_CURRENT);
+                    g_pd3dDevice->SetTextureStageState(1, D3DTSS_COLORARG2, D3DTA_TEXTURE);
                     g_pd3dDevice->SetTextureStageState(1, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
+                    g_pd3dDevice->SetTextureStageState(1, D3DTSS_ALPHAARG1, D3DTA_CURRENT);
+                    g_pd3dDevice->SetTextureStageState(1, D3DTSS_ALPHAARG2, D3DTA_TEXTURE);
                     g_pd3dDevice->SetRenderState(D3DRS_ZFUNC, D3DCMP_ALWAYS);
                     IDirect3DSurface9* pTarget = nullptr;
                     D3DSURFACE_DESC desc{};
@@ -521,7 +549,7 @@ namespace Glacier
                         *reinterpret_cast<const float*>(pData),
                         *reinterpret_cast<const float*>(pData + 1),
                         *reinterpret_cast<const float*>(pData + 2),
-                        *reinterpret_cast<const float*>(pData + 3), pData[4] != 0);
+                        *reinterpret_cast<const float*>(pData + 3), static_cast<uint8_t>(pData[4]) != 0);
                 break;
             case ZCmdList::CMD_OBJECT_DRAW:
                 if (pCommand->m_lNrObjects && pContext)
@@ -614,7 +642,6 @@ namespace Glacier
                     g_pd3dDevice->GetRenderTarget(0, &state.m_pRenderTarget);
                     g_pd3dDevice->GetDepthStencilSurface(&state.m_pDepthStencil);
                     g_pd3dDevice->GetViewport(&state.m_Viewport);
-                    savedViewport = state.m_Viewport;
                 }
                 break;
             case ZCmdList::CMD_POP_SURFACE:
@@ -626,8 +653,7 @@ namespace Glacier
                     g_pd3dDevice->SetViewport(&state.m_Viewport);
                     if (state.m_pRenderTarget) state.m_pRenderTarget->Release();
                     if (state.m_pDepthStencil) state.m_pDepthStencil->Release();
-                    savedViewport = state.m_Viewport;
-                    for (uint32_t i = 0; i < g_dwTextureUnits; ++i)
+                    for (uint32_t i = 0; i < static_cast<ZRenderWintelD3D*>(pRender)->m_d3dCaps.MaxSimultaneousTextures; ++i)
                         g_pd3dDevice->SetTexture(i, nullptr);
                 }
                 break;
@@ -637,7 +663,7 @@ namespace Glacier
                     g_pd3dDevice->SetRenderTarget(0, reinterpret_cast<IDirect3DSurface9*>(pData[0]));
                     if (pData[1])
                         g_pd3dDevice->SetDepthStencilSurface(reinterpret_cast<IDirect3DSurface9*>(pData[1]));
-                    for (uint32_t i = 0; i < g_dwTextureUnits; ++i)
+                    for (uint32_t i = 0; i < static_cast<ZRenderWintelD3D*>(pRender)->m_d3dCaps.MaxSimultaneousTextures; ++i)
                         g_pd3dDevice->SetTexture(i, nullptr);
                 }
                 break;
@@ -657,14 +683,14 @@ namespace Glacier
             case ZCmdList::CMD_BLUR_SURFACE:
                 if (ZSharedResourcesD3D::g_pInstance)
                 {
-                    const bool bSinglePass = pData[2] != 0;
+                    const bool bSinglePass = static_cast<uint8_t>(pData[2]) != 0;
                     ZSharedResourcesD3D::g_pInstance->m_pBlurredSrcTexture = reinterpret_cast<IDirect3DTexture9*>(pData[0]);
                     ZSharedResourcesD3D::g_pInstance->BlurTexture(ZSharedResourcesD3D::g_pInstance->m_pBlurredSrcTexture, 2.0f, 0.0f, 2, bSinglePass);
                 }
                 break;
             case ZCmdList::CMD_TEXTURE_PROJECTION_INDEX:
                 if (pContext)
-                    pContext->m_Unk180 = pData[0];
+                    pContext->m_lTextureProjectionIndex = pData[0];
                 break;
             case ZCmdList::CMD_RENDER_FULLSCREEN_QUAD:
                 if (g_pd3dDevice && pCommand->m_lNrObjects >= 5)
@@ -738,50 +764,46 @@ namespace Glacier
 
     void ZRenderDrawD3D::CalcBoneLightSources(ZRenderEntryBones* pBonesEntry, float* pDirectLights)
     {
-        if (!pBonesEntry || !pDirectLights)
-            return;
-
         ZBaseGeom* pBaseGeom = pBonesEntry->GetBaseGeom();
-        if (!pBaseGeom || (pBaseGeom->m_lControl & ZCOWNERDRAW) != 0)
+        const ZREF rBones = pBaseGeom->GetRef();
+        if ((pBaseGeom->m_lControl & ZCOWNERDRAW) != 0)
             return;
 
         auto* pOutput = reinterpret_cast<SBoneLightData*>(pDirectLights);
         const uint32_t lShaderQuality = ZSharedResourcesD3D::g_pInstance->m_lShaderQuality;
-        const float fFade = (pBonesEntry->m_lFade == 0xFF
-            ? 2.0f : static_cast<float>(pBonesEntry->m_lFade) * (1.0f / 254.0f))
+        const double fFade = (pBonesEntry->m_lFade == 0xFF
+            ? 2.0 : static_cast<double>(pBonesEntry->m_lFade) * 0.0039370079f)
             * 0.85000002f + 0.15000001f;
-        const float fGlobalMultiplier = std::min(fFade, 1.0f);
+        const float fGlobalMultiplier = static_cast<float>(std::min(fFade, 1.0));
         const bool bNoSelfShadow = (pBonesEntry->m_lDrawDestinationOverride & 0x10) != 0;
-        const ZREF rBones = pBaseGeom->GetRef();
 
         SReducedBoneLight reduced[4]{};
         uint32_t lNumReduced = 0;
         ZVector3 vAmbient{};
         ZVector3 vTotal{};
 
-        if (const ZBaseGeom* pEnvironment = pBonesEntry->m_pEnvironment)
+        const ZBaseGeom* pEnvironment = pBonesEntry->m_pEnvironment;
+        if (pEnvironment && pEnvironment->m_lDrawId)
         {
-            const uint16_t lDrawId = pEnvironment->m_lDrawId;
-            auto* pEnvironmentEntry = lDrawId
-                ? static_cast<ZRenderEntryGeom*>(m_apRenderEntryLookup[lDrawId]) : nullptr;
+            auto* pEnvironmentEntry = static_cast<ZRenderEntryGeom*>(m_apRenderEntryLookup[pEnvironment->m_lDrawId]);
             const auto* pLight = ZPrimHandle{ pEnvironment->m_lPrim }.Get<SPrimLightEnvironment>();
-            if (pEnvironmentEntry && pLight)
+            if (pLight)
             {
                 bool bReduce = true;
                 if ((pLight->lLightControl & 2) != 0)
                     bReduce = lShaderQuality < ZSharedResourcesD3D::SHADERQUALITY_HIGH;
                 else if (lShaderQuality >= ZSharedResourcesD3D::SHADERQUALITY_HIGH
-                    && (pEnvironment->m_lControl & 0x10000) != 0
+                    && (pEnvironmentEntry->GetBaseGeom()->m_lControl & 0x10000) != 0
                     && HasLightBoneSelfShadow(pEnvironment->GetRef(), rBones) && !bNoSelfShadow)
                     bReduce = false;
 
                 const float fShadowMultiplier = (pLight->lLightControl & 8) != 0 ? 1.0f : fGlobalMultiplier;
-                const float fAmbientScale = pLight->fMultiplier * 0.5f * (1.0f / 255.0f);
-                const float fDirectScale = fShadowMultiplier * pLight->fMultiplier * 0.5f * (1.0f / 255.0f);
+                const float fAmbientScale = pLight->fMultiplier * 0.5f;
+                const float fDirectScale = static_cast<float>(static_cast<double>(fShadowMultiplier) * pLight->fMultiplier * 0.5);
                 ZVector3 vDirection = pEnvironmentEntry->m_ObjectToWorldMatrix.m0.ZAxis();
                 vDirection = vDirection * -1.0f;
-                ZVector3 vDirect = ColorFromD3D(pLight->lDiffuseColor, fDirectScale);
-                vAmbient = ColorFromD3D(pLight->lDiffuseColorBack, fAmbientScale);
+                ZVector3 vDirect = ColorFromD3D(pLight->lDiffuseColor, fDirectScale, 0.0039215689f);
+                vAmbient = ColorFromD3D(pLight->lDiffuseColorBack, fAmbientScale, 0.0039215689f);
                 vTotal += vAmbient;
                 vTotal += vDirect;
                 if (bReduce)
@@ -795,24 +817,25 @@ namespace Glacier
         for (uint32_t i = 0; i < lNumLights; ++i)
         {
             auto* pLightGeom = reinterpret_cast<ZBaseGeom*>(pLights[i]);
-            if (!pLightGeom || (pLightGeom->m_lControl & (ZCINACTIVE | ZCINVISIBLE)) != 0 || !pLightGeom->m_lDrawId)
+            if ((pLightGeom->m_lControl & (ZCINACTIVE | ZCINVISIBLE)) != 0 || !pLightGeom->m_lDrawId)
                 continue;
 
             auto* pLightEntry = static_cast<ZRenderEntryGeom*>(m_apRenderEntryLookup[pLightGeom->m_lDrawId]);
             const auto* pLight = ZPrimHandle{ pLightGeom->m_lPrim }.Get<SPrimLight>();
-            if (!pLightEntry || !pLight)
-                continue;
+            bool bReduce = false;
+            if (pLight)
+            {
+                bReduce = true;
+                if ((pLight->lLightControl & 2) != 0)
+                    bReduce = lShaderQuality < ZSharedResourcesD3D::SHADERQUALITY_HIGH;
+                else if (lShaderQuality >= ZSharedResourcesD3D::SHADERQUALITY_HIGH
+                    && (pLightEntry->GetBaseGeom()->m_lControl & 0x10000) != 0
+                    && HasLightBoneSelfShadow(pLightGeom->GetRef(), rBones) && !bNoSelfShadow)
+                    bReduce = false;
+            }
 
-            bool bReduce = true;
-            if ((pLight->lLightControl & 2) != 0)
-                bReduce = lShaderQuality < ZSharedResourcesD3D::SHADERQUALITY_HIGH;
-            else if (lShaderQuality >= ZSharedResourcesD3D::SHADERQUALITY_HIGH
-                && (pLightGeom->m_lControl & 0x10000) != 0
-                && HasLightBoneSelfShadow(pLightGeom->GetRef(), rBones) && !bNoSelfShadow)
-                bReduce = false;
-
-            const auto* pLightExtra = geom_cast<ZLIGHT>(pLightGeom->m_pExtraGeom);
-            if (pLightExtra && pLightExtra->m_rMasterLight)
+            const auto* pLightExtra = static_cast<const ZLIGHT*>(pLightGeom->m_pExtraGeom);
+            if (pLightExtra->m_rMasterLight)
             {
                 ZGEOM* pMaster = ZGEOM::RefToPtr(pLightExtra->m_rMasterLight);
                 bool bMasterInList = false;
@@ -822,45 +845,52 @@ namespace Glacier
                     continue;
             }
 
-            ZVector3 vLightPos = pLightEntry->m_ObjectToWorldMatrix.p0;
-            ZVector3 vCenter = pBaseGeom->m_vCen;
-            vmmul(vCenter.Get(), pBonesEntry->m_ObjectToWorldMatrix.m0.Get());
-            vCenter += pBonesEntry->m_ObjectToWorldMatrix.p0;
-            ZVector3 vDirection = vLightPos - vCenter;
-            const float fDistance = vnorm(vDirection.Get());
-            if (fDistance == 0.0f)
-                continue;
-
-            float fAttenuation = 0.0f;
+            ZVector3 vDirection = pLightEntry->m_ObjectToWorldMatrix.p0 - pBonesEntry->m_ObjectToWorldMatrix.p0;
+            ZVector3 vCenter;
+            vmmul(vCenter.Get(), pBaseGeom->m_vCen.Get(), pBonesEntry->m_ObjectToWorldMatrix.m0.Get());
+            vDirection -= vCenter;
+            const float fDistance = static_cast<float>(std::sqrt(
+                static_cast<double>(vDirection.z) * vDirection.z
+                + static_cast<double>(vDirection.y) * vDirection.y
+                + static_cast<double>(vDirection.x) * vDirection.x));
+            const float fShadowMultiplier = (pLight->lLightControl & 8) != 0 ? 1.0f : fGlobalMultiplier;
+            double fIntensity;
             if (pLight->lLightType == 1)
             {
                 const auto* pOmni = static_cast<const SPrimLightOmni*>(pLight);
-                if (fDistance >= pOmni->fFarRange)
+                if (!(fDistance < pOmni->fFarRange))
                     continue;
-                fAttenuation = fDistance <= pOmni->fNearRange
-                    ? 1.0f : (pOmni->fFarRange - fDistance) * pOmni->fInverseFarMinusNear;
+                const float fAttenuation = fDistance <= pOmni->fNearRange
+                    ? 1.0f : static_cast<float>((static_cast<double>(pOmni->fFarRange) - fDistance) * pOmni->fInverseFarMinusNear);
+                vscalar(vDirection.Get(), static_cast<float>(1.0 / fDistance));
+                fIntensity = static_cast<double>(fShadowMultiplier) * pLight->fMultiplier * fAttenuation;
             }
             else if (pLight->lLightType == 0 || pLight->lLightType == 2)
             {
                 const auto* pSpot = static_cast<const SPrimLightSpot*>(pLight);
                 ZVector3 vSpotDirection = pLightEntry->m_ObjectToWorldMatrix.m0.ZAxis();
                 vSpotDirection = vSpotDirection * -1.0f;
-                const float fRange = std::clamp((pSpot->fFarRange - fDistance) * pSpot->fInverseFarMinusNear, 0.0f, 1.0f);
-                const float fCone = std::clamp(
-                    (vSpotDirection.x * vDirection.x + vSpotDirection.y * vDirection.y + vSpotDirection.z * vDirection.z
-                        - pSpot->fCosFallOff) / (pSpot->fCosHotSpot - pSpot->fCosFallOff), 0.0f, 1.0f);
-                fAttenuation = fRange * fCone;
+                vscalar(vDirection.Get(), static_cast<float>(1.0 / fDistance));
+                const double fInverseConeRange = 1.0 / (static_cast<double>(pSpot->fCosHotSpot) - pSpot->fCosFallOff);
+                float fRange = static_cast<float>(static_cast<double>(pSpot->fFarRange) * pSpot->fInverseFarMinusNear
+                    - static_cast<double>(pSpot->fInverseFarMinusNear) * fDistance);
+                double fCone = (static_cast<double>(vSpotDirection.z) * vDirection.z
+                    + static_cast<double>(vSpotDirection.y) * vDirection.y
+                    + static_cast<double>(vSpotDirection.x) * vDirection.x) * fInverseConeRange
+                    - fInverseConeRange * pSpot->fCosFallOff;
+                fRange = fRange >= 0.0f ? std::min(fRange, 1.0f) : 0.0f;
+                fCone = fCone >= 0.0 ? std::min(fCone, 1.0) : 0.0;
+                fIntensity = fCone * (static_cast<double>(fShadowMultiplier) * pLight->fMultiplier) * fRange;
             }
             else
             {
                 continue;
             }
 
-            const float fShadowMultiplier = (pLight->lLightControl & 8) != 0 ? 1.0f : fGlobalMultiplier;
-            const float fIntensity = fShadowMultiplier * pLight->fMultiplier * fAttenuation;
-            if (fIntensity <= 0.00012207031f)
+            if (!(fIntensity > 0.00012207031f))
                 continue;
-            ZVector3 vColor = ColorFromD3D(pLight->lDiffuseColor, fIntensity * (1.0f / 510.0f));
+            ZVector3 vColor = ColorFromD3D(pLight->lDiffuseColor, 1.0f, 0.0019607844f);
+            vscalar(vColor.Get(), static_cast<float>(fIntensity));
             if (bReduce)
                 ReduceBoneLight(reduced, lNumReduced, vColor, vDirection);
             vTotal += vColor;
@@ -870,9 +900,10 @@ namespace Glacier
         for (; lOutputLight < lNumReduced; ++lOutputLight)
         {
             pOutput->m_aDirectLights[lOutputLight].m_vDirection = reduced[lOutputLight].m_vDirection;
-            pOutput->m_aDirectLights[lOutputLight].m_fDirectionPadding = 0.0f;
-            pOutput->m_aDirectLights[lOutputLight].m_vColor = reduced[lOutputLight].m_vColor;
-            pOutput->m_aDirectLights[lOutputLight].m_fIntensity = reduced[lOutputLight].m_fIntensity * (1.0f / 3.0f);
+            const ZVector3& vColor = reduced[lOutputLight].m_vColor;
+            pOutput->m_aDirectLights[lOutputLight].m_vColor = vColor;
+            pOutput->m_aDirectLights[lOutputLight].m_fIntensity = static_cast<float>(
+                (static_cast<double>(vColor.z) + vColor.y + vColor.x) * 0.33329999f);
         }
         for (; lOutputLight < 3; ++lOutputLight)
         {
@@ -880,30 +911,43 @@ namespace Glacier
             pOutput->m_aDirectLights[lOutputLight].m_vDirection.y = 1.0f;
         }
         pOutput->m_vAmbientColor = vAmbient;
-        pOutput->m_fTotalIntensity = std::min((vTotal.x + vTotal.y + vTotal.z) * (2.0f / 3.0f), 1.0f);
+        pOutput->m_fTotalIntensity = static_cast<float>(std::min(
+            (static_cast<double>(vTotal.z) + vTotal.y + vTotal.x) * 0.66666669f, 1.0));
 
         if (lShaderQuality <= ZSharedResourcesD3D::SHADERQUALITY_MEDIUM)
         {
-            float aWeights[3];
-            for (uint32_t i = 0; i < 3; ++i)
-                aWeights[i] = pOutput->m_aDirectLights[i].m_vColor.x
-                    + pOutput->m_aDirectLights[i].m_vColor.y
-                    + pOutput->m_aDirectLights[i].m_vColor.z;
-            const float fSecond = aWeights[1] / (aWeights[0] + aWeights[1]);
-            const float fThird = aWeights[2] / (aWeights[0] + (aWeights[1] - aWeights[0]) * fSecond + aWeights[2]);
-            ZVector3 vDirection = pOutput->m_aDirectLights[0].m_vDirection
-                + (pOutput->m_aDirectLights[1].m_vDirection - pOutput->m_aDirectLights[0].m_vDirection) * fSecond;
-            vDirection += (pOutput->m_aDirectLights[2].m_vDirection - vDirection) * fThird;
+            const ZVector3& vColor0 = pOutput->m_aDirectLights[0].m_vColor;
+            const ZVector3& vColor1 = pOutput->m_aDirectLights[1].m_vColor;
+            const ZVector3& vColor2 = pOutput->m_aDirectLights[2].m_vColor;
+            const double fWeight0 = static_cast<double>(vColor0.x) + vColor0.y + vColor0.z;
+            const double fWeight1 = static_cast<double>(vColor1.y) + vColor1.x + vColor1.z;
+            const double fWeight2 = static_cast<double>(vColor2.y) + vColor2.z + vColor2.x;
+            const double fSecond = fWeight1 / (fWeight1 + fWeight0);
+            const double fThird = fWeight2 / (fWeight0 + (fWeight1 - fWeight0) * fSecond + fWeight2);
+            const ZVector3& vDirection0 = pOutput->m_aDirectLights[0].m_vDirection;
+            const ZVector3& vDirection1 = pOutput->m_aDirectLights[1].m_vDirection;
+            const ZVector3& vDirection2 = pOutput->m_aDirectLights[2].m_vDirection;
+            ZVector3 vDirection{
+                static_cast<float>((static_cast<double>(vDirection1.x) - vDirection0.x) * fSecond + vDirection0.x),
+                static_cast<float>((static_cast<double>(vDirection1.y) - vDirection0.y) * fSecond + vDirection0.y),
+                static_cast<float>((static_cast<double>(vDirection1.z) - vDirection0.z) * fSecond + vDirection0.z)
+            };
+            vDirection.x = static_cast<float>((static_cast<double>(vDirection2.x) - vDirection.x) * fThird + vDirection.x);
+            vDirection.y = static_cast<float>((static_cast<double>(vDirection2.y) - vDirection.y) * fThird + vDirection.y);
+            vDirection.z = static_cast<float>((static_cast<double>(vDirection2.z) - vDirection.z) * fThird + vDirection.z);
             for (uint32_t i = 0; i < 3; ++i)
             {
                 auto& light = pOutput->m_aDirectLights[i];
-                const float fDot = vDirection.x * light.m_vDirection.x
-                    + vDirection.y * light.m_vDirection.y + vDirection.z * light.m_vDirection.z;
+                const double fDotX = static_cast<double>(vDirection.x) * light.m_vDirection.x;
+                const double fDotY = static_cast<double>(vDirection.y) * light.m_vDirection.y;
+                const double fDotZ = static_cast<double>(vDirection.z) * light.m_vDirection.z;
+                const double fDot = i == 0 ? fDotY + fDotX + fDotZ
+                    : i == 1 ? fDotZ + fDotY + fDotX : fDotX + fDotZ + fDotY;
                 if (fDot >= 0.0f)
                 {
                     // PC v3mul_s writes a separate result; the mutable scalar operator changes its source.
                     const ZVector3& vColor = light.m_vColor;
-                    const ZVector3 vMove = vColor * std::min(fDot, 0.1f);
+                    const ZVector3 vMove = vColor * static_cast<float>(std::min(fDot, static_cast<double>(0.1f)));
                     pOutput->m_vAmbientColor += vMove;
                     light.m_vColor -= vMove;
                 }
@@ -921,7 +965,8 @@ namespace Glacier
             pOutput->m_aDirectLights[2].m_vColor = {};
         }
 
-        if (auto* pController = geom_cast<ZCTRLIKLNKOBJ>(pBaseGeom->m_pExtraGeom))
-            pController->SetLightReceived(pOutput->m_fTotalIntensity);
+        auto* pLnkObj = static_cast<ZLNKOBJ*>(pBaseGeom->m_pExtraGeom);
+        if (pLnkObj->m_pBoneModify->m_bIsPlayer)
+            static_cast<ZCTRLIKLNKOBJ*>(pLnkObj)->SetLightReceived(pOutput->m_fTotalIntensity);
     }
 }

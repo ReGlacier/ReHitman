@@ -8,6 +8,9 @@ namespace Hitman
 {
     class ZStatBloodMoneyTable;
     class ZStatCareerEarningTable;
+    class ZOnlineListInterface;
+    class ZOnlineListPersonalBest;
+    class ZOnlineFriendListInterface;
 
     class ZOnlineElements : public Glacier::IMenuFactoryInterface
     {
@@ -24,9 +27,9 @@ namespace Hitman
         ZStatBloodMoneyTable* m_pStatBloodMoneyTable; // +0x08
         void* m_pPlayersList; // +0x0C
         ZStatCareerEarningTable* m_pStatCareerEarningTable; // +0x10
-        void* m_pNameList; // +0x14
-        void* m_pPersonalBestList; // +0x18
-        void* m_pOnlineFriendList; // +0x1C
+        ZOnlineListInterface* m_pNameList; // +0x14, native leaderboard list
+        ZOnlineListPersonalBest* m_pPersonalBestList; // +0x18
+        ZOnlineFriendListInterface* m_pOnlineFriendList; // +0x1C
     };
 
     RE_VERIFY_SIZE(ZOnlineElements, 0x20);

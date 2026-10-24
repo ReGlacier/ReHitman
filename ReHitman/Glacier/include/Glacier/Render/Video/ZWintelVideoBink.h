@@ -22,6 +22,9 @@ namespace Glacier
         static ZWintelVideoBink* BuildInstance();
 
     private:
+        friend struct ZWintelVideoBinkTestAccess;
+        void InitializeOffscreenSurface();
+
         BinkVideoInterface::HBINK m_pBink;
         uint32_t m_lPlaybackStartTime; // +0x1CC, real-time tick at first frame
     };

@@ -6,6 +6,7 @@
 
 namespace Glacier
 {
+    // PC vtable 0x765F14: concrete behavior only; all data belongs to ZRenderDraw.
     class ZRenderDrawD3D : public ZRenderDraw
     {
     public:

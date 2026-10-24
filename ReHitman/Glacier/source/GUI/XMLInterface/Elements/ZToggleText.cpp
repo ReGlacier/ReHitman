@@ -34,9 +34,7 @@ namespace Glacier
         char szText[64];
         ZGUI::ReadText(szText, "Text", ppParams);
 
-        zstring* pText = static_cast<zstring*>(ZUniMemory::Allocate(sizeof(zstring)));
-        if (pText)
-            new (pText) zstring(szText);
+        zstring* pText = ZUniMemory::New<zstring>(szText);
 
         m_vecResourceTextPtr.push_back(pText);
     }
@@ -49,18 +47,14 @@ namespace Glacier
             return;
         }
 
-        zstring* pText = static_cast<zstring*>(ZUniMemory::Allocate(sizeof(zstring)));
-        if (pText)
-            new (pText) zstring(static_cast<ZToggleTextItem*>(pEntry)->GetText());
+        zstring* pText = ZUniMemory::New<zstring>(static_cast<ZToggleTextItem*>(pEntry)->GetText());
 
         m_vecResourceTextPtr.push_back(pText);
     }
 
     void ZToggleText::AddText(const char* pText)
     {
-        zstring* pStr = static_cast<zstring*>(ZUniMemory::Allocate(sizeof(zstring)));
-        if (pStr)
-            new (pStr) zstring(pText);
+        zstring* pStr = ZUniMemory::New<zstring>(pText);
 
         m_vecTextPtr.push_back(pStr);
 

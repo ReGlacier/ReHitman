@@ -2,6 +2,9 @@
 #include <Glacier/Render/Globals.h>
 #include <Glacier/Render/Entry/ZRenderEntry.h>
 #include <Glacier/Render/Material/ZRenderMaterialInstance.h>
+#include <Glacier/Render/Material/ZRenderMaterialBufferD3D.h>
+#include <Glacier/Render/Material/ZRenderMaterialClassesD3D.h>
+#include <Glacier/Render/SRMaterialProperties.h>
 #include <Glacier/Render/Object/ZRenderObject.h>
 #include <Glacier/Render/Object/ZRenderObjectInstance.h>
 #include <Glacier/Render/Material/ZRenderBinderContextD3DFX.h>
@@ -14,6 +17,7 @@
 #include <Glacier/ZUniMemory.h>
 #include <gtest/gtest.h>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <initializer_list>
 #include <stdexcept>
@@ -89,6 +93,8 @@ namespace
         T (&Target)[N];
         T Previous[N];
     };
+
+    using MaterialClassFactoryTest = Tests::EngineFixture;
 
     class MaterialLightingPipelineTest : public Tests::EngineFixture
     {
@@ -277,6 +283,75 @@ namespace
     };
 }
 
+TEST_F(MaterialClassFactoryTest, WaterSurfaceProducerCreatesWaterPatchMaterial)
+{
+    // PC 0x73B200 registers 0x7F7F3C: WaterSurface -> 0x4A24C0 -> 0x4A2400.
+    auto& factory = ZRenderMaterialClassD3D::GetFactory();
+    ASSERT_NE(factory.Find("WaterSurface"), nullptr);
+    EXPECT_EQ(factory.Find("WaterPatchMaterial"), nullptr);
+
+    auto* materialClass = factory.Create("WaterSurface");
+    ASSERT_NE(materialClass, nullptr);
+    EXPECT_NE(dynamic_cast<ZRenderMaterialClassWaterPatchD3D*>(materialClass), nullptr);
+    EXPECT_STREQ(materialClass->m_pszName, "WaterPatchMaterial");
+    EXPECT_STREQ(materialClass->m_pszType, "WaterPatchMaterial");
+    EXPECT_EQ(materialClass->m_lNumSubClassTemplates, 0u);
+    ZUniMemory::Delete(materialClass);
+}
+
+TEST_F(MaterialClassFactoryTest, MatWaterSurfaceKeyIsIndependentOfNameAndInternalType)
+{
+    using Property = ZRPropertyReader::SProperty;
+    using PropertyType = ZRPropertyReader::PROPERTY_TYPE;
+    struct MaterialClassData
+    {
+        Property Root;
+        Property Children[2];
+        Property SubClassChildren[3];
+        char FactoryKey[sizeof("WaterSurface")];
+        char DisplayName[sizeof("M00 water class")];
+        char SubClassName[sizeof("water mesh")];
+        char ObjectType[sizeof("Mesh")];
+        char ObjectSubType[sizeof("Standard")];
+    };
+    MaterialClassData data{
+        {'ROOT', offsetof(MaterialClassData, Children), 2u, PropertyType::PT_LIST},
+        {
+            {'NAME', offsetof(MaterialClassData, DisplayName), sizeof("M00 water class"), PropertyType::PT_CHAR},
+            {'SUBC', offsetof(MaterialClassData, SubClassChildren), 3u, PropertyType::PT_LIST}
+        },
+        {
+            {'NAME', offsetof(MaterialClassData, SubClassName), sizeof("water mesh"), PropertyType::PT_CHAR},
+            {'OTYP', offsetof(MaterialClassData, ObjectType), sizeof("Mesh"), PropertyType::PT_CHAR},
+            {'STYP', offsetof(MaterialClassData, ObjectSubType), sizeof("Standard"), PropertyType::PT_CHAR}
+        },
+        "WaterSurface", "M00 water class", "water mesh", "Mesh", "Standard"
+    };
+    SRMaterialProperties properties{};
+    properties.lMaterialClassType = offsetof(MaterialClassData, FactoryKey);
+    properties.lNameOffset = offsetof(MaterialClassData, Root);
+
+    ScopedRenderGlobal materialBufferGlobal(ZRenderMaterialBuffer::g_pMaterialBufferInstance);
+    ZRenderMaterialBufferD3D buffer;
+    buffer.InstallBuffer(&data, sizeof(data), sizeof(data));
+    // Check the real registration before entering the production assertion on a missing producer.
+    ASSERT_NE(ZRenderMaterialClassD3D::GetFactory().Find(data.FactoryKey), nullptr);
+    auto* materialClass = static_cast<ZRenderMaterialClassD3D*>(
+        buffer.CreateMaterialClass(properties.lMaterialClassType, &properties));
+    ASSERT_NE(materialClass, nullptr);
+    EXPECT_NE(dynamic_cast<ZRenderMaterialClassWaterPatchD3D*>(materialClass), nullptr);
+    EXPECT_EQ(materialClass->m_pszName, data.DisplayName);
+    EXPECT_STREQ(materialClass->m_pszType, "WaterPatchMaterial");
+    EXPECT_EQ(materialClass->m_lNumSubClassTemplates, 1u);
+    const auto& subClassTemplate = materialClass->m_SubClassTemplates[0];
+    EXPECT_EQ(subClassTemplate.m_lObjectType, 8u);
+    EXPECT_EQ(subClassTemplate.m_lObjectSubType, 0u);
+    EXPECT_EQ(subClassTemplate.m_lNumBinderValidators, 0u);
+    EXPECT_EQ(subClassTemplate.m_Properties.m_pBuffer, &buffer);
+    EXPECT_EQ(subClassTemplate.m_Properties.m_pProperty, &data.Children[1]);
+    ZUniMemory::Delete(materialClass);
+}
+
 TEST_F(MaterialLightingPipelineTest, RadialAttributesUsePcSquaredDistanceCoefficients)
 {
     // PC 0x490CB0 called at 0x4923D0. Cached software inverse must not affect GPU coefficients.
@@ -385,7 +460,7 @@ TEST_F(MaterialLightingPipelineTest, ProjectionUniformsUseSelectedEntryRecordWit
     for (uint32_t index = 0; index < 4; ++index)
     {
         SCOPED_TRACE(index);
-        input.Context.m_Unk180 = index;
+        input.Context.m_lTextureProjectionIndex = index;
         EXPECT_EQ(input.Entry.GetTextureProjection(index), &input.Records[index]);
         EXPECT_FLOAT_EQ(input.Entry.GetTextureProjectionWeight(index), input.Entry.m_lAttachedRenderStateSource[index]);
 
@@ -437,7 +512,7 @@ TEST_F(MaterialLightingPipelineTest, ProjectionTextureUsesSelectedLow16IdAndInde
     for (uint32_t index = 0; index < 4; ++index)
     {
         SCOPED_TRACE(index);
-        input.Context.m_Unk180 = index;
+        input.Context.m_lTextureProjectionIndex = index;
         // Bit 31 is U-wrap, bit 30 is V-wrap. Bit 29/other metadata must not affect either.
         input.Records[index].texture = ids[index] | 0x20010000u
             | ((index & 1u) ? 0x80000000u : 0u) | ((index & 2u) ? 0x40000000u : 0u);
@@ -468,7 +543,7 @@ TEST_F(MaterialLightingPipelineTest, ProjectionMissingEntryLeavesUploadsUntouche
 {
     ProjectionInputs input;
     input.Instance.m_pRenderEntry = nullptr;
-    input.Context.m_Unk180 = 0xFFFFFFFFu; // Must not reach getters when the entry is absent.
+    input.Context.m_lTextureProjectionIndex = 0xFFFFFFFFu; // Must not reach getters when the entry is absent.
     ScopedRenderGlobal deviceGlobal(g_pd3dDevice);
     ScopedRenderGlobal dllGlobal(g_pRenderDll);
     for (uint32_t type : {64u, 65u, 66u, 67u})
@@ -500,9 +575,9 @@ TEST_F(MaterialLightingPipelineTest, ProjectionGettersAndExecutePreservePcCountA
     for (uint32_t count : {0u, 4u, 5u})
     {
         input.Entry.m_unk14 = count;
-        input.Context.m_Unk180 = count == 5 ? 0u : count;
-        EXPECT_THROW(input.Entry.GetTextureProjection(input.Context.m_Unk180), std::runtime_error);
-        EXPECT_THROW(input.Entry.GetTextureProjectionWeight(input.Context.m_Unk180), std::runtime_error);
+        input.Context.m_lTextureProjectionIndex = count == 5 ? 0u : count;
+        EXPECT_THROW(input.Entry.GetTextureProjection(input.Context.m_lTextureProjectionIndex), std::runtime_error);
+        EXPECT_THROW(input.Entry.GetTextureProjectionWeight(input.Context.m_lTextureProjectionIndex), std::runtime_error);
         for (uint32_t type : {64u, 65u, 66u, 67u})
         {
             LightingBinderProbe binder(type);

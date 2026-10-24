@@ -65,7 +65,10 @@ namespace Glacier
 
                 const auto entryOffset = first != 0 ? static_cast<int>(ReadTableOffset(table, first)) + stringsOffset : stringsOffset;
 
-                if (first >= entryCount || StrNCaseCmp(&table[entryOffset], path, segmentLength) != 0)
+                // PC's prefix comparison also matches Ammo_Blank_01 for the missing Ammo_Blank key.
+                // Require the whole segment before using its length to locate the child table.
+                if (first >= entryCount || StrNCaseCmp(&table[entryOffset], path, segmentLength) != 0
+                    || table[entryOffset + segmentLength] != '\0')
                     return nullptr;
 
                 table += entryOffset + segmentLength + 2;

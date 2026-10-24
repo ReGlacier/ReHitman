@@ -18,6 +18,8 @@
 #include <Glacier/Render/Draw/ZDrawBufferSimple.h>
 #include <Glacier/Render/Draw/ZDrawSurfaceD3D.h>
 #include <Glacier/Render/ZRenderWintelD3D.h>
+#include <Glacier/Render/PostFilter/ZPostFilterWintelD3D.h>
+#include <Glacier/Render/ZRenderWintelD3DDll.h>
 #include <Glacier/Render/ZRenderX86.h>
 #include <Glacier/Render/ZViewSpace.h>
 #include <Glacier/ZSTL/ZMath.h>
@@ -55,6 +57,22 @@ namespace Glacier
             IDirect3DSurface9* pDepth;
         };
         RE_VERIFY_SIZE(SurfaceCommandPayload, 0x8);
+
+        struct SurfaceCopyPayload
+        {
+            IDirect3DSurface9* pSource;
+            IDirect3DSurface9* pDestination;
+        };
+        RE_VERIFY_SIZE(SurfaceCopyPayload, 0x8);
+
+        // PC 0x7F81E8, clamped by the depth producer at 0x4BB62C.
+        float g_PostFilterDepthFarScale = 0.5f;
+
+        bool IsPostFilterDepthPassEnabled(const ZPostFilterWintelD3D* pPostFilter)
+        {
+            // PC slot 17 (0x64D920) reads +0x19C, not the base's false-returning implementation.
+            return pPostFilter->m_bZBPassEnable != 0;
+        }
 
         struct ShadowCandidate
         {
@@ -167,6 +185,16 @@ namespace Glacier
     }
 
     ZRenderEntryCameraD3D::~ZRenderEntryCameraD3D() = default;
+
+    float ZRenderEntryCameraD3D::CalculatePostFilterDepthFar(const ZCameraSpace& cameraSpace, float& farScale)
+    {
+        if (farScale < 0.1f)
+            farScale = 0.1f;
+        else if (farScale > 1.0f)
+            farScale = 1.0f;
+        // PC 0x4BB673 reads camera-space +0x100 (far), not +0xFC (near).
+        return cameraSpace.GetFar() * farScale;
+    }
 
     void ZRenderEntryCameraD3D::GetVisible(ZCmdList* pCmdList, ZRenderEntryGeom*, ZViewSpace* pViewSpace, ZRenderView* pView, ZRenderEntryLists* pEntryList)
     {
@@ -375,10 +403,156 @@ namespace Glacier
         CmdDrawEntries(pCmdList, pView, const_cast<const ZRenderEntry**>(apRenderEntries), lTotalRenderEntries,
             vObserver, fLODScale, 8, lDrawDestination, 4);
 
-        if (!pRender->m_bMovieRunning && !g_bDisablePostEffects
-            && (pCamera->CameraCon & 0x400000u) != 0 && pView->GetPostFilter())
-            BeginCommand(pCmdList, pView, ZCmdList::CMD_APPLY_POSTFILTER);
+        auto* pPostFilter = static_cast<ZPostFilterWintelD3D*>(pView->GetPostFilter());
+        const bool bApplyPostFilter = !pRender->m_bMovieRunning && !g_bDisablePostEffects
+            && (pCamera->CameraCon & 0x400000u) != 0 && pPostFilter;
+        const bool bFirstPerson = (pCamera->CameraCon & 0x1000000u) != 0;
+        const auto setSurface = [&](IDirect3DSurface9* pColor)
+        {
+            SurfaceCommandPayload payload { pColor, nullptr };
+            BeginCommand(pCmdList, nullptr, ZCmdList::CMD_SET_SURFACE)->AddData(&payload, sizeof(payload));
+        };
+        const auto setColorWriteMask = [&](uint32_t mask)
+        {
+            BeginCommand(pCmdList, pView, ZCmdList::CMD_SET_COLOR_WRITE_MASK)->AddData(&mask, sizeof(mask));
+        };
+        const auto setFirstPersonBones = [&](uint32_t enabled)
+        {
+            BeginCommand(pCmdList, nullptr, ZCmdList::CMD_SET_FIRST_PERSON_BONES)->AddData(&enabled, sizeof(enabled));
+        };
+        const auto setView = [&](ViewCommandPayload& payload)
+        {
+            auto* pCommand = BeginCommand(pCmdList, pView, ZCmdList::CMD_SET_VIEW);
+            pCommand->m_pRenderEntryGeom = this;
+            pCommand->AddData(&payload, sizeof(payload));
+        };
+        const auto drawEntries = [&](uint32_t layer, uint32_t destination)
+        {
+            auto* pCommand = pCmdList->Current();
+            CmdDrawEntries(pCmdList, pView, const_cast<const ZRenderEntry**>(apRenderEntries), lTotalRenderEntries,
+                vObserver, fLODScale, layer, destination, 7);
+            return pCommand->m_lNrObjects;
+        };
+        const auto firstPersonProjection = [&](bool emitCommand)
+        {
+            ZMat4x4 projection;
+            pRender->CreateFrustumFromCameraSpace(&projection, &cameraSpace, pViewViewport, true, true);
+            if (emitCommand)
+                BeginCommand(pCmdList, nullptr, ZCmdList::CMD_SET_PROJECTION)->AddData(&projection, sizeof(projection));
+        };
 
+        // PC 0x4B9A50: render bloom contributors before the independent depth transaction.
+        if (bApplyPostFilter)
+        {
+            if (pPostFilter->m_fBloomAmount > 0.0f && pPostFilter->m_fBloomBlurriness > 0.0f)
+            {
+                BeginCommand(pCmdList, nullptr, ZCmdList::CMD_PUSH_SURFACE);
+                setSurface(g_pRenderDll->m_lAntialias ? pRender->m_pAntialiasSurface : pPostFilter->m_pBloomSourceSurface);
+                setColorWriteMask(7);
+                AddViewportClearCommand(pCmdList, pView, 1, 0xFF000000);
+                CmdSetViewport(pCmdList, lViewportX, lViewportY, lViewportWidth, lViewportHeight);
+                ViewCommandPayload bloomView = viewPayload;
+                pRender->CreateFrustumFromCameraSpace(&bloomView.mProjection, &cameraSpace, pViewViewport, true, false);
+                setView(bloomView);
+                if (bFirstPerson)
+                {
+                    setFirstPersonBones(1);
+                    BeginCommand(pCmdList, nullptr, ZCmdList::CMD_PUSH_PROJECTION);
+                    firstPersonProjection(true);
+                    setColorWriteMask(0);
+                    drawEntries(1, 0x10);
+                    setColorWriteMask(7);
+                    BeginCommand(pCmdList, nullptr, ZCmdList::CMD_POP_PROJECTION);
+                    setFirstPersonBones(0);
+                }
+                drawEntries(1, 2);
+                auto* pStaticShadows = lists.GetList(ZRenderEntryLists::LT_STATICSHADOW);
+                ZASSERT(pStaticShadows->Count() < 512);
+                const ZRenderEntry* apBloomShadows[512];
+                uint32_t lNumBloomShadows = 0;
+                for (uint32_t i = 0; i < pStaticShadows->Count(); ++i)
+                {
+                    auto* pEntry = *pStaticShadows->Get(i);
+                    if ((pEntry->m_lControl & ZRenderEntry::RE_STATIC_SHADOW_SUB) == 0)
+                        apBloomShadows[lNumBloomShadows++] = pEntry;
+                }
+                CmdDrawEntries(pCmdList, pView, apBloomShadows, lNumBloomShadows,
+                    vObserver, fLODScale, 4, 0x12, 7);
+                if (g_pRenderDll->m_lAntialias)
+                {
+                    SurfaceCopyPayload copy { pRender->m_pAntialiasSurface, pPostFilter->m_pBloomSourceSurface };
+                    BeginCommand(pCmdList, pView, ZCmdList::CMD_COPY_SURFACE)->AddData(&copy, sizeof(copy));
+                }
+                BeginCommand(pCmdList, nullptr, ZCmdList::CMD_POP_SURFACE);
+            }
+
+            // PC rolls back the entire depth packet when neither layer contributes objects.
+            pCmdList->m_lPreTransactionNrCmds = pCmdList->m_lNrCmds;
+            pCmdList->m_pPreTransactionCurrent = pCmdList->m_pCurrent;
+            BeginCommand(pCmdList, nullptr, ZCmdList::CMD_PUSH_SURFACE);
+            setSurface(g_pRenderDll->m_lAntialias ? pRender->m_pAntialiasSurface : pRender->m_pAlphaBlendSurface);
+            uint32_t lCameraType = static_cast<uint32_t>(pCamera->CameraType);
+            if ((pRender->m_bLetterBox && lCameraType == 4) || (pCamera->CameraCon & 0x800000))
+                lCameraType = 0;
+            uint32_t lDepthClearFlags = 1;
+            if (lCameraType == 4)
+            {
+                const uint32_t lScreenWidth = static_cast<uint32_t>(pRender->GetSizeX());
+                const uint32_t lScreenHeight = static_cast<uint32_t>(pRender->GetSizeY());
+                const uint32_t lBorderColor = pCamera->m_uBorderColor & 0x00FFFFFF;
+                CmdSetViewport(pCmdList, 0, 0, lScreenWidth, lViewportY);
+                AddViewportClearCommand(pCmdList, pView, 3, lBorderColor);
+                const uint32_t lViewportBottom = lViewportY + lViewportHeight;
+                CmdSetViewport(pCmdList, 0, lViewportBottom, lScreenWidth, lScreenHeight - lViewportBottom);
+                AddViewportClearCommand(pCmdList, pView, 3, lBorderColor);
+            }
+            else if (lCameraType == 5)
+            {
+                lDepthClearFlags = 2;
+            }
+            CmdSetViewport(pCmdList, lViewportX, lViewportY, lViewportWidth, lViewportHeight);
+            AddViewportClearCommand(pCmdList, pView, lDepthClearFlags, 0xFFFFFFFF);
+            ViewCommandPayload depthView = viewPayload;
+            pRender->CreateFrustumFromCameraSpace(&depthView.mProjection, &cameraSpace, pViewViewport, true, false);
+            depthView.fFogNear = 0.0f;
+            depthView.fFogFar = CalculatePostFilterDepthFar(cameraSpace, g_PostFilterDepthFarScale);
+            depthView.lFogColor = 0xFFFFFFFF;
+            setView(depthView);
+            const bool bDepthPassEnabled = IsPostFilterDepthPassEnabled(pPostFilter);
+            uint32_t lDepthObjects = bDepthPassEnabled ? drawEntries(9, 1) : 0;
+            lDepthObjects += drawEntries(10, 4);
+            if (bFirstPerson && bDepthPassEnabled)
+            {
+                setFirstPersonBones(1);
+                AddViewportClearCommand(pCmdList, pView, 2, 0);
+                BeginCommand(pCmdList, nullptr, ZCmdList::CMD_PUSH_PROJECTION);
+                firstPersonProjection(true);
+                lDepthObjects += drawEntries(9, 0x10);
+                BeginCommand(pCmdList, nullptr, ZCmdList::CMD_POP_PROJECTION);
+                setFirstPersonBones(0);
+            }
+            BeginCommand(pCmdList, nullptr, ZCmdList::CMD_POP_SURFACE);
+            if (!lDepthObjects)
+            {
+                pCmdList->m_lNrCmds = pCmdList->m_lPreTransactionNrCmds;
+                pCmdList->m_pCurrent = pCmdList->m_pPreTransactionCurrent;
+            }
+        }
+
+        if (bFirstPerson)
+        {
+            setFirstPersonBones(1);
+            AddViewportClearCommand(pCmdList, pView, 2, 0);
+            BeginCommand(pCmdList, nullptr, ZCmdList::CMD_PUSH_PROJECTION);
+            // PC emits SET_PROJECTION here only inside the enabled-postfilter branch.
+            firstPersonProjection(bApplyPostFilter);
+            drawEntries(1, 0x10);
+            drawEntries(7, 0x10);
+            BeginCommand(pCmdList, nullptr, ZCmdList::CMD_POP_PROJECTION);
+            setFirstPersonBones(0);
+        }
+        if (bApplyPostFilter)
+            BeginCommand(pCmdList, pView, ZCmdList::CMD_APPLY_POSTFILTER);
 
         pEntryList->m_pViewList = nullptr;
     }

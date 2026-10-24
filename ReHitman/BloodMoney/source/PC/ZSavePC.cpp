@@ -109,9 +109,9 @@ namespace Hitman
         return false;
     }
 
-    void ZSavePC::ResetProfileOnSaveDevice()
+    int ZSavePC::ResetProfileOnSaveDevice()
     {
-        EnumerateProfiles(false);
+        return EnumerateProfiles(false);
     }
 
     int ZSavePC::CreateNewProfile(bool bAsync)

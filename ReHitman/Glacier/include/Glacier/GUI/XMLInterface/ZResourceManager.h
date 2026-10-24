@@ -39,6 +39,7 @@ namespace Glacier
 
     struct ZMapping
     {
+        ZMapping();
         bool m_bFlip;
         bool m_bMirror;
         bool m_bRunWhenPause;
@@ -57,6 +58,7 @@ namespace Glacier
 
     struct ZEaseIn : public ZMapping
     {
+        ZEaseIn();
         int32_t m_iPolyDegree;
 
     protected:
@@ -74,6 +76,14 @@ namespace Glacier
             IDLE = 3,
             JOYSTICK = 4
         };
+
+        ZMenu3DCam();
+        void ForceRotation(float angle);
+        void SetViewPort(const ZVector2& position, const ZVector2& size);
+        void DetachGeom(ZGROUP* destination);
+        void SetReserved(bool reserved);
+        void ClearBackground(bool clear);
+        void AttachGeomToCamParent(ZGEOM* geom);
 
         // Size: 0xac (172) bytes
         ZCAMERA* m_pCamera;
@@ -116,6 +126,7 @@ namespace Glacier
         void ReleaseFrame(ZFRAME* pFrame);
         void ReleaseTextGroup(ZWINGROUP* pGroup);
         void CreateMenu3DViews(int iFlags);
+        ZMenu3DCam* GetMenu3DCam(); // PC 0x565970
 
         void SetupResourceGroups(ZWINGROUP* pResources, ZGROUP* pFonts);
 

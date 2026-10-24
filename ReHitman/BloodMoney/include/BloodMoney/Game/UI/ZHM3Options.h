@@ -29,6 +29,7 @@ namespace Hitman
         void SaveOptions(int32_t* pValues, int32_t iCount, int32_t iPlayer) override;
         void LoadOptions(const int32_t* pValues, int32_t iCount, int32_t iPlayer) override;
         int32_t GetSize() override;
+        void ResetRenderDefaults(); // PC 0x695440
 
     private:
         struct SQualityPreset

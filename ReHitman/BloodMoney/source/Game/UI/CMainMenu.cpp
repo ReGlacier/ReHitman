@@ -336,7 +336,7 @@ namespace Hitman
         {
             ZGEOM* pGeom = ZGEOM::RefToPtr(cameraRef);
             ZASSERT(pGeom && pGeom->IsDerivedFrom<ZCAMERA>());
-            pGeom->CalcCenSize();
+            static_cast<ZCAMERA*>(pGeom)->DeactivateCam();
         }
 
         pSceneCom->SetVal("3dBackgroundCamExists", true);

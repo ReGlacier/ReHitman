@@ -151,6 +151,37 @@ TEST(ResourceCollection, LooksUpNestedResourcesByNormalizedCaseInsensitivePath)
     EXPECT_FALSE(collection.HasResource("folder/missing"));
 }
 
+TEST(ResourceCollection, MissingPrefixOfFolderFallsBackWithoutDescendingIntoItsName)
+{
+    auto bytes = Table({
+        { "Ammo_Blank_01", 0x10, Table({ { "Shortname", 0x01, TextPayload("Blank Ammo") } }) },
+    });
+    ResourceCollection collection;
+    collection.m_pBuffer = bytes.data();
+    Resource resource;
+    char* elementName = nullptr;
+
+    EXPECT_EQ(collection.GetResource("Ammo_Blank/Shortname", &resource), nullptr);
+    EXPECT_STREQ(collection.GetResourceText("Ammo_Blank", "Shortname"), "Shortname");
+    EXPECT_FALSE(collection.HasResource("Ammo_Blank"));
+    EXPECT_EQ(collection.GetNumElements("Ammo_Blank"), 0);
+    EXPECT_EQ(collection.LookupElement("Ammo_Blank", &elementName, 0), nullptr);
+    EXPECT_STREQ(collection.GetResourceText("Ammo_Blank_01/Shortname"), "Blank Ammo");
+}
+
+TEST(ResourceCollection, MissingPrefixOfLeafDoesNotReturnPartOfItsName)
+{
+    auto bytes = Table({
+        { "Shortname", 0x01, TextPayload("Blank Ammo") },
+    });
+    ResourceCollection collection;
+    collection.m_pBuffer = bytes.data();
+
+    EXPECT_EQ(collection.Lookup("Short", reinterpret_cast<const char*>(bytes.data())), nullptr);
+    EXPECT_FALSE(collection.HasResource("Short"));
+    EXPECT_STREQ(collection.GetResourceText("Shortname"), "Blank Ammo");
+}
+
 TEST(ResourceCollection, ResourceTextWithBaseAndLastFallsBackToLast)
 {
     auto bytes = LocaleBuffer();

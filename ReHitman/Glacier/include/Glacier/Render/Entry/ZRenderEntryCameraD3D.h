@@ -8,6 +8,8 @@
 
 namespace Glacier
 {
+    class ZCameraSpace;
+
     class ZRenderEntryCameraD3D : public ZRenderEntryCamera
     {
     public:
@@ -18,6 +20,7 @@ namespace Glacier
         // methods
         ZRenderEntryCameraD3D(const ZRenderEntryGeomCreateInfo& sInfo);
         static ZRenderEntryCameraD3D* Create(const ZRenderEntryGeomCreateInfo& sInfo);
+        static float CalculatePostFilterDepthFar(const ZCameraSpace& cameraSpace, float& farScale);
 
         void BuildDrawChainDropShadows(ZRenderEntryGeom* pParentRenderEntryGeom, ZRenderView* pRenderView, ZCmdList* pCmdList, ZRenderEntryLists* pGeomList, uint32_t* plMaxProjections);
         void BuildDrawChainStaticShadowTextureProjections(

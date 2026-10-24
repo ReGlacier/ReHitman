@@ -68,9 +68,11 @@ namespace Glacier
         float m_fHeatShimmerUScale;
         float m_fHeatShimmerVScale;
         ZMatrix m_mViewMatrix;
-        char *m_pPostfilterName;
+        IDirect3DSurface9* m_pSavedColorTarget; // PC D3D BeginPostFilter/EndPostFilter, +0xB4
     };
 
+    RE_VERIFY_SIZE(ZPostFilter, 0xB8);
+    RE_VERIFY_OFFSET(ZPostFilter, m_pSavedColorTarget, 0xB4);
     RE_VERIFY_OFFSET(ZPostFilter, m_fDepthBlur, 0x10); // Verified by ZPostFilter::SetDepthBlurriness
     RE_VERIFY_OFFSET(ZPostFilter, m_fHeatShimmerSpeed, 0x78); // Verified by ZPostFilter::SetHeatShimmerSpeed
 }

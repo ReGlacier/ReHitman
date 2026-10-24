@@ -177,7 +177,8 @@ namespace Hitman
                 uint8_t m_aReserved00[8];
                 uint32_t m_lCompletedLevels; // +0x08
                 uint32_t m_lUnlockedLevels; // +0x0C
-                uint8_t m_aReserved10[0x10];
+                int8_t m_aiPurchasedHints[13]; // +0x10, highest purchased hint per level
+                uint8_t m_aReserved1D[3];
             };
         };
         int m_iLastCompletedLevel; // +0x20, PC 0x6B0890
@@ -212,6 +213,7 @@ namespace Hitman
     RE_VERIFY_SIZE(SLevelLinkingDifficulty, 0x16F0);
     RE_VERIFY_OFFSET(SLevelLinkingDifficulty, m_iLastCompletedLevel, 0x20);
     RE_VERIFY_OFFSET(SLevelLinkingDifficulty, m_iCurrentLevel, 0x24);
+    RE_VERIFY_OFFSET(SLevelLinkingDifficulty, m_aiPurchasedHints, 0x10);
     RE_VERIFY_OFFSET(SLevelLinkingDifficulty, m_iNumAvailableItems, 0x30);
     RE_VERIFY_OFFSET(SLevelLinkingDifficulty, m_aAvailableItems, 0xDE0);
     RE_VERIFY_OFFSET(SLevelLinkingDifficulty, m_sStats, 0x15E4);
@@ -283,12 +285,17 @@ namespace Hitman
         bool GetNextSuitcaseItem(sSuitcaseItem& item, bool includeAvailable = false) const;
         bool GetAvailableItemByIndex(int index, sSuitcaseItem& item) const;
         int GetNumAvailableItems() const;
+        int RemoveAvailableItem(EHM3ItemType type); // PC 0x6B0360
         bool IsGameInProgress() const;
         const char* GetNextLevelName(bool setCurrentLevel);
         bool AddAvailableItem(struct sSuitcaseItem item, bool updateAvailable);
         void IncMoney(int amount);
+        bool IsHintPurchased(int8_t hint) const; // PC 0x6AFE80
+        void PurchaseHint(int8_t hint); // PC 0x6AFE40
         bool IsProfileValid() const;
         bool IsCompleted(int levelIndex) const;
+        void UnCompleteLevel(int8_t level); // PC 0x6AFFA0
+        int GetSaveLimit() const; // PC 0x6B0680
         int LevelNameToNum(const char* pszLevelName) const;
         static const char* LevelNumToName(int levelIndex);
         int GetCurrentLevelNum() const;
@@ -371,6 +378,10 @@ namespace Hitman
     struct ZMoneySystem {
         int GetCurrentTier() const;
         uint32_t UpgradePrice(int tier) const;
+        int32_t GetDamageControlCost(const SLevelStats& stats) const;
+        int32_t GetCustomWeaponsRetrievalCost(const SLevelStats& stats) const;
+        int32_t GetSuitRetrievalCost(const SLevelStats& stats) const;
+        int32_t GetTotalExpenses(const SLevelStats& stats) const;
 
         sPricesStruct m_sPrices;
     };
@@ -400,7 +411,8 @@ namespace Hitman
 
     struct ZRatingSystem
     {
-        // There are nothing, all stored in static vars
+        static const char* GetRatingName(uint32_t violence, uint32_t noise, uint32_t special);
+        static int32_t GetRatingBonus(uint32_t violence, uint32_t noise, uint32_t special);
     };
 
     enum EFriskOp : int
@@ -475,11 +487,31 @@ namespace Hitman
     RE_VERIFY_OFFSET(ZTrailControl, m_currentReadTrail, 0xF8);
     RE_VERIFY_OFFSET(ZTrailControl, m_currentReadElement, 0xFC);
 
+    class ZHM3WeaponUpgrade;
+
     struct ZWeaponUpgradeUtils {
         ZWeaponUpgradeUtils();
         ~ZWeaponUpgradeUtils();
         bool GetNextEnabledUpgrade(EHM3ItemType itemType, EUpgradeType& upgrade, bool first);
-                static const char* UpgradeTypeToName(EUpgradeType upgrade); // PC 0x6B21C0
+        static const char* UpgradeTypeToName(EUpgradeType upgrade); // PC 0x6B21C0
+        static int ItemTypeToWeaponType(EHM3ItemType itemType);
+        static int GetUpgradeCategory(EUpgradeType upgrade);
+        ZHM3WeaponUpgrade* GetUpgrade(EUpgradeType upgrade) const;
+        ZHM3WeaponUpgrade* GetAbsUpgrade(EHM3ItemType itemType, int index) const;
+        void Clear(EHM3ItemType itemType);
+        void SetAvailableUpgrades(EHM3ItemType itemType);
+        static bool IsBought(EHM3ItemType itemType, EUpgradeType upgrade);
+        static bool IsEnabled(EHM3ItemType itemType, EUpgradeType upgrade);
+        int GetUpgradeState(EUpgradeType upgrade) const;
+        void PurchaseUpgrade(EHM3ItemType itemType, EUpgradeType upgrade);
+        void EnableUpgrade(EHM3ItemType itemType, EUpgradeType upgrade);
+        void DisableUpgrade(EHM3ItemType itemType, EUpgradeType upgrade);
+        int32_t GetTotalUpgradeCostRecur(EUpgradeType upgrade, uint64_t& visited) const;
+        bool IsAffordable(EUpgradeType upgrade) const;
+        void Buy(EUpgradeType upgrade);
+        void CreateCostString(Glacier::zstring& text, EUpgradeType upgrade) const;
+        void GetNotBoughtDependentUpgrades(EUpgradeType upgrade, Glacier::ZStaticVector<EUpgradeType, 16>& result) const;
+        void GetNotBoughtDependentUpgradesRecur(EUpgradeType upgrade, Glacier::ZStaticVector<EUpgradeType, 16>& result, uint64_t& visited) const;
 
         Glacier::REFTAB* m_pUpgradeList;
         uint32_t m_ALIGN4;

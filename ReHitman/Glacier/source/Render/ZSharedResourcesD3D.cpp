@@ -442,8 +442,7 @@ namespace Glacier
 
     ZSharedResourcesD3D::ZSharedResourcesD3D()
     {
-        // PC 0x00487E90. Members that the original relied on the (zeroed) allocator to clear
-        // (m_pVDNull, ...) are initialised here to keep the runtime state sane.
+        // PC 0x00487E90; m_pVDNull is explicitly cleared in this implementation.
         m_pVDNull = nullptr;
         m_pSVB = nullptr;
         m_pSIB = nullptr;
@@ -474,8 +473,7 @@ namespace Glacier
             m_bBlurDropShadow = false;
         }
 
-        // Reads a value left over from a previous instance (the allocator is not zeroing);
-        // only ever set through ZRenderWintelD3D::Init after construction.
+        // PC reads the existing quality field here; Init assigns it after construction.
         if (m_lShaderQuality >= SHADERQUALITY_HIGH)
         {
             m_iShaderResolution = 512;
@@ -654,12 +652,16 @@ namespace Glacier
 
             for (int i = 0; i < MAX_ENV_TEXTURES_NR; ++i)
             {
-                for (int j = 0; j < MAX_ENV_SURFACES_NR; ++j)
+                if (m_pEnvTextures[i])
                 {
-                    m_pEnvSurface[i][j]->Release();
-                }
+                    for (int j = 0; j < MAX_ENV_SURFACES_NR; ++j)
+                    {
+                        m_pEnvSurface[i][j]->Release();
+                    }
 
-                m_pEnvTextures[i]->Release();
+                    m_pEnvTextures[i]->Release();
+                    m_pEnvTextures[i] = nullptr;
+                }
             }
 
             if (m_pEnvDepth)
@@ -728,10 +730,7 @@ namespace Glacier
         };
         g_pd3dDevice->CreateVertexDeclaration(VertexElements, &m_pVDNull);
 
-        // Container textures Mouse16x16 / Font8x13 / ShadowClip1x2 / White1x1
-        // (PC 0x0048A452 - 0x0048A711). The per-glyph texel-position tables at
-        // flt_8EE130/flt_8EE134 (used only by the yet-unreversed fixed-font writer)
-        // are intentionally not written here yet.
+        // Container textures and per-glyph UVs (PC 0x0048A452 - 0x0048A711).
         if (auto* pTexCon = static_cast<ZTextureManagerD3D*>(g_pRenderDll->m_pTexCon))
         {
             CreateProceduralTextures(pTexCon);
@@ -837,22 +836,20 @@ namespace Glacier
         }
     }
 
-    IDirect3DTexture9* ZSharedResourcesD3D::BlurTexture(IDirect3DTexture9* pTexture, float fBlur1, float fBlur2, int lFlags, bool bSinglePass)
+    IDirect3DTexture9* ZSharedResourcesD3D::BlurTexture(IDirect3DTexture9* pTexture, float fBlurAmount, float fBlurScale, int iFlags, bool bSinglePass)
     {
-        // iOS 0x100247924 / Xenon 0x82167A08 wrap the blur the same way: save the current
-        // render targets, run the blur chain, restore the targets. On the PC build this wrapper
-        // is inlined into ZRenderDrawD3D::Update (0x4B0AF0, call at 0x4B1CEC); a single
-        // ZBlurTextureWintelD3D member is used instead of the iOS blur-slot vector.
+        // PC Update 0x004B0AF0, command 0x27 (Blur call at 0x004B1CEC).
+        // The resolver needs the source identity, not the returned downsampled texture.
+        m_pBlurredSrcTexture = pTexture;
         m_BlurTexture.StoreRenderTargets();
-        IDirect3DTexture9* pResult = m_BlurTexture.Blur(pTexture, fBlur1, fBlur2, lFlags, bSinglePass);
+        IDirect3DTexture9* pResult = m_BlurTexture.Blur(pTexture, fBlurAmount, fBlurScale, iFlags, bSinglePass);
         m_BlurTexture.RestoreRenderTargets();
         return pResult;
     }
 
     void ZSharedResourcesD3D::LockBuffersForCopy()
     {
-        // iOS locks the current and next copies of its triple-buffered
-        // static VB/IB sets; the PC layout has a single SVB/SIB pair.
+        // Project helper for the single static VB/IB pair; not a standalone PC method.
         m_pSVB->LockedData();
         m_pSIB->LockedData();
     }

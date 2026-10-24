@@ -19,7 +19,16 @@ namespace Hitman
             "UpgradeBuy", "ImprovedEquipped", "UpgradeUnequip", "UpgradeEquip", "NotAvailable"
         };
         auto* resources = Glacier::g_pSysInterface->m_pEngineData->m_pLocaleResources;
-        return Glacier::zstring(resources->GetResourceText("AllLevels/Interface/Buttons/", buttonNames[GetState(index)]));
+        const char* text = resources->GetResourceText("AllLevels/Interface/Buttons/", buttonNames[GetState(index)]);
+        Glacier::zstring result;
+        for (const char* p = text; *p;)
+            if (*p == '{')
+            {
+                while (*p && *p != '}') ++p;
+                if (*p) ++p;
+            }
+            else result.append(p++, 1);
+        return result;
     }
 
     void IUpgradeInterface::SetDetailedUpgrade(int) {}

@@ -422,29 +422,29 @@ namespace Glacier
 
                 case eZW_RIGHT:
                 {
-                    const uint32_t iPrev = m_dwPosSmallX;
+                    const uint32_t iPrev = m_dwPosSmallY;
                     uint32_t iNew = 2 * m_dwPosBigY;
                     m_eMode = MODE_ALPHABET;
-                    m_dwPosSmallY = 0;
+                    m_dwPosSmallX = 0;
 
                     if (iNew == iPrev || iNew + 1 == iPrev)
                         iNew = iPrev;
 
-                    m_dwPosSmallX = iNew;
+                    m_dwPosSmallY = iNew;
                     break;
                 }
 
                 case eZW_LEFT:
                 {
-                    const uint32_t iPrev = m_dwPosSmallX;
+                    const uint32_t iPrev = m_dwPosSmallY;
                     uint32_t iNew = 2 * m_dwPosBigY;
                     m_eMode = MODE_ALPHABET;
-                    m_dwPosSmallY = 9;
+                    m_dwPosSmallX = 9;
 
                     if (iNew == iPrev || iNew + 1 == iPrev)
                         iNew = iPrev;
 
-                    m_dwPosSmallX = iNew;
+                    m_dwPosSmallY = iNew;
                     break;
                 }
             }

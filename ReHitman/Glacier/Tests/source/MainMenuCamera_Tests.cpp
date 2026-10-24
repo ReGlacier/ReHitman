@@ -1,4 +1,5 @@
 #include <BloodMoney/Game/UI/CMainMenu.h>
+#include <BloodMoney/Game/ZHM3GameData.h>
 #include <BloodMoney/Game/UI/Elements/ZBackgroundCameraClear.h>
 #include <BloodMoney/Game/UI/Elements/ZFadeGraphic.h>
 #include <BloodMoney/Game/UI/Elements/ZOnlineLevelStats.h>
@@ -13,6 +14,7 @@
 #include <Glacier/Debug/Console.h>
 #include <Glacier/Geom/ZCAMERA.h>
 #include <Glacier/Geom/ZVideoPlayer.h>
+#include <Glacier/Filesystem/ZSysFileWintel.h>
 #include <Glacier/Geom/ZGeomBuffer.h>
 #include <Glacier/Geom/ZROOM.h>
 #include <Glacier/GUI/XMLInterface/System/ZMenuElements.h>
@@ -23,6 +25,7 @@
 #include <Glacier/Render/View/ZRenderViewBase.h>
 #include <Glacier/Render/ZRender.h>
 #include <Glacier/Render/Video/ZBaseVideo.h>
+#include <Glacier/System/CConfiguration.h>
 #include <Tests/EngineFixture.h>
 
 #include <gtest/gtest.h>
@@ -181,6 +184,11 @@ namespace
         void DrawMouse(int) override {}
         void ForceAllLeave() override { ++LeaveCalls; }
         IView* FindView(unsigned int index) override { return index < 3 ? Views[index] : nullptr; }
+        IView* CreateView(unsigned int index, ZDrawSurface::TARGET target) override
+        {
+            EXPECT_EQ(target, ZDrawSurface::SCREEN);
+            return index < 3 ? Views[index] : nullptr;
+        }
         IView* Views[3]{};
         int LeaveCalls = 0;
     };
@@ -254,6 +262,38 @@ namespace
         ScopedValue<IView*> FirstBinding;
         ScopedValue<IView*> ScopeBinding;
         ScopedValue<IView*> LogoBinding;
+    };
+
+    // Match the existing game-data fixtures: options need a live configuration,
+    // and the weapon-prim buffers are not initialized until InitWeaponHandles.
+    class ScopedMainMenuGame
+    {
+    public:
+        explicit ScopedMainMenuGame(ZSysInterface& sys)
+            : Sys(sys), PreviousGame(g_pGameData), PreviousConfiguration(sys.m_pConfiguration)
+        {
+            {
+                ScopedValue<bool> initConfig(CConfiguration::m_bInitConfig, false);
+                Configuration = ZUniMemory::New<CConfiguration>();
+            }
+            Sys.m_pConfiguration = Configuration;
+            Game = ZUniMemory::New<Hitman::ZHM3GameData>();
+            Game->m_pTotalWeaponPrims = Game->m_pUsedWeaponPrims = Game->m_pBigWeaponPrims = nullptr;
+        }
+        ~ScopedMainMenuGame()
+        {
+            ZUniMemory::Delete(Game);
+            g_pGameData = PreviousGame;
+            Sys.m_pConfiguration = PreviousConfiguration;
+            ZUniMemory::Delete(Configuration);
+        }
+
+        ZSysInterface& Sys;
+        ZGameData* PreviousGame;
+        CConfiguration* PreviousConfiguration;
+        CConfiguration* Configuration = nullptr;
+        Hitman::ZHM3GameData* Game = nullptr;
+        ScopedValue<bool> DefaultWeapons{Hitman::g_bAddDefaultWeapons, false};
     };
 
     class CameraLifecycleVideo final : public ZBaseVideo
@@ -931,6 +971,44 @@ TEST_F(MainMenuCameraTest, VideoPlayerStopRestoresCameraActivityWithoutChangingG
     EXPECT_EQ(ZEventBuffer::Instance().m_EventRefs->Count(), eventRefBaseline);
 }
 
+TEST_F(MainMenuCameraTest, MissingVideoFileBalancesBeginAndEndBeforeRestoringScene)
+{
+    class MissingVideoFiles final : public ZSysFileWintel
+    {
+    public:
+        bool Exists(const char*, bool) override { return false; }
+    };
+    ScopedValue<ZSysFile*> filesystem(g_pSysFile, g_pSysFile);
+    MissingVideoFiles files;
+    ScopedViews views(*Menu);
+    ScopedValue<ZRender*> renderer(SysInterface().WindowFirst, &views.Renderer);
+    SysInterface().m_lResolution[0] = 640;
+    SysInterface().m_lResolution[1] = 480;
+    ZVideoPlayer player;
+    player.InitBaseConRout(&ZVideoPlayer::ZVideoPlayer_Producer.m_Data);
+    player.m_pszFilename = "Movies/missing";
+    player.m_bChangeDisableRender = true;
+    player.m_eDisableRenderChange = ZVideoPlayer::AFTER;
+    player.BeginPlaying();
+
+    ASSERT_NE(player.m_pPlayer, nullptr);
+    EXPECT_FALSE(player.m_pPlayer->m_bInitialized);
+    EXPECT_TRUE(player.m_pPlayer->EndOfFile());
+    EXPECT_EQ(player.m_pPlayer->m_lResolution[0], 640);
+    EXPECT_EQ(player.m_pPlayer->m_lResolution[1], 480);
+    EXPECT_EQ(views.Renderer.m_lInCutSequence, 1);
+    EXPECT_TRUE(EngineData().IsPaused());
+    EXPECT_EQ(EngineData().GetOnlyEventUpdate(), &player);
+    EXPECT_EQ(player.m_eDisableRender, ZVideoPlayer::AFTER);
+    EXPECT_FALSE(player.m_bChangeDisableRender);
+
+    player.StopPlaying();
+    EXPECT_EQ(player.m_pPlayer, nullptr);
+    EXPECT_EQ(views.Renderer.m_lInCutSequence, 0);
+    EXPECT_FALSE(EngineData().IsPaused());
+    EXPECT_EQ(EngineData().GetOnlyEventUpdate(), nullptr);
+}
+
 TEST_F(MainMenuCameraTest, MovieWithoutSubtitleWindowDoesNotChangeViewCameras)
 {
     ScopedViews views(*Menu);
@@ -1029,6 +1107,96 @@ TEST_F(MainMenuCameraTest, AlreadyPresentButInactiveSelectionIsActivatedUncondit
     EXPECT_TRUE(Cameras[1]->IsActive());
     EXPECT_EQ(views.Renderer.LeaveCalls, 1);
     ExpectOverlays(1);
+}
+
+TEST_F(MainMenuCameraTest, Init2DeactivatesCameraListWithoutRecalculatingBoundsUntilOpenMessage)
+{
+    uint8_t globalStorage[0x8000]{};
+    CGlobalCom globalCom(globalStorage, sizeof(globalStorage));
+    ScopedValue<CGlobalCom*> globalBinding(g_pGlobalCOM, &globalCom);
+    ScopedMainMenuGame game(SysInterface());
+    auto& profile = game.Game->m_LevelLinking.m_sProfile;
+    profile.m_iDifficulty = 0;
+    profile.m_bProfileFlag5C08 = true;
+    profile.m_aDifficulties[0].m_lCompletedLevels = 0;
+    ASSERT_EQ(Menu->GetCurrentLevelNum(), 1); // PC activation table selects camera 1.
+    globalCom.SetVal("bHM3OpenMenuOpenMessageReceived", false);
+    EngineData().GetSceneCom()->SetVal("TitleMusic", 0, CCOM_TYPE_INT32);
+    EngineData().GetSceneCom()->SetVal("MariaMusic", 0, CCOM_TYPE_INT32);
+    ScopedViews views(*Menu);
+    ScopedValue<ZRender*> renderer(SysInterface().WindowFirst, &views.Renderer);
+    std::string bounds[3];
+    for (int i = 0; i < 3; ++i)
+    {
+        auto* camera = Cameras[i];
+        // The fixture starts inactive; make DeactivateCam observable for every entry.
+        camera->ActivateCam();
+        ASSERT_TRUE(camera->IsActive());
+        camera->m_lGeomControl |= 1;
+        auto* base = camera->BaseGeom();
+        base->m_vCen = ZVector3(101.0f + i, 202.0f + i, 303.0f + i);
+        base->m_vSize = ZVector3(404.0f + i, 505.0f + i, 606.0f + i);
+        base->m_fRadius = 707.0f + i;
+        AppendState(bounds[i], base->m_vCen.x);
+        AppendState(bounds[i], base->m_vCen.y);
+        AppendState(bounds[i], base->m_vCen.z);
+        AppendState(bounds[i], base->m_vSize.x);
+        AppendState(bounds[i], base->m_vSize.y);
+        AppendState(bounds[i], base->m_vSize.z);
+        AppendState(bounds[i], base->m_fRadius);
+    }
+    ScopeCamera->ActivateCam();
+    LogoCamera->ActivateCam();
+    OtherCamera->DeactivateCam();
+
+    // PC 0x674DDD: FF 90 1C 02 00 00 is native slot 135, DeactivateCam,
+    // not the misleading vftable[1].CalcCenSize label in the Init2 decompile.
+    Menu->Init2();
+
+    ASSERT_EQ(Menu->m_pAnimCamera, Cameras[1]);
+    EXPECT_EQ(views.First.Count, 1);
+    EXPECT_EQ(views.First.GetCamera(0), Cameras[1]);
+    EXPECT_EQ(views.Scope.Count, 1);
+    EXPECT_EQ(views.Scope.GetCamera(0), ScopeCamera);
+    EXPECT_EQ(views.Logo.Count, 1);
+    EXPECT_EQ(views.Logo.GetCamera(0), LogoCamera);
+    const auto expectWaitingForOpen = [&]
+    {
+        for (auto* camera : Cameras)
+            EXPECT_FALSE(camera->IsActive()) << camera->Name();
+        EXPECT_FALSE(ScopeCamera->IsActive());
+        EXPECT_FALSE(LogoCamera->IsActive());
+        EXPECT_FALSE(OtherCamera->IsActive());
+    };
+    expectWaitingForOpen();
+    for (int i = 0; i < 3; ++i)
+    {
+        SCOPED_TRACE(i);
+        std::string actualBounds;
+        auto* base = Cameras[i]->BaseGeom();
+        AppendState(actualBounds, base->m_vCen.x);
+        AppendState(actualBounds, base->m_vCen.y);
+        AppendState(actualBounds, base->m_vCen.z);
+        AppendState(actualBounds, base->m_vSize.x);
+        AppendState(actualBounds, base->m_vSize.y);
+        AppendState(actualBounds, base->m_vSize.z);
+        AppendState(actualBounds, base->m_fRadius);
+        EXPECT_EQ(actualBounds, bounds[i]); // A real CalcCenSize would overwrite these sentinels.
+    }
+    EXPECT_NE(Menu->m_lRoutCases & 0x10, 0u);
+    Menu->FrameUpdate();
+    expectWaitingForOpen();
+    EXPECT_NE(Menu->m_lRoutCases & 0x10, 0u);
+
+    globalCom.SetVal("bHM3OpenMenuOpenMessageReceived", true);
+    Menu->FrameUpdate();
+
+    for (int i = 0; i < 3; ++i)
+        EXPECT_EQ(Cameras[i]->IsActive(), i == 1) << Cameras[i]->Name();
+    EXPECT_TRUE(ScopeCamera->IsActive());
+    EXPECT_TRUE(LogoCamera->IsActive());
+    EXPECT_FALSE(OtherCamera->IsActive());
+    EXPECT_EQ(Menu->m_lRoutCases & 0x10, 0u);
 }
 
 TEST_F(MainMenuCameraTest, ConsoleCameraFourSeparatesRendererRegistrationFromRealViewMembership)

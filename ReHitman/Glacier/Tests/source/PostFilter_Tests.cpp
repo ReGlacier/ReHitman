@@ -3,11 +3,19 @@
 #include <Glacier/Geom/ZCAMERA.h>
 #include <Glacier/Geom/ZGeomBuffer.h>
 #include <Glacier/Geom/ZGeomEventList.h>
+#include <Glacier/Render/Prim/ZPrimControlWintel.h>
+#include <Glacier/Camera/ZCameraSpace.h>
+#include <Glacier/Render/Entry/ZRenderEntryCameraD3D.h>
+#include <Glacier/Render/ZRenderBaseDll.h>
 #include <Glacier/RTP/VirtualTables.h>
+#include <Glacier/Serializer/ISerializerStream.h>
 #include <Glacier/ZUniMemory.h>
 #include <Tests/EngineFixture.h>
 
 #include <gtest/gtest.h>
+
+#include <climits>
+#include <vector>
 
 namespace
 {
@@ -30,6 +38,109 @@ namespace
 
         Glacier::ZEventBuffer* Buffer = nullptr;
         Glacier::ZEventBuffer* PreviousBuffer = nullptr;
+    };
+
+    class CollectionPostLoadStream final : public Glacier::ISerializerStream
+    {
+    public:
+        CollectionPostLoadStream() : ISerializerStream(TYPE_Tags, CONTENT_LevelFile) {}
+        ~CollectionPostLoadStream() override { End(); }
+        bool IsSaving() const override { return false; }
+        void Skip() override { ADD_FAILURE(); }
+        void ExchangeContainer(Glacier::ZToken, unsigned int*) override { ADD_FAILURE(); }
+        void ExchangeRaw(Glacier::ZToken, void*, unsigned int) override { ADD_FAILURE(); }
+        void ExchangeREF(Glacier::ZToken, IREFConverter*) override { ADD_FAILURE(); }
+        void ExchangeReftab(Glacier::ZToken, Glacier::REFTAB*) override { ADD_FAILURE(); }
+        Glacier::ZToken GetToken(const char*) override { ADD_FAILURE(); return Glacier::ZToken::Void; }
+        void BeginArray(Glacier::ZToken, unsigned int) override { ADD_FAILURE(); }
+        void EndArray() override { ADD_FAILURE(); }
+        void ExchangeHeader(Glacier::ZToken, EPropertyType) override { ADD_FAILURE(); }
+        void ExchangeFooter(EPropertyType) override { ADD_FAILURE(); }
+        void ExchangeData(Glacier::ZSerializable*) override { ADD_FAILURE(); }
+        void ExchangeData(Glacier::ZBitfieldBase*, const Glacier::ZEnumInfo*) override { ADD_FAILURE(); }
+        void ExchangeData(void*, const Glacier::ZEnumInfo*) override { ADD_FAILURE(); }
+        void ExchangeData(Glacier::zstring&) override { ADD_FAILURE(); }
+        void ExchangeData(const char*&) override { ADD_FAILURE(); }
+        void ExchangeData(double&) override { ADD_FAILURE(); }
+        void ExchangeData(float&) override { ADD_FAILURE(); }
+        void ExchangeData(uint8_t&) override { ADD_FAILURE(); }
+        void ExchangeData(int8_t&) override { ADD_FAILURE(); }
+        void ExchangeData(uint16_t&) override { ADD_FAILURE(); }
+        void ExchangeData(int16_t&) override { ADD_FAILURE(); }
+        void ExchangeData(uint32_t&) override { ADD_FAILURE(); }
+        void ExchangeData(int32_t&) override { ADD_FAILURE(); }
+        void ExchangeData(bool&) override { ADD_FAILURE(); }
+    };
+
+    class CollectionPrimProbe final : public Glacier::ZPrimControlWintel
+    {
+    public:
+        CollectionPrimProbe() : ZPrimControlWintel(false) {}
+        const void* GetPrimData(uint32_t prim) const override
+        {
+            Requested.push_back(prim);
+            return prim == 0x5247u ? Data : WrongHandleData;
+        }
+
+        int32_t Data[4]{3, 101, 202, 303};
+        // The live M00 wrong payload starts with 0xC664C4BF. Keep reproduction bounded.
+        int32_t WrongHandleData[2]{1, 909};
+        mutable std::vector<uint32_t> Requested;
+    };
+
+    class ScopedCollectionRenderer
+    {
+    public:
+        ScopedCollectionRenderer() : Previous(Glacier::g_pRenderDll)
+        {
+            Renderer.m_pPrimControl = &Prims;
+            Glacier::g_pRenderDll = &Renderer;
+        }
+        ~ScopedCollectionRenderer()
+        {
+            Glacier::g_pRenderDll = Previous;
+            Renderer.m_pPrimControl = nullptr;
+        }
+
+        CollectionPrimProbe Prims;
+
+    private:
+        Glacier::ZRenderBaseDll Renderer;
+        Glacier::ZRenderBaseDll* Previous;
+    };
+
+    class PostFilterCollectionPostLoadTest : public Tests::EngineFixture
+    {
+    protected:
+        void SetUp() override
+        {
+            PreviousBuffer = Glacier::ZEventBuffer::m_Instance;
+            PreviousDirectRef = Glacier::ZEventBase::m_DirectRef;
+            PreviousLock = Glacier::ZEventBase::m_LockCreation;
+            EngineFixture::SetUp();
+            Glacier::g_pSysInterface = &SysInterface();
+            Glacier::ZEventBase::m_DirectRef = 0;
+            Glacier::ZEventBase::m_LockCreation = false;
+            Buffer = ZUniMemory::New<Glacier::ZEventBuffer>(4096);
+            Render = ZUniMemory::New<ScopedCollectionRenderer>();
+        }
+        void TearDown() override
+        {
+            ZUniMemory::Delete(Render);
+            ZUniMemory::Delete(Buffer);
+            EngineFixture::TearDown();
+            Glacier::ZEventBuffer::m_Instance = PreviousBuffer;
+            Glacier::ZEventBase::m_DirectRef = PreviousDirectRef;
+            Glacier::ZEventBase::m_LockCreation = PreviousLock;
+        }
+
+        ScopedCollectionRenderer* Render = nullptr;
+
+    private:
+        Glacier::ZEventBuffer* Buffer = nullptr;
+        Glacier::ZEventBuffer* PreviousBuffer = nullptr;
+        uint32_t PreviousDirectRef = 0;
+        bool PreviousLock = false;
     };
 
     constexpr float Glacier::ZPostFilterInfo::* BlendChannels[] = {
@@ -363,6 +474,94 @@ TEST_F(PostFilterBlendTest, RealCameraAdmitsRetainedDataAndRemovesOnlyAtZeroPrio
     EXPECT_EQ(sender.m_PostFilterInfo.m_pData, &borrowed);
 }
 
+TEST_F(PostFilterCollectionPostLoadTest, M00UsesPrimitive5247NotGeometryRef65)
+{
+    Glacier::ZPostFilterCollectionEvent event;
+    CollectionPostLoadStream stream;
+    event.m_rPostFilter = 0x65;
+    event.m_PrimIndex = 0x5247;
+
+    EXPECT_TRUE(event.PostLoad(stream));
+    ASSERT_EQ(Render->Prims.Requested.size(), 1u);
+    EXPECT_EQ(Render->Prims.Requested[0], 0x5247u);
+    ASSERT_EQ(event.m_PostfilterIndices.Count(), 3u);
+    EXPECT_EQ(event.m_PostfilterIndices[0], 101u);
+    EXPECT_EQ(event.m_PostfilterIndices[1], 202u);
+    EXPECT_EQ(event.m_PostfilterIndices[2], 303u);
+}
+
+TEST_F(PostFilterCollectionPostLoadTest, ZeroGeometryRefStillLoadsValidPrimitive)
+{
+    Glacier::ZPostFilterCollectionEvent event;
+    CollectionPostLoadStream stream;
+    event.m_rPostFilter = 0;
+    event.m_PrimIndex = 0x5247;
+
+    EXPECT_TRUE(event.PostLoad(stream));
+    ASSERT_EQ(Render->Prims.Requested.size(), 1u);
+    EXPECT_EQ(Render->Prims.Requested[0], 0x5247u);
+    ASSERT_EQ(event.m_PostfilterIndices.Count(), 3u);
+    EXPECT_EQ(event.m_PostfilterIndices[0], 101u);
+    EXPECT_EQ(event.m_PostfilterIndices[1], 202u);
+    EXPECT_EQ(event.m_PostfilterIndices[2], 303u);
+}
+
+TEST_F(PostFilterCollectionPostLoadTest, NonzeroGeometryRefWithZeroPrimitiveSkipsLookup)
+{
+    Glacier::ZPostFilterCollectionEvent event;
+    CollectionPostLoadStream stream;
+    event.m_rPostFilter = 0x65;
+    event.m_PrimIndex = 0;
+    event.m_PostfilterIndices.Add(707);
+
+    EXPECT_TRUE(event.PostLoad(stream));
+    EXPECT_TRUE(Render->Prims.Requested.empty());
+    ASSERT_EQ(event.m_PostfilterIndices.Count(), 1u);
+    EXPECT_EQ(event.m_PostfilterIndices[0], 707u);
+}
+
+TEST_F(PostFilterCollectionPostLoadTest, RepeatedLoadAppendsWithoutClearingExistingIndices)
+{
+    Glacier::ZPostFilterCollectionEvent event;
+    CollectionPostLoadStream stream;
+    event.m_rPostFilter = 0x65;
+    event.m_PrimIndex = 0x5247;
+    event.m_PostfilterIndices.Add(707);
+
+    EXPECT_TRUE(event.PostLoad(stream));
+    EXPECT_TRUE(event.PostLoad(stream));
+    ASSERT_EQ(Render->Prims.Requested.size(), 2u);
+    EXPECT_EQ(Render->Prims.Requested[0], 0x5247u);
+    EXPECT_EQ(Render->Prims.Requested[1], 0x5247u);
+    ASSERT_EQ(event.m_PostfilterIndices.Count(), 7u);
+    EXPECT_EQ(event.m_PostfilterIndices[0], 707u);
+    for (unsigned index = 0; index < 6; ++index)
+        EXPECT_EQ(event.m_PostfilterIndices[index + 1],
+            static_cast<uint32_t>(Render->Prims.Data[index % 3 + 1]));
+}
+
+// Run only after the signed-count fix: the old unsigned loop would read past Data.
+TEST_F(PostFilterCollectionPostLoadTest, AfterFixNonpositiveSignedCountsDoNotAppend)
+{
+    Glacier::ZPostFilterCollectionEvent event;
+    CollectionPostLoadStream stream;
+    event.m_rPostFilter = 0x5247;
+    event.m_PrimIndex = 0x5247;
+    event.m_PostfilterIndices.Add(707);
+
+    for (const int32_t count : {0, -1, INT_MIN})
+    {
+        SCOPED_TRACE(count);
+        Render->Prims.Data[0] = count;
+        Render->Prims.Requested.clear();
+        EXPECT_TRUE(event.PostLoad(stream));
+        ASSERT_EQ(Render->Prims.Requested.size(), 1u);
+        EXPECT_EQ(Render->Prims.Requested[0], 0x5247u);
+        ASSERT_EQ(event.m_PostfilterIndices.Count(), 1u);
+        EXPECT_EQ(event.m_PostfilterIndices[0], 707u);
+    }
+}
+
 TEST(PostFilterProperties, CameraPostFilterHasVirtualPrimProperty)
 {
     const Glacier::RTP::ZPropertyInfo& info = Glacier::ZPostFilterEvent::Info;
@@ -412,4 +611,46 @@ TEST(PostFilterProperties, RemainingPcChainsHaveExpectedLengths)
     EXPECT_EQ(CountProperties(Glacier::ZPostFilterAnimEvent::Info), 17u);
     EXPECT_EQ(CountProperties(Glacier::ZPostFilterCollectionEvent::Info), 3u);
     EXPECT_EQ(CountProperties(Glacier::ZCutSequencePostFilterCollectionEvent::Info), 1u);
+}
+
+TEST(PostFilterDepth, UsesCameraFarRatherThanNearClip)
+{
+    Glacier::ZCameraSpace camera{};
+    camera.m_fNear = 5.0f;
+    camera.m_fFar = 20000.0f;
+    float scale = 0.5f;
+    EXPECT_FLOAT_EQ(Glacier::ZRenderEntryCameraD3D::CalculatePostFilterDepthFar(camera, scale), 10000.0f);
+    EXPECT_FLOAT_EQ(scale, 0.5f);
+
+    camera.m_fNear = 500.0f;
+    EXPECT_FLOAT_EQ(Glacier::ZRenderEntryCameraD3D::CalculatePostFilterDepthFar(camera, scale), 10000.0f);
+    camera.m_fFar = 4000.0f;
+    EXPECT_FLOAT_EQ(Glacier::ZRenderEntryCameraD3D::CalculatePostFilterDepthFar(camera, scale), 2000.0f);
+}
+
+TEST(PostFilterDepth, ClampsAndStoresPcFarScale)
+{
+    Glacier::ZCameraSpace camera{};
+    camera.m_fNear = 5.0f;
+    camera.m_fFar = 20000.0f;
+    const float inputs[]{-1.0f, 0.0f, 0.1f, 0.5f, 1.0f, 2.0f};
+    const float expectedScales[]{0.1f, 0.1f, 0.1f, 0.5f, 1.0f, 1.0f};
+    const float expectedDepthFar[]{2000.0f, 2000.0f, 2000.0f, 10000.0f, 20000.0f, 20000.0f};
+    for (unsigned i = 0; i < 6; ++i)
+    {
+        float scale = inputs[i];
+        EXPECT_FLOAT_EQ(Glacier::ZRenderEntryCameraD3D::CalculatePostFilterDepthFar(camera, scale), expectedDepthFar[i]);
+        EXPECT_FLOAT_EQ(scale, expectedScales[i]);
+    }
+}
+
+TEST(PostFilterDepth, DoesNotSubstituteProjectionNearMinimumForFar)
+{
+    Glacier::ZCameraSpace camera{};
+    camera.m_fNear = 5.0f;
+    camera.m_fFar = 2.0f;
+    float scale = 0.5f;
+    EXPECT_FLOAT_EQ(Glacier::ZRenderEntryCameraD3D::CalculatePostFilterDepthFar(camera, scale), 1.0f);
+    EXPECT_FLOAT_EQ(camera.GetNear(), 5.0f);
+    EXPECT_FLOAT_EQ(camera.GetFar(), 2.0f);
 }

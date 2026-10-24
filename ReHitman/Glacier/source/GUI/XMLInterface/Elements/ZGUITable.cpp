@@ -78,6 +78,9 @@ namespace Glacier
         if (iLineDistance == -1)
         {
             IWindowInterface* pTopWindow = g_pGameData->m_pMenuElements->m_pXMLGUISystem->GetTopWindow();
+            if (pTopWindow->GetTopSubWindow())
+                pTopWindow = reinterpret_cast<IWindowInterface*>(pTopWindow->GetTopSubWindow());
+
             iLineDistance = pTopWindow->m_iLineSpace + pResourceManager->m_pFonts[m_eFontType]->GetMaxHeight();
         }
 

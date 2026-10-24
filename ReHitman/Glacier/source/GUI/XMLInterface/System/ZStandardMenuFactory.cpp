@@ -44,20 +44,10 @@ namespace Glacier
     IWindowInterface* ZStandardMenuFactory::WindowFactory(const char* pszType, ZMenuElements* pMenuElements)
     {
         if (strcmp(pszType, "Standard") == 0)
-        {
-            ZStandardWindow* pWindow = static_cast<ZStandardWindow*>(ZUniMemory::Allocate(sizeof(ZStandardWindow)));
-            if (pWindow)
-                new (pWindow) ZStandardWindow(pMenuElements);
-            return pWindow;
-        }
+            return ZUniMemory::New<ZStandardWindow>(pMenuElements);
 
         if (strcmp(pszType, "Component") == 0)
-        {
-            ZComponentWindow* pWindow = static_cast<ZComponentWindow*>(ZUniMemory::Allocate(sizeof(ZComponentWindow)));
-            if (pWindow)
-                new (pWindow) ZComponentWindow(pMenuElements);
-            return pWindow;
-        }
+            return ZUniMemory::New<ZComponentWindow>(pMenuElements);
 
         ZASSERT(false);
         return nullptr;
@@ -66,182 +56,70 @@ namespace Glacier
     IGUIElement* ZStandardMenuFactory::GUIElementFactory(const char* pszType)
     {
         if (strcmp(pszType, "ZGuiEdit") == 0)
-        {
-            ZGUIEdit* pElement = static_cast<ZGUIEdit*>(ZUniMemory::Allocate(sizeof(ZGUIEdit)));
-            if (pElement)
-                new (pElement) ZGUIEdit();
-            return pElement;
-        }
+            return ZUniMemory::New<ZGUIEdit>();
 
         if (strcmp(pszType, "ZGUIVirtualKeyboard") == 0)
-        {
-            ZGUIVirtualKeyboard* pElement = static_cast<ZGUIVirtualKeyboard*>(ZUniMemory::Allocate(sizeof(ZGUIVirtualKeyboard)));
-            if (pElement)
-                new (pElement) ZGUIVirtualKeyboard();
-            return pElement;
-        }
+            return ZUniMemory::New<ZGUIVirtualKeyboard>();
 
         if (strcmp(pszType, "ToggleText") == 0)
-        {
-            ZToggleText* pElement = static_cast<ZToggleText*>(ZUniMemory::Allocate(sizeof(ZToggleText)));
-            if (pElement)
-                new (pElement) ZToggleText();
-            return pElement;
-        }
+            return ZUniMemory::New<ZToggleText>();
 
         if (strcmp(pszType, "ToggleTextSimple") == 0)
-        {
-            ZToggleTextSimple* pElement = static_cast<ZToggleTextSimple*>(ZUniMemory::Allocate(sizeof(ZToggleTextSimple)));
-            if (pElement)
-                new (pElement) ZToggleTextSimple();
-            return pElement;
-        }
+            return ZUniMemory::New<ZToggleTextSimple>();
 
         if (strcmp(pszType, "Slider") == 0)
-        {
-            ZGUISlider* pElement = static_cast<ZGUISlider*>(ZUniMemory::Allocate(sizeof(ZGUISlider)));
-            if (pElement)
-                new (pElement) ZGUISlider();
-            return pElement;
-        }
+            return ZUniMemory::New<ZGUISlider>();
 
         if (strcmp(pszType, "SliderText") == 0)
-        {
-            ZGUISliderText* pElement = static_cast<ZGUISliderText*>(ZUniMemory::Allocate(sizeof(ZGUISliderText)));
-            if (pElement)
-                new (pElement) ZGUISliderText();
-            return pElement;
-        }
+            return ZUniMemory::New<ZGUISliderText>();
 
         if (strcmp(pszType, "CloseWindow") == 0)
-        {
-            ZCloseWindow* pElement = static_cast<ZCloseWindow*>(ZUniMemory::Allocate(sizeof(ZCloseWindow)));
-            if (pElement)
-                new (pElement) ZCloseWindow();
-            return pElement;
-        }
+            return ZUniMemory::New<ZCloseWindow>();
 
         if (strcmp(pszType, "CloseAndDeleteTextMessage") == 0)
-        {
-            ZCloseAndDeleteTextMessage* pElement =
-                static_cast<ZCloseAndDeleteTextMessage*>(ZUniMemory::Allocate(sizeof(ZCloseAndDeleteTextMessage)));
-            if (pElement)
-                new (pElement) ZCloseAndDeleteTextMessage();
-            return pElement;
-        }
+            return ZUniMemory::New<ZCloseAndDeleteTextMessage>();
 
         if (strcmp(pszType, "CloseAndDeleteVoiceMessage") == 0)
-        {
-            ZCloseAndDeleteVoiceMessage* pElement =
-                static_cast<ZCloseAndDeleteVoiceMessage*>(ZUniMemory::Allocate(sizeof(ZCloseAndDeleteVoiceMessage)));
-            if (pElement)
-                new (pElement) ZCloseAndDeleteVoiceMessage();
-            return pElement;
-        }
+            return ZUniMemory::New<ZCloseAndDeleteVoiceMessage>();
 
         if (strcmp(pszType, "OpenWindow") == 0)
-        {
-            ZOpenWindow* pElement = static_cast<ZOpenWindow*>(ZUniMemory::Allocate(sizeof(ZOpenWindow)));
-            if (pElement)
-                new (pElement) ZOpenWindow();
-            return pElement;
-        }
+            return ZUniMemory::New<ZOpenWindow>();
 
         if (strcmp(pszType, "OpenWindowTimer") == 0)
-        {
-            ZOpenWindowTimer* pElement = static_cast<ZOpenWindowTimer*>(ZUniMemory::Allocate(sizeof(ZOpenWindowTimer)));
-            if (pElement)
-                new (pElement) ZOpenWindowTimer();
-            return pElement;
-        }
+            return ZUniMemory::New<ZOpenWindowTimer>();
 
         if (strcmp(pszType, "QuitGame") == 0)
-        {
-            ZQuitGame* pElement = static_cast<ZQuitGame*>(ZUniMemory::Allocate(sizeof(ZQuitGame)));
-            if (pElement)
-                new (pElement) ZQuitGame();
-            return pElement;
-        }
+            return ZUniMemory::New<ZQuitGame>();
 
         if (strcmp(pszType, "TextBlock") == 0)
-        {
-            ZTextBlock* pElement = static_cast<ZTextBlock*>(ZUniMemory::Allocate(sizeof(ZTextBlock)));
-            if (pElement)
-                new (pElement) ZTextBlock();
-            return pElement;
-        }
+            return ZUniMemory::New<ZTextBlock>();
 
         if (strcmp(pszType, "TextBlockSpeech") == 0)
-        {
-            ZTextBlockSpeech* pElement = static_cast<ZTextBlockSpeech*>(ZUniMemory::Allocate(sizeof(ZTextBlockSpeech)));
-            if (pElement)
-                new (pElement) ZTextBlockSpeech();
-            return pElement;
-        }
+            return ZUniMemory::New<ZTextBlockSpeech>();
 
         if (strcmp(pszType, "Graphic") == 0)
-        {
-            ZGraphic* pElement = static_cast<ZGraphic*>(ZUniMemory::Allocate(sizeof(ZGraphic)));
-            if (pElement)
-                new (pElement) ZGraphic();
-            return pElement;
-        }
+            return ZUniMemory::New<ZGraphic>();
 
         if (strcmp(pszType, "OpenSubwindow") == 0)
-        {
-            ZOpenSubwindow* pElement = static_cast<ZOpenSubwindow*>(ZUniMemory::Allocate(sizeof(ZOpenSubwindow)));
-            if (pElement)
-                new (pElement) ZOpenSubwindow();
-            return pElement;
-        }
+            return ZUniMemory::New<ZOpenSubwindow>();
 
         if (strcmp(pszType, "Frame") == 0)
-        {
-            ZXMLFrame* pElement = static_cast<ZXMLFrame*>(ZUniMemory::Allocate(sizeof(ZXMLFrame)));
-            if (pElement)
-                new (pElement) ZXMLFrame();
-            return pElement;
-        }
+            return ZUniMemory::New<ZXMLFrame>();
 
         if (strcmp(pszType, "GUIList") == 0)
-        {
-            ZGUIList* pElement = static_cast<ZGUIList*>(ZUniMemory::Allocate(sizeof(ZGUIList)));
-            if (pElement)
-                new (pElement) ZGUIList();
-            return pElement;
-        }
+            return ZUniMemory::New<ZGUIList>();
 
         if (strcmp(pszType, "GUITable") == 0)
-        {
-            ZGUITable* pElement = static_cast<ZGUITable*>(ZUniMemory::Allocate(sizeof(ZGUITable)));
-            if (pElement)
-                new (pElement) ZGUITable();
-            return pElement;
-        }
+            return ZUniMemory::New<ZGUITable>();
 
         if (strcmp(pszType, "Animation") == 0)
-        {
-            ZAnimation* pElement = static_cast<ZAnimation*>(ZUniMemory::Allocate(sizeof(ZAnimation)));
-            if (pElement)
-                new (pElement) ZAnimation();
-            return pElement;
-        }
+            return ZUniMemory::New<ZAnimation>();
 
         if (strcmp(pszType, "GUIToggle") == 0)
-        {
-            ZGUIToggle* pElement = static_cast<ZGUIToggle*>(ZUniMemory::Allocate(sizeof(ZGUIToggle)));
-            if (pElement)
-                new (pElement) ZGUIToggle();
-            return pElement;
-        }
+            return ZUniMemory::New<ZGUIToggle>();
 
         if (strcmp(pszType, "CheckBox") == 0)
-        {
-            ZCheckBox* pElement = static_cast<ZCheckBox*>(ZUniMemory::Allocate(sizeof(ZCheckBox)));
-            if (pElement)
-                new (pElement) ZCheckBox();
-            return pElement;
-        }
+            return ZUniMemory::New<ZCheckBox>();
 
         return nullptr;
     }

@@ -729,6 +729,7 @@ namespace Glacier
 
     float ZPostFilterEvent::BlendZPalette(uint32_t lPriority, uint8_t* pOutput, float& fValue)
     {
+        fValue = 0.0f;
         for (PaletteCacheEntry& entry : g_PaletteCache)
         {
             entry.m_fWeight = 0.0f;
@@ -760,15 +761,19 @@ namespace Glacier
             return -1.0f;
         }
 
-        for (uint32_t value = 0; value < kPaletteSize; ++value)
+        // PC 0x536CA0 normalizes each cached contribution to Q8 before accumulation.
+        uint16_t mixed[kPaletteSize]{};
+        for (uint32_t cache = 0; cache < kPaletteCount; ++cache)
         {
-            float mixed = 0.0f;
-            for (uint32_t cache = 0; cache < kPaletteCount; ++cache)
-            {
-                mixed += g_PaletteCache[cache].m_fWeight * g_PaletteData[cache][value] / totalDepthBlend;
-            }
-            pOutput[value] = static_cast<uint8_t>(std::clamp(mixed, 0.0f, 255.0f));
+            if (g_PaletteCache[cache].m_fWeight == 0.0f)
+                continue;
+            const uint32_t weight = static_cast<uint32_t>(
+                static_cast<double>(g_PaletteCache[cache].m_fWeight) / totalDepthBlend * 256.0);
+            for (uint32_t value = 0; value < kPaletteSize; ++value)
+                mixed[value] = static_cast<uint16_t>(mixed[value] + weight * g_PaletteData[cache][value]);
         }
+        for (uint32_t value = 0; value < kPaletteSize; ++value)
+            pOutput[value] = static_cast<uint8_t>(mixed[value] >> 8);
 
         fValue = std::min(totalValue, 1.0f);
         return weightedDepth / totalDepthBlend;
@@ -843,145 +848,128 @@ namespace Glacier
             }
         }
 
-        auto blendScalar = [this](float ZPostFilterInfo::*pBlend, float ZPostFilterData::*pValue, float fallback)
+        // PC 0x536F00 separates keyframe interpolation from priority coverage.
+        const auto hasLast = [](const ZPostFilterData& data) { return data.m_PalettesUsed[18] != kNoPalette; };
+        const auto hasFinish = [](const ZPostFilterData& data) { return data.m_PalettesUsed[27] != kNoPalette; };
+        const auto hasOffsets = [](const ZPostFilterData& data) { return data.m_fColorOffsets[0][0] != -1.0f; };
+        const auto hasNoise = [](const ZPostFilterData& data) { return data.m_fNoiseScale != -1.0f; };
+        const auto hasBloom = [](const ZPostFilterData& data) { return data.m_fBloomAmount != -1.0f; };
+        auto blendScalar = [this](float ZPostFilterInfo::*pBlend, float ZPostFilterData::*pValue, auto enabled)
+        {
+            float result = m_pPostFilterData->*pValue;
+            for (int32_t priority = SCENE; priority <= CAMERAEFFECT; ++priority)
+            {
+                float sum = 0.0f;
+                float weight = 0.0f;
+                float coverage = 0.0f;
+                for (uint32_t i = 0; i < m_PostFiltersToMix.Count(); ++i)
+                {
+                    const ZPostFilterInfo* pInfo = *m_PostFiltersToMix.Get(i);
+                    if (pInfo->m_Priority != priority || !pInfo->m_pData
+                        || !enabled(*pInfo->m_pData) || pInfo->*pBlend == 0.0f)
+                        continue;
+                    const float blend = pInfo->*pBlend;
+                    sum += (pInfo->m_pData->*pValue) * blend;
+                    weight += blend;
+                    coverage += pInfo->m_fValue;
+                }
+                coverage = std::min(coverage, 1.0f);
+                if (weight != 0.0f)
+                    result = sum / weight * coverage + result * (1.0f - coverage);
+            }
+            return result;
+        };
+        auto averageScalar = [this](float ZPostFilterInfo::*pBlend, auto value, auto enabled, float fallback)
         {
             float sum = 0.0f;
             float weight = 0.0f;
             for (uint32_t i = 0; i < m_PostFiltersToMix.Count(); ++i)
             {
-                ZPostFilterInfo* pInfo = *m_PostFiltersToMix.Get(i);
-                const float itemWeight = pInfo->m_fValue * pInfo->*pBlend;
-                sum += pInfo->m_pData->*pValue * itemWeight;
-                weight += itemWeight;
+                const ZPostFilterInfo* pInfo = *m_PostFiltersToMix.Get(i);
+                if (!pInfo->m_pData || !enabled(*pInfo->m_pData) || pInfo->m_fValue == 0.0f)
+                    continue;
+                const float blend = pInfo->m_fValue * (pInfo->*pBlend);
+                if (blend != 0.0f)
+                {
+                    sum += value(*pInfo->m_pData) * blend;
+                    weight += blend;
+                }
             }
-            const float clampedWeight = std::min(weight, 1.0f);
-            return weight != 0.0f ? sum / weight * clampedWeight + fallback * (1.0f - clampedWeight) : fallback;
+            return weight != 0.0f ? sum / weight : fallback;
         };
+        auto averageLast = [&](float ZPostFilterData::*pValue)
+        {
+            return averageScalar(&ZPostFilterInfo::m_fLastBlend,
+                [pValue](const ZPostFilterData& data) { return data.*pValue; },
+                hasLast, m_pPostFilterData->*pValue);
+        };
+        const auto threshold = [](float value) { return value < 1.0f / 8192.0f ? 0.0f : value; };
 
-        m_pPostFilter->m_fLastBlendAmountLastBuffer = blendScalar(
-            &ZPostFilterInfo::m_fLastBlend,
-            &ZPostFilterData::m_fLastBlendAmountLastBuffer,
-            m_pPostFilterData->m_fLastBlendAmountLastBuffer);
+        m_pPostFilter->m_fLastBlendAmountLastBuffer = threshold(blendScalar(
+            &ZPostFilterInfo::m_fLastBlend, &ZPostFilterData::m_fLastBlendAmountLastBuffer, hasLast));
         m_pPostFilter->m_fLastBlendAmountFrameBuffer = blendScalar(
-            &ZPostFilterInfo::m_fLastBlend,
-            &ZPostFilterData::m_fLastBlendAmountFrameBuffer,
-            m_pPostFilterData->m_fLastBlendAmountFrameBuffer);
-        m_pPostFilter->m_fLastBlur = blendScalar(
-            &ZPostFilterInfo::m_fLastBlend,
-            &ZPostFilterData::m_fLastBlurriness,
-            m_pPostFilterData->m_fLastBlurriness);
-        m_pPostFilter->m_fLastBlendAngleX = blendScalar(
-            &ZPostFilterInfo::m_fLastBlend,
-            &ZPostFilterData::m_fLastBlendAngleX,
-            m_pPostFilterData->m_fLastBlendAngleX);
-        m_pPostFilter->m_fLastBlendAngleY = blendScalar(
-            &ZPostFilterInfo::m_fLastBlend,
-            &ZPostFilterData::m_fLastBlendAngleY,
-            m_pPostFilterData->m_fLastBlendAngleY);
-        m_pPostFilter->m_fLastBlendZoomX = blendScalar(
-            &ZPostFilterInfo::m_fLastBlend,
-            &ZPostFilterData::m_fLastBlendZoomX,
-            m_pPostFilterData->m_fLastBlendZoomX);
-        m_pPostFilter->m_fLastBlendZoomY = blendScalar(
-            &ZPostFilterInfo::m_fLastBlend,
-            &ZPostFilterData::m_fLastBlendZoomY,
-            m_pPostFilterData->m_fLastBlendZoomY);
-        m_pPostFilter->m_fFinishBlendAmount = blendScalar(
-            &ZPostFilterInfo::m_fFinishBlend,
-            &ZPostFilterData::m_fFinishBlendAmount,
-            m_pPostFilterData->m_fFinishBlendAmount);
-        m_pPostFilter->m_fFinishBlur = blendScalar(
-            &ZPostFilterInfo::m_fFinishBlend,
-            &ZPostFilterData::m_fFinishBlurriness,
-            m_pPostFilterData->m_fFinishBlurriness);
+            &ZPostFilterInfo::m_fLastBlend, &ZPostFilterData::m_fLastBlendAmountFrameBuffer, hasLast);
+        m_pPostFilter->m_fLastBlur = threshold(blendScalar(
+            &ZPostFilterInfo::m_fLastBlend, &ZPostFilterData::m_fLastBlurriness, hasLast));
+        m_pPostFilter->m_fLastBlendAngleX = averageLast(&ZPostFilterData::m_fLastBlendAngleX);
+        m_pPostFilter->m_fLastBlendAngleY = averageLast(&ZPostFilterData::m_fLastBlendAngleY);
+        m_pPostFilter->m_fLastBlendZoomX = averageLast(&ZPostFilterData::m_fLastBlendZoomX);
+        m_pPostFilter->m_fLastBlendZoomY = averageLast(&ZPostFilterData::m_fLastBlendZoomY);
+        m_pPostFilter->m_fFinishBlendAmount = threshold(blendScalar(
+            &ZPostFilterInfo::m_fFinishBlend, &ZPostFilterData::m_fFinishBlendAmount, hasFinish));
+        m_pPostFilter->m_fFinishBlur = threshold(blendScalar(
+            &ZPostFilterInfo::m_fFinishBlend, &ZPostFilterData::m_fFinishBlurriness, hasFinish));
         m_pPostFilter->m_fFinishSelectAmount = blendScalar(
-            &ZPostFilterInfo::m_fFinishBlend,
-            &ZPostFilterData::m_fFinishSelectAmount,
-            m_pPostFilterData->m_fFinishSelectAmount);
-        m_pPostFilter->m_fNoiseScale = blendScalar(
-            &ZPostFilterInfo::m_fNoiseBlend,
-            &ZPostFilterData::m_fNoiseScale,
-            m_pPostFilterData->m_fNoiseScale);
-        m_pPostFilter->m_fNoiseMin = blendScalar(
-            &ZPostFilterInfo::m_fNoiseBlend,
-            &ZPostFilterData::m_fNoiseMin,
-            m_pPostFilterData->m_fNoiseMin);
-        m_pPostFilter->m_fNoiseMax = blendScalar(
-            &ZPostFilterInfo::m_fNoiseBlend,
-            &ZPostFilterData::m_fNoiseMax,
-            m_pPostFilterData->m_fNoiseMax);
-        m_pPostFilter->m_fBloomAmount = blendScalar(
-            &ZPostFilterInfo::m_fBloomBlend,
-            &ZPostFilterData::m_fBloomAmount,
-            m_pPostFilterData->m_fBloomAmount);
-        m_pPostFilter->m_fBloomBlurriness = blendScalar(
-            &ZPostFilterInfo::m_fBloomBlend,
-            &ZPostFilterData::m_fBloomBlurriness,
-            m_pPostFilterData->m_fBloomBlurriness);
+            &ZPostFilterInfo::m_fFinishBlend, &ZPostFilterData::m_fFinishSelectAmount, hasFinish);
+        auto averageNoise = [&](float ZPostFilterData::*pValue, float fallback)
+        {
+            return averageScalar(&ZPostFilterInfo::m_fNoiseBlend,
+                [pValue](const ZPostFilterData& data) { return data.*pValue; }, hasNoise, fallback);
+        };
+        const bool baseNoise = hasNoise(*m_pPostFilterData);
+        m_pPostFilter->m_fNoiseScale = averageNoise(&ZPostFilterData::m_fNoiseScale,
+            baseNoise ? m_pPostFilterData->m_fNoiseScale : 1.0f);
+        m_pPostFilter->m_fNoiseMin = threshold(averageNoise(&ZPostFilterData::m_fNoiseMin,
+            baseNoise ? m_pPostFilterData->m_fNoiseMin : 0.0f));
+        m_pPostFilter->m_fNoiseMax = threshold(averageNoise(&ZPostFilterData::m_fNoiseMax,
+            baseNoise ? m_pPostFilterData->m_fNoiseMax : 0.0f));
+        m_pPostFilter->m_fBloomAmount = threshold(blendScalar(
+            &ZPostFilterInfo::m_fBloomBlend, &ZPostFilterData::m_fBloomAmount, hasBloom));
+        m_pPostFilter->m_fBloomBlurriness = threshold(blendScalar(
+            &ZPostFilterInfo::m_fBloomBlend, &ZPostFilterData::m_fBloomBlurriness, hasBloom));
 
         for (uint32_t i = 0; i < 3; ++i)
         {
-            float noiseSum = 0.0f;
-            float noiseWeight = 0.0f;
-            for (uint32_t filter = 0; filter < m_PostFiltersToMix.Count(); ++filter)
-            {
-                ZPostFilterInfo* pInfo = *m_PostFiltersToMix.Get(filter);
-                const float itemWeight = pInfo->m_fValue * pInfo->m_fNoiseBlend;
-                noiseSum += pInfo->m_pData->m_fNoiseColor[i] * itemWeight;
-                noiseWeight += itemWeight;
-            }
-            const float clampedNoiseWeight = std::min(noiseWeight, 1.0f);
-            m_pPostFilter->m_fNoiseColor[i] = noiseWeight != 0.0f
-                ? noiseSum / noiseWeight * clampedNoiseWeight
-                    + m_pPostFilterData->m_fNoiseColor[i] * (1.0f - clampedNoiseWeight)
-                : m_pPostFilterData->m_fNoiseColor[i];
+            m_pPostFilter->m_fNoiseColor[i] = averageScalar(&ZPostFilterInfo::m_fNoiseBlend,
+                [i](const ZPostFilterData& data) { return data.m_fNoiseColor[i]; },
+                hasNoise, baseNoise ? m_pPostFilterData->m_fNoiseColor[i] : 0.0f);
             for (uint32_t j = 0; j < 2; ++j)
             {
-                const uintptr_t offset = offsetof(ZPostFilterData, m_fColorOffsets) + (i * 2 + j) * sizeof(float);
-                float sum = 0.0f;
-                float weight = 0.0f;
-                for (uint32_t filter = 0; filter < m_PostFiltersToMix.Count(); ++filter)
-                {
-                    ZPostFilterInfo* pInfo = *m_PostFiltersToMix.Get(filter);
-                    const float itemWeight = pInfo->m_fValue * pInfo->m_fColorOffsetsBlend;
-                    sum += *reinterpret_cast<float*>(reinterpret_cast<uint8_t*>(pInfo->m_pData) + offset) * itemWeight;
-                    weight += itemWeight;
-                }
-                const float clampedWeight = std::min(weight, 1.0f);
-                m_pPostFilter->m_fOffset[i][j] = weight != 0.0f
-                    ? sum / weight * clampedWeight + m_pPostFilterData->m_fColorOffsets[i][j] * (1.0f - clampedWeight)
-                    : m_pPostFilterData->m_fColorOffsets[i][j];
+                m_pPostFilter->m_fOffset[i][j] = averageScalar(&ZPostFilterInfo::m_fColorOffsetsBlend,
+                    [i, j](const ZPostFilterData& data) { return data.m_fColorOffsets[i][j]; },
+                    hasOffsets, 0.0f);
             }
         }
 
         uint8_t depthPalette[kPaletteSize]{};
-        float depthValue = 0.0f;
-        float depthBlur = -1.0f;
-        for (int32_t priority = CAMERAEFFECT; priority >= SCENE; --priority)
+        const uint16_t baseDepthPalette = m_pPostFilterData->m_PalettesUsed[36];
+        if (baseDepthPalette != kNoPalette)
+            std::memcpy(depthPalette, g_PaletteData[GetCachePalette(baseDepthPalette)], kPaletteSize);
+        float depthBlur = m_pPostFilterData->m_fDepthBlurriness;
+        for (int32_t priority = SCENE; priority <= CAMERAEFFECT; ++priority)
         {
-            depthBlur = BlendZPalette(static_cast<uint32_t>(priority), depthPalette, depthValue);
-            if (depthBlur >= 0.0f)
-            {
-                break;
-            }
+            uint8_t mixed[kPaletteSize]{};
+            float coverage = 0.0f;
+            const float blur = BlendZPalette(static_cast<uint32_t>(priority), mixed, coverage);
+            if (blur < 0.0f)
+                continue;
+            // PC takes maxima of coverage-scaled depth contributions, not full-strength averages.
+            depthBlur = std::max(depthBlur, blur * coverage);
+            const uint32_t weight = static_cast<uint32_t>(static_cast<double>(coverage) * 65536.0);
+            for (uint32_t i = 0; i < kPaletteSize; ++i)
+                depthPalette[i] = static_cast<uint8_t>(std::max<uint32_t>(depthPalette[i], (weight * mixed[i]) >> 16));
         }
-        if (depthBlur < 0.0f)
-        {
-            depthBlur = m_pPostFilterData->m_fDepthBlurriness;
-            const uint16_t palette = m_pPostFilterData->m_PalettesUsed[36];
-            if (palette == kNoPalette)
-            {
-                for (uint32_t i = 0; i < kPaletteSize; ++i)
-                {
-                    depthPalette[i] = static_cast<uint8_t>(i);
-                }
-            }
-            else
-            {
-                std::memcpy(depthPalette, g_PaletteData[GetCachePalette(palette)], kPaletteSize);
-            }
-        }
-        m_pPostFilter->SetDepthBlurriness(std::max(depthBlur, 0.0f));
+        m_pPostFilter->SetDepthBlurriness(depthBlur);
 
         for (uint32_t buffer = 0; buffer < 4; ++buffer)
         {
@@ -1205,12 +1193,13 @@ namespace Glacier
     bool ZPostFilterCollectionEvent::PostLoad(ISerializerStream& stream)
     {
         ZEventBase::PostLoad(stream);
-        if (m_rPostFilter && g_pRenderDll && g_pRenderDll->m_pPrimControl)
+        if (m_PrimIndex && g_pRenderDll && g_pRenderDll->m_pPrimControl)
         {
-            const auto* pData = static_cast<const uint32_t*>(g_pRenderDll->m_pPrimControl->GetPrimData(m_rPostFilter));
+            const auto* pData = static_cast<const uint32_t*>(g_pRenderDll->m_pPrimControl->GetPrimData(m_PrimIndex));
             if (pData)
             {
-                for (uint32_t i = 0; i < pData[0]; ++i)
+                const int32_t count = static_cast<int32_t>(pData[0]);
+                for (int32_t i = 0; i < count; ++i)
                 {
                     m_PostfilterIndices.Add(pData[i + 1]);
                 }
@@ -1606,11 +1595,14 @@ namespace Glacier
             return reinterpret_cast<const PostFilterAnim_Data*>(pBytes + index * lStride);
         };
 
-        if (!info.m_bLooped && frameAt(info.m_iFrame)->m_lFrames == std::numeric_limits<uint32_t>::max())
+        if (!info.m_bLooped && pData->m_lFrames == std::numeric_limits<uint32_t>::max())
             info.m_bLooped = true;
 
-        info.m_fCurFrame = m_fFPS * static_cast<float>(g_pSysInterface->FrameTime.secs - info.m_tStartFrame.secs)
-            / static_cast<float>(TIMETYPE::kTicksPerSecond);
+        // PC 0x536110 multiplies Q10 FPS by elapsed ticks, then truncates to Q10 frames.
+        const int32_t fpsTicks = static_cast<int32_t>(static_cast<double>(m_fFPS) * 1024.0);
+        const int32_t elapsedTicks = g_pSysInterface->FrameTime.secs - info.m_tStartFrame.secs;
+        const int32_t frameTicks = static_cast<int32_t>((static_cast<int64_t>(fpsTicks) * elapsedTicks) >> 10);
+        info.m_fCurFrame = static_cast<float>(static_cast<double>(frameTicks) / 1024.0);
         while (info.m_fCurFrame > static_cast<float>(frameAt(info.m_iFrame)->m_lFrames))
         {
             info.m_iLastFrame = info.m_iFrame++;

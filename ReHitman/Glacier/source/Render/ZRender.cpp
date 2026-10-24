@@ -565,7 +565,7 @@ namespace Glacier
 
             EndScene();
 
-            if (!m_lInCutSequence && !m_bFlipDisabled)
+            if (!m_bFlipDisabled)
                 Flip();
         }
         else

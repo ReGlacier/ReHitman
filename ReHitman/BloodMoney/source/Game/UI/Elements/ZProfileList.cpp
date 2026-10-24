@@ -15,6 +15,14 @@ namespace Hitman
     {
     }
 
+    bool ZProfileList::HasCorruptProfiles() const
+    {
+        for (const auto& profile : *m_pEnumeratedProfiles)
+            if (profile.bCorrupt)
+                return true;
+        return false;
+    }
+
     void ZProfileList::Begin()
     {
         auto* pMenuElements = static_cast<ZHM3MenuElements*>(Glacier::g_pGameData->m_pMenuElements);

@@ -22,7 +22,7 @@ namespace Glacier
     {
     public:
         // methods
-        uint32_t TextureProjectionIndex() const { return m_Unk180; } // PC binders 64..67
+        uint32_t TextureProjectionIndex() const { return m_lTextureProjectionIndex; } // PC binders 64..67
 
         // members
         SRenderStats* m_pRenderStats; // +0x0
@@ -47,7 +47,7 @@ namespace Glacier
         float m_fObjectFade; // +0x17C Verified in ZRenderEntryGeom::SetRenderContext - m_fBonesShadowMultiplier ?
 
         // === Newly reversed fields (PC) ===
-        uint32_t m_Unk180; // +0x180 Set by render command 0x28
+        uint32_t m_lTextureProjectionIndex; // +0x180 Set by render command 0x28
         float m_fZBias; // +0x184 Written by ZRenderMaterialBinderRenderStateD3DFX::Execute (XBOX name: m_fZBias)
 
         // === Unconfirmed yet ===
@@ -78,7 +78,7 @@ namespace Glacier
     RE_VERIFY_OFFSET(ZRenderContext, m_nCurrentPass, 0x174);
     RE_VERIFY_OFFSET(ZRenderContext, m_lRenderFlags, 0x178);
     RE_VERIFY_OFFSET(ZRenderContext, m_fObjectFade, 0x17C); // Verified
-    RE_VERIFY_OFFSET(ZRenderContext, m_Unk180, 0x180); // Verified in ZRenderDrawD3D::Update
+    RE_VERIFY_OFFSET(ZRenderContext, m_lTextureProjectionIndex, 0x180); // Verified in ZRenderDrawD3D::Update
     RE_VERIFY_OFFSET(ZRenderContext, m_fZBias, 0x184); // Verified in ZRenderMaterialBinderRenderStateD3DFX::Execute
     RE_VERIFY_OFFSET(ZRenderContext, m_ProjectionMatrix, 0x198); // Verified in ZRenderDrawD3D::Update
     RE_VERIFY_OFFSET(ZRenderContext, m_aLightClipMatrix, 0x1D8); // Verified in ZRenderDrawD3D::Update

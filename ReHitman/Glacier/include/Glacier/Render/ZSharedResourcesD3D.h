@@ -46,9 +46,9 @@ namespace Glacier
 
         void Free();
         void Allocate();
-        // Returns the resulting (last-pass) texture. Absent from the PC binary where the
-        // wrapper is inlined into ZRenderDrawD3D::Update; iOS keeps it (iOS 0x100247924).
-        IDirect3DTexture9* BlurTexture(IDirect3DTexture9* pTexture, float fBlur1, float fBlur2, int lFlags, bool bSinglePass);
+        // PC Update command 0x27 records the source, blurs, and restores render targets.
+        IDirect3DTexture9* BlurTexture(IDirect3DTexture9* pTexture, float fBlurAmount, float fBlurScale, int iFlags, bool bSinglePass);
+        // PC 0x00490AD0: null or the recorded source resolves to blur texture slot zero.
         IDirect3DTexture9* ResolveBlurredTexture(IDirect3DTexture9* pTexture) const;
         void LockBuffersForCopy();
 
@@ -83,7 +83,7 @@ namespace Glacier
         IDirect3DSurface9* m_pEnvDepth;
         bool m_bAllocated;
         RE_ADD_PADDING(3);
-        IDirect3DTexture9* m_pBlurredSrcTexture;
+        IDirect3DTexture9* m_pBlurredSrcTexture; // Non-owning source recorded by blur command 0x27.
         ZBlurTextureWintelD3D m_BlurTexture;
     };
     RE_VERIFY_SIZE(ZSharedResourcesD3D, 0x140); // Verified PC
@@ -91,4 +91,8 @@ namespace Glacier
     RE_VERIFY_OFFSET(ZSharedResourcesD3D, m_pRenderDrawShared, 0x8); // Verified PC
     RE_VERIFY_OFFSET(ZSharedResourcesD3D, m_BlurTexture, 0xC8); // Verified PC
     RE_VERIFY_OFFSET(ZSharedResourcesD3D, m_pEnvTextures, 0x4C); // Verified PC
+    RE_VERIFY_OFFSET(ZSharedResourcesD3D, m_pEnvSurface, 0x5C); // Verified PC Allocate/Free
+    RE_VERIFY_OFFSET(ZSharedResourcesD3D, m_pEnvDepth, 0xBC); // Verified PC Allocate/Free
+    RE_VERIFY_OFFSET(ZSharedResourcesD3D, m_bAllocated, 0xC0); // Verified PC Allocate/Free
+    RE_VERIFY_OFFSET(ZSharedResourcesD3D, m_pBlurredSrcTexture, 0xC4); // Verified PC 0x00490AD0
 }

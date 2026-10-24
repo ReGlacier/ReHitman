@@ -303,6 +303,8 @@ namespace Glacier
         const int32_t iVisibleButtons = iNumOfButtons;
 
         IWindowInterface* pTopWindow = g_pGameData->m_pMenuElements->m_pXMLGUISystem->GetTopWindow();
+        if (pTopWindow->GetTopSubWindow())
+            pTopWindow = reinterpret_cast<IWindowInterface*>(pTopWindow->GetTopSubWindow());
 
         int32_t iLineDistance = m_iLineDistance;
         if (iLineDistance == -1)
@@ -360,7 +362,7 @@ namespace Glacier
                 {
                     const ZVector2 vButtonPos { fX, fY };
                     m_paButtons[m_iNumOfButtonsUsed] = pResourceManager->GetButton(vButtonPos, m_pColorSet, pGroup, iId,
-                        &m_VecCheckedWinObjs[m_iNumOfButtonsUsed], &m_VecUncheckedWinObjs[m_iNumOfButtonsUsed],
+                        &m_VecCheckedWinObjs[iLine], &m_VecUncheckedWinObjs[iLine],
                         m_eAlignment, m_pButtonGraphic, 9, FT_MENU, true, false);
 
                     fY += static_cast<float>(iLineDistance);

@@ -536,6 +536,32 @@ namespace Hitman
         m_bInitializeQualityPresets = false;
     }
 
+    void ZHM3Options::ResetRenderDefaults()
+    {
+        const bool frontend = Glacier::g_pGameData->IsFrontEnd();
+        if (frontend)
+            SetOptionValue(m_apszHM3Options[EHM3_OPTION_TEXTURE_RESOLUTION], 3, 0);
+        SetOptionValue(m_apszHM3Options[EHM3_OPTION_GAMMA_VALUE], 10, 0);
+        SetOptionValue(m_apszHM3Options[EHM3_OPTION_LEVEL_OF_DETAIL], 1, 0);
+        SetOptionValue(m_apszHM3Options[EHM3_OPTION_POST_FILTER_LOD], 2, 0);
+        SetOptionValue(m_apszHM3Options[EHM3_OPTION_SHADOW_DETAIL], 2, 0);
+        SetOptionValue(m_apszHM3Options[EHM3_OPTION_SELF_SHADOWS], 1, 0);
+        SetOptionValue(m_apszHM3Options[EHM3_OPTION_BLUR_SHADOWS], 1, 0);
+        SetOptionValue(m_apszHM3Options[EHM3_OPTION_ANISOTROPY], 0, 0);
+        SetOptionValue(m_apszHM3Options[EHM3_OPTION_ENABLE_VSYNC], 1, 0);
+        SetOptionValue(m_apszHM3Options[EHM3_OPTION_ANTIALIAS], 0, 0);
+        if (frontend)
+        {
+            const auto* resolutions = static_cast<Glacier::ZRenderWintel*>(Glacier::g_pSysInterface->WindowFirst)->GetResolutions();
+            int32_t index = 0;
+            while (resolutions[index].dwSizeX &&
+                (resolutions[index].dwSizeX != 1024 || resolutions[index].dwSizeY != 768))
+                ++index;
+            SetOptionValue(m_apszHM3Options[EHM3_OPTION_RESOLUTION], resolutions[index].dwSizeX ? index : 0, 0);
+        }
+        NotifyOptionsChanged();
+    }
+
     void ZHM3Options::NotifyOptionsChanged()
     {
         if (!m_bSettingPreset)

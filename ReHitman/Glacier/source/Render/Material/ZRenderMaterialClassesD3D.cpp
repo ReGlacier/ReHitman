@@ -475,6 +475,7 @@ namespace Glacier
         ZFactoryProducer<ZRenderMaterialClassD3D, ZRenderMaterialClassFurD3D> s_FurProducer("Fur", {});
         ZFactoryProducer<ZRenderMaterialClassD3D, ZRenderMaterialClassStaticShadowD3D> s_StaticShadowProducer("StaticShadow", {});
         ZFactoryProducer<ZRenderMaterialClassD3D, ZRenderMaterialClassScatterD3D> s_ScatterProducer("ScatterMaterial", {});
-        ZFactoryProducer<ZRenderMaterialClassD3D, ZRenderMaterialClassWaterPatchD3D> s_WaterPatchProducer("WaterPatchMaterial", {});
+        // PC producer 0x7F7F3C uses WaterSurface; the created class' internal type is WaterPatchMaterial.
+        ZFactoryProducer<ZRenderMaterialClassD3D, ZRenderMaterialClassWaterPatchD3D> s_WaterPatchProducer("WaterSurface", {});
     }
 }

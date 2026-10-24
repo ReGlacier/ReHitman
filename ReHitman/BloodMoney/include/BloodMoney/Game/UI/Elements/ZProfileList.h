@@ -9,6 +9,7 @@ namespace Hitman
     {
     public:
         ZProfileList();
+        bool HasCorruptProfiles() const; // PC 0x689C60
 
         void GetCellText(int iIndex, int iColumn, Glacier::zstring& rText) override;
         void Activate(int iIndex) override;
