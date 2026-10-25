@@ -25,6 +25,8 @@ namespace Glacier
         uint32_t GetObjectId() const override;
         void GetObjectIdAndMask(uint32_t& id, uint32_t& mask) const override;
         ZGEOMCLASSINFO* GetOldClassInfo() const override;
+        void ClassInit2() override;
+        void Hide(bool hide) override;
 
         // ZWINGROUP
         ZWINDOWS* GetSystem() override;

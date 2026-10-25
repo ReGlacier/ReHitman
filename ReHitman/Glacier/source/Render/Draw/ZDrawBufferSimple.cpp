@@ -49,6 +49,10 @@ namespace Glacier
     
     ZRenderEntry* ZDrawBufferSimple::DrawSpriteArray(uint32_t lPrim, const SSpriteArray* pSpriteArray, const float *m0, const float *p0, unsigned __int8 lPriority, bool bLocal, unsigned int lDrawMask)
     {
+        // VERIFIED WITH PC AT 0x475370
+        if (!lPrim)
+            return nullptr;
+
         auto* pDrawEntry = IDraw::Instance<ZRenderDraw>()->AddRenderEntrySprite(lPrim);
         if (!pDrawEntry)
         {

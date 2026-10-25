@@ -211,6 +211,7 @@ namespace Glacier
 
     void ZEventBase::ActivateFrameUpdate(bool run_when_pause)
     {
+        // VERIFIED WITH PC AT 0x4E14E0
         uint32_t iMask = m_lRoutCases | 0x100;
 
         if (!run_when_pause)
@@ -224,9 +225,8 @@ namespace Glacier
         if ((iMask & 0x10) == 0)
         {
             m_lRoutCases = iMask | 0x10;
+            ChangeEventActivity();
         }
-
-        ChangeEventActivity();
     }
 
     void ZEventBase::DeactivateFrameUpdate()
@@ -422,6 +422,7 @@ namespace Glacier
 
     int32_t ZEventBase::Call(uint32_t Case, void* Param1, uint16_t Param2)
     {
+        // VERIFIED WITH PC AT 0x4E0F80
         ZASSERT(RefToPtr(m_Ref));
 
         if (IsWorking())
@@ -441,13 +442,6 @@ namespace Glacier
             }
 
             return 0;
-        }
-        else
-        {
-            MYSTR sGeomFullName = m_pBaseGeom->CalcTotalName(true);
-            printf("IMPORTANT: Trying to call event %s on geom %s when event has not been initialized yet or has been deleted.  Needs to be fixed!!!",
-                EventName(),
-                sGeomFullName.String);
         }
 
         return 1;

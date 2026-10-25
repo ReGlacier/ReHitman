@@ -309,6 +309,8 @@ VS_OUT main(VS_IN In)
         g_pd3dDevice->SetPixelShader(m_pPixelShader);
         g_pd3dDevice->SetVertexDeclaration(m_pVertexDecl);
 
+        // The debug VS does not output oFog; inherited scene fog can blacken this overlay.
+        g_pd3dDevice->SetRenderState(D3DRS_FOGENABLE, FALSE);
         g_pd3dDevice->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
         g_pd3dDevice->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
         g_pd3dDevice->SetRenderState(D3DRS_STENCILENABLE, FALSE);

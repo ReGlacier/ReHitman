@@ -436,14 +436,29 @@ namespace Glacier
 
     void ZPostFilterWintelD3D::EndPostFilter()
     {
-        ResetFilterTextureStages();
         g_pd3dDevice->SetRenderTarget(0, m_pSavedColorTarget);
         g_pd3dDevice->SetDepthStencilSurface(m_pSavedDepthTarget);
         RestoreFilterViewport();
+        // PC 0x4A5AC0 sets up only these states before the final composite.
         g_pd3dDevice->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+        g_pd3dDevice->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+        g_pd3dDevice->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+        g_pd3dDevice->SetTextureStageState(0, D3DTSS_COLORARG2, D3DTA_DIFFUSE);
+        g_pd3dDevice->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+        g_pd3dDevice->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
+        g_pd3dDevice->SetTextureStageState(0, D3DTSS_ALPHAARG2, D3DTA_DIFFUSE);
+        g_pd3dDevice->SetStreamSource(0, nullptr, 0, 0);
+        g_pd3dDevice->SetIndices(nullptr);
+        g_pd3dDevice->SetVertexShader(nullptr);
+        for (DWORD stage = 0; stage < 4; ++stage)
+        {
+            g_pd3dDevice->SetTextureStageState(stage, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_COUNT2);
+            g_pd3dDevice->SetTextureStageState(stage, D3DTSS_TEXCOORDINDEX, stage);
+        }
         g_pd3dDevice->SetPixelShader(nullptr);
-        g_pd3dDevice->SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
         g_pd3dDevice->SetTexture(0, m_pSourceTexture);
+        for (DWORD stage = 1; stage < 4; ++stage)
+            g_pd3dDevice->SetTexture(stage, nullptr);
         ZDirect3DDevice::DrawPlane(g_pd3dDevice, 0.0f, 0.0f,
             static_cast<float>(m_lSavedTargetWidth), static_cast<float>(m_lSavedTargetHeight),
             0xFFFFFFFF, 0.0f, 1.0f, 1.0f);

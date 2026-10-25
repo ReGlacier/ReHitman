@@ -18,17 +18,17 @@ namespace Glacier
 
     static DIOBJECTDATAFORMAT s_MouseObjectDataFormat[] =
     {
-        { &GUID_XAxis, offsetof(SMouseData, lX),            DIDFT_RELAXIS | DIDFT_ANYINSTANCE, 0 },
-        { &GUID_YAxis, offsetof(SMouseData, lY),            DIDFT_RELAXIS | DIDFT_ANYINSTANCE, 0 },
-        { &GUID_ZAxis, offsetof(SMouseData, lZ),            DIDFT_RELAXIS | DIDFT_ANYINSTANCE | DIDFT_OPTIONAL, 0 },
-        { nullptr,     offsetof(SMouseData, rgbButtons[0]), DIDFT_PSHBUTTON | DIDFT_ANYINSTANCE, 0 },
-        { nullptr,     offsetof(SMouseData, rgbButtons[1]), DIDFT_PSHBUTTON | DIDFT_ANYINSTANCE, 0 },
-        { nullptr,     offsetof(SMouseData, rgbButtons[2]), DIDFT_PSHBUTTON | DIDFT_ANYINSTANCE | DIDFT_OPTIONAL, 0 },
-        { nullptr,     offsetof(SMouseData, rgbButtons[3]), DIDFT_PSHBUTTON | DIDFT_ANYINSTANCE | DIDFT_OPTIONAL, 0 },
-        { nullptr,     offsetof(SMouseData, rgbButtons[4]), DIDFT_PSHBUTTON | DIDFT_ANYINSTANCE | DIDFT_OPTIONAL, 0 },
-        { nullptr,     offsetof(SMouseData, rgbButtons[5]), DIDFT_PSHBUTTON | DIDFT_ANYINSTANCE | DIDFT_OPTIONAL, 0 },
-        { nullptr,     offsetof(SMouseData, rgbButtons[6]), DIDFT_PSHBUTTON | DIDFT_ANYINSTANCE | DIDFT_OPTIONAL, 0 },
-        { nullptr,     offsetof(SMouseData, rgbButtons[7]), DIDFT_PSHBUTTON | DIDFT_ANYINSTANCE | DIDFT_OPTIONAL, 0 },
+        { &GUID_XAxis, offsetof(SMouseData, lX),            DIDFT_AXIS | DIDFT_ANYINSTANCE, 0 },
+        { &GUID_YAxis, offsetof(SMouseData, lY),            DIDFT_AXIS | DIDFT_ANYINSTANCE, 0 },
+        { &GUID_ZAxis, offsetof(SMouseData, lZ),            DIDFT_AXIS | DIDFT_ANYINSTANCE | DIDFT_OPTIONAL, 0 },
+        { nullptr,     offsetof(SMouseData, rgbButtons[0]), DIDFT_BUTTON | DIDFT_ANYINSTANCE, 0 },
+        { nullptr,     offsetof(SMouseData, rgbButtons[1]), DIDFT_BUTTON | DIDFT_ANYINSTANCE, 0 },
+        { nullptr,     offsetof(SMouseData, rgbButtons[2]), DIDFT_BUTTON | DIDFT_ANYINSTANCE | DIDFT_OPTIONAL, 0 },
+        { nullptr,     offsetof(SMouseData, rgbButtons[3]), DIDFT_BUTTON | DIDFT_ANYINSTANCE | DIDFT_OPTIONAL, 0 },
+        { nullptr,     offsetof(SMouseData, rgbButtons[4]), DIDFT_BUTTON | DIDFT_ANYINSTANCE | DIDFT_OPTIONAL, 0 },
+        { nullptr,     offsetof(SMouseData, rgbButtons[5]), DIDFT_BUTTON | DIDFT_ANYINSTANCE | DIDFT_OPTIONAL, 0 },
+        { nullptr,     offsetof(SMouseData, rgbButtons[6]), DIDFT_BUTTON | DIDFT_ANYINSTANCE | DIDFT_OPTIONAL, 0 },
+        { nullptr,     offsetof(SMouseData, rgbButtons[7]), DIDFT_BUTTON | DIDFT_ANYINSTANCE | DIDFT_OPTIONAL, 0 },
     };
 
     static DIDATAFORMAT g_MouseDataFormat =
@@ -89,12 +89,13 @@ namespace Glacier
 
     bool ZMouseWintel::Initialize()
     {
+        // VERIFIED WITH PC AT 0x4500C0
         m_pDevice = nullptr;
 
         return
-            SUCCEEDED(m_pDI->CreateDevice(m_guidInstance, &m_pDevice, nullptr)) &&
-            SUCCEEDED(m_pDevice->SetDataFormat(&g_MouseDataFormat)) &&
-            SUCCEEDED(m_pDevice->SetCooperativeLevel(static_cast<HWND>(g_pSysInterface->MainhWnd), DISCL_FOREGROUND | DISCL_NONEXCLUSIVE));
+            m_pDI->CreateDevice(m_guidInstance, &m_pDevice, nullptr) == DI_OK &&
+            m_pDevice->SetDataFormat(&g_MouseDataFormat) == DI_OK &&
+            m_pDevice->SetCooperativeLevel(static_cast<HWND>(g_pSysInterface->MainhWnd), DISCL_FOREGROUND | DISCL_EXCLUSIVE) == DI_OK;
     }
 
     bool ZMouseWintel::Terminate()
@@ -113,31 +114,19 @@ namespace Glacier
 
     void ZMouseWintel::Update()
     {
-        if (m_updatetime != g_pSysInterface->m_fRealTime)
-        {
-            m_updatetime = g_pSysInterface->m_fRealTime;
-        }
+        // VERIFIED WITH PC AT 0x450110
+        m_updatetime = g_pSysInterface->m_fRealTime;
 
         if (!m_pDevice || !m_active)
         {
             return;
         }
 
-        if (!m_bAcquired && !Acquire(10))
-            return;
+        if (!m_bAcquired)
+            Acquire(10);
 
         std::memset(&m_mouseData, 0, sizeof(m_mouseData));
-        HRESULT hResult = m_pDevice->GetDeviceState(sizeof(m_mouseData), &m_mouseData);
-        if (hResult == DIERR_INPUTLOST || hResult == DIERR_NOTACQUIRED)
-        {
-            m_bAcquired = false;
-            if (!Acquire(10))
-                return;
-
-            hResult = m_pDevice->GetDeviceState(sizeof(m_mouseData), &m_mouseData);
-        }
-
-        if (FAILED(hResult))
+        if (m_pDevice->GetDeviceState(sizeof(m_mouseData), &m_mouseData) != DI_OK)
         {
             m_bAcquired = false;
             return;

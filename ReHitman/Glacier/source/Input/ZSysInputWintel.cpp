@@ -47,7 +47,6 @@ namespace Glacier
         for (int i = 0; i < m_devicecount; ++i)
         {
             m_devices[i]->Initialize();
-            m_devices[i]->Update();
         }
 
         ActivateDevices();

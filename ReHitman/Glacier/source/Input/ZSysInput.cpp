@@ -8,7 +8,14 @@
 
 namespace Glacier
 {
-    ZSysInput::ZSysInput() = default;
+    ZSysInput::ZSysInput()
+    {
+        // VERIFIED WITH PC AT 0x449490
+        m_iActiveController = 0;
+        m_bAllowRumble = false;
+        m_iMode = 0;
+        m_Win32Mouse = false;
+    }
 
     ZSysInput::~ZSysInput()
     {
@@ -282,6 +289,7 @@ namespace Glacier
 
     void ZSysInput::DeactivateDevices()
     {
+        // VERIFIED WITH PC AT 0x448AD0
         for (int i = 0; i < m_devicecount; ++i)
         {
             if (m_devices[i])
@@ -293,6 +301,7 @@ namespace Glacier
 
     void ZSysInput::ActivateDevices()
     {
+        // VERIFIED WITH PC AT 0x448A90
         for (int i = 0; i < m_devicecount; ++i)
         {
             if (m_devices[i])

@@ -37,6 +37,47 @@ namespace Glacier
         return ZWINDOW::m_OldClassInfo;
     }
 
+    void ZWINDOW::ClassInit2()
+    {
+        // VERIFIED WITH PC AT 0x55B7A0
+        ZGEOM::ClassInit2();
+        if (GetSystem())
+        {
+            if (!Parent()->IsDerivedFrom<ZWINGROUP>())
+                GetSystem()->AttachGeom(this, true);
+            if ((BaseGeom()->Control() & 0x800) == 0)
+            {
+                if (auto* focus = GetDefaultFocus())
+                    GetSystem()->SetFocusedControl(focus);
+            }
+        }
+        else
+        {
+            ZGEOM::Delete();
+        }
+    }
+
+    void ZWINDOW::Hide(bool hide)
+    {
+        // VERIFIED WITH PC AT 0x55B830
+        ZGEOM::Hide(hide);
+        if (!hide)
+        {
+            if (auto* focus = GetDefaultFocus())
+                GetSystem()->SetFocusedControl(focus);
+            return;
+        }
+        auto* focus = GetSystem()->GetFocusedControl();
+        for (ZGEOM* owner = focus; owner; owner = owner->Parent())
+        {
+            if (owner == this)
+            {
+                GetSystem()->ReleaseFocusedControl(focus, true);
+                return;
+            }
+        }
+    }
+
     ZWINDOWS* ZWINDOW::GetSystem()
     {
         if (m_rWindows)
@@ -64,29 +105,22 @@ namespace Glacier
 
     void ZWINDOW::OnWindowOpen(uint32_t, bool)
     {
+        // VERIFIED WITH PC AT 0x55B720
         Hide(false);
     }
 
     void ZWINDOW::OnWindowClose(uint32_t, bool)
     {
-        ZWINDOWS* pSystem = GetSystem();
-        if (pSystem)
+        // VERIFIED WITH PC AT 0x55B8C0
+        auto* focus = GetSystem()->GetFocusedControl();
+        for (ZGEOM* owner = focus; owner; owner = owner->Parent())
         {
-            ZWINGROUP* pFocused = pSystem->GetFocusedControl();
-            ZGEOM* pParent = pFocused;
-
-            while (pParent && pParent != this)
+            if (owner == this)
             {
-                pParent = pParent->Parent();
-            }
-
-            if (pParent == this)
-            {
-                pSystem = GetSystem();
-                pSystem->ReleaseFocusedControl(pFocused, false);
+                GetSystem()->ReleaseFocusedControl(focus, false);
+                break;
             }
         }
-
         Hide(true);
     }
 

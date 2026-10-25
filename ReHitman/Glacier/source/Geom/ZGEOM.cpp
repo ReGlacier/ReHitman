@@ -814,15 +814,12 @@ namespace Glacier
                 auto* pEvent = ZEventBase::RefToPtr(rEvent);
                 if (pEvent && pEvent->m_ClassCall && (pEvent->m_lRoutCases & lMask))
                 {
+                    pEvent->m_lRoutCases &= ~lMask;
+                    pEvent->ChangeEventActivity();
                     ZASSERT(pEvent->m_pBaseGeom == this);
                     pEvent->Delete();
                 }
             }
-        }
-        else
-        {
-            const MYSTR sName = CalcTotalName(true);
-            printf("WARNING: Unable to disable class-call when class-call was not set up on %s\n", sName.String);
         }
     }
 

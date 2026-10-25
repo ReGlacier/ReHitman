@@ -1,3 +1,4 @@
+#include <Glacier/Action/ZActionManager.h>
 #include <Glacier/Audio/ZSDOwner.h>
 #include <Glacier/Audio/ZSoundDllBase.h>
 #include <Glacier/Data/ZEngineDataBase.h>
@@ -11,12 +12,84 @@
 #include <Glacier/Serializer/ISerializerStream.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/ZUniAssert.h>
+#include <Glacier/ZSTL/zstring.h>
+
+#include <cstring>
 
 
 namespace Glacier
 {
     namespace
     {
+        const char* GetIconText(const char* icon, bool uppercase)
+        {
+            // VERIFIED WITH PC AT 0x463720
+            static char glyphText[8];
+            static char uppercaseText[32];
+            const char* keyName = Action::instance->GetSystemKeyName(icon, true);
+            if (keyName && std::strlen(keyName) == 0)
+                keyName = icon;
+
+            uint32_t glyph = 0;
+            if (uppercase)
+            {
+                zstring text(keyName);
+                text.to_upper();
+                if (text.length() < sizeof(uppercaseText))
+                {
+                    std::memcpy(uppercaseText, text.c_str(), text.length() + 1);
+                    keyName = uppercaseText;
+                }
+            }
+
+            if (std::strcmp(icon, "bullet_square") == 0)
+                glyph = 0xE008;
+            else if (!g_pSysInterface->m_bUseGameController)
+            {
+                if (_stricmp(keyName, "FireWeapon2") == 0)
+                    return "Thumb Button or X";
+                return keyName;
+            }
+
+            if (_stricmp(keyName, "cross") == 0)
+                glyph = 0xE007;
+            if (_stricmp(keyName, "circle") == 0)
+                glyph = 0xE004;
+            if (_stricmp(keyName, "square") == 0)
+                glyph = 0xE005;
+            if (_stricmp(keyName, "triangle") == 0)
+                glyph = 0xE006;
+            if (_stricmp(keyName, "start") == 0)
+                glyph = 0xE009;
+            if (_stricmp(keyName, "select") == 0)
+                return "SELECT";
+            if (_stricmp(keyName, "left2") == 0)
+                return "L2";
+            if (_stricmp(keyName, "left1") == 0)
+                return "L1";
+            if (_stricmp(keyName, "leftstick") == 0)
+                return "L3";
+            if (_stricmp(keyName, "rightstick") == 0)
+                return "R3";
+            if (_stricmp(keyName, "left") == 0)
+                return "left";
+            if (_stricmp(keyName, "right") == 0)
+                return "right";
+            if (_stricmp(keyName, "up") == 0)
+                return "up";
+            if (_stricmp(keyName, "down") == 0)
+                return "down";
+            if (_stricmp(keyName, "right1") == 0)
+                return "R1";
+            if (_stricmp(keyName, "Map") == 0)
+                return "L2";
+            if (!glyph)
+                return nullptr;
+
+            zstring::EncodeUTF8(glyphText, glyph);
+            return glyphText;
+        }
+
         int GetNextUTC4Char(const char*& pText)
         {
             const uint8_t first = static_cast<uint8_t>(*pText++);
@@ -162,7 +235,13 @@ namespace Glacier
     {
         return g_pEngineData->GetSceneName();
     }
-    void ZGameData::AddIconToText(zstring&, const char*, bool) {}
+    void ZGameData::AddIconToText(zstring& text, const char* icon, bool uppercase)
+    {
+        // VERIFIED WITH PC AT 0x463DE0
+        const char* iconText = GetIconText(icon, uppercase);
+        if (iconText)
+            text.append(iconText, static_cast<uint32_t>(std::strlen(iconText)));
+    }
 
     void ZGameData::InsertIconsInText(zstring& rOut, const char* pText, bool bAddColor)
     {

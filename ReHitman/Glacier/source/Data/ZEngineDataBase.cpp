@@ -44,6 +44,7 @@
 #include <Glacier/EventBase/ZBaseConRout.h>
 #include <Glacier/EventBase/ZScheduledUpdate.h>
 #include <Glacier/EventBase/ZEventBase.h>
+#include <Glacier/EventBase/ZEventBuffer.h>
 #include <Glacier/EventBase/ZBaseConRout.h>
 #include <Glacier/Geom/ZGeomBuffer.h>
 #include <Glacier/Geom/ZTreeGroup.h>
@@ -2170,10 +2171,13 @@ namespace Glacier
         return m_pPackedAnims && ptr >= m_pPackedAnims && ptr < reinterpret_cast<const uint8_t*>(&m_pPackedAnims) + m_lPackedAnimsLength;
     }
 
-    ZEventBase* ZEngineDataBase::AllocGeomCallEvent(ZGEOM* pGeom)
+    ZEventBase* ZEngineDataBase::AllocGeomCallEvent(ZGEOM*)
     {
-        auto* pEvent = new ZEventBase();
-        pEvent->m_fTimePassed = g_pSysInterface->m_fRealTime;
+        // VERIFIED WITH PC AT 0x45AEE0
+        auto* pEvent = ZEventBuffer::Instance().AllocEventRam(sizeof(ZEventBase));
+        ZASSERT(pEvent);
+        pEvent = znew_placement(pEvent);
+        pEvent->m_fTimePassed = g_pSysInterface->FrameTime;
         pEvent->m_ClassCall = 1;
 
         return pEvent;

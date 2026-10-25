@@ -69,7 +69,7 @@ namespace Hitman
         void InitMapButtons();
         void MapZoomIn();
         void MapZoomOut();
-        void MapMove();
+        void MapMove(const Glacier::ZVector2& mousePosition);
         void CloseMapList();
         void OpenMapList();
         void UpdateMapPosition(float x, float y, float scale, bool centerMouse);

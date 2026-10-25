@@ -152,7 +152,7 @@ namespace Glacier
     void ZRenderViewBase::AddCamera(ZCAMERA* pCamera)
     {
         ZASSERT(pCamera->IsDerivedFrom<ZCAMERA>());
-        m_Cameras.Add(&pCamera, pCamera->CameraListPri); // ???
+        m_Cameras.Add(&pCamera, -pCamera->CameraListPri);
     }
 
     void ZRenderViewBase::RemoveCamera(ZCAMERA* pCamera)

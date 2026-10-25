@@ -92,6 +92,7 @@ namespace Glacier
 
     void ZWinInput::Update()
     {
+        // VERIFIED WITH PC AT 0x552340
         if (!m_pWindows)
             return;
 
@@ -108,7 +109,7 @@ namespace Glacier
             m_aKeys[i].dwPrevState = dwState;
         }
 
-        const bool bWantKeyboardInput = m_pWindows->m_WindowStack.Count() > 0 && m_pWindows->m_pControlInFocus;
+        const bool bWantKeyboardInput = m_pWindows->m_Subscribers.Count() > 0 && m_pWindows->m_pControlInFocus;
         if (bWantKeyboardInput && !m_bInputHandlerInstalled)
         {
             const int iKeyboard = SysInput::instance->GetPrimaryDevice(SysInput::EDeviceType::eKEYBOARD_TYPE);

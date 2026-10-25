@@ -7,6 +7,7 @@
 #include <Glacier/Geom/ZSTDOBJ.h>
 #include <Glacier/Geom/ZSHAPE.h>
 #include <Glacier/Geom/ZBOUND.h>
+#include <Glacier/Geom/ZBoxPrimitive.h>
 #include <Glacier/Geom/ZSNDOBJ.h>
 #include <Glacier/Geom/ZGROUP.h>
 #include <Glacier/Geom/ZLIGHT.h>
@@ -25,6 +26,8 @@
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/ZSTL/CListUser.h>
 #include <Glacier/System/ZSysInterface.h>
+#include <Glacier/GUI/Control/ZBUTTON.h>
+#include <Glacier/GUI/Control/ZCONTROL.h>
 #include <Glacier/GUI/ZWINOBJ.h>
 #include <Glacier/GUI/ZCHAROBJ.h>
 #include <Glacier/GUI/ZWINGROUP.h>
@@ -2815,6 +2818,9 @@ void ZBaseGeom::RemoveDynamicParent()
     template bool ZBaseGeom::IsDerivedFrom<ZWINOBJ>() const;
     template bool ZBaseGeom::IsDerivedFrom<ZCHAROBJ>() const;
     template bool ZBaseGeom::IsDerivedFrom<ZWINGROUP>() const;
+    template bool ZBaseGeom::IsDerivedFrom<ZBUTTON>() const;
+    template bool ZBaseGeom::IsDerivedFrom<ZCONTROL>() const;
+    template bool ZBaseGeom::IsDerivedFrom<ZBoxPrimitive>() const;
     template bool ZBaseGeom::IsDerivedFrom<ZParticleEmitter>() const;
     template bool ZBaseGeom::IsDerivedFrom<Hitman::ZTie>() const;
     template bool ZBaseGeom::IsDerivedFrom<Hitman::ZHM3Actor>() const;

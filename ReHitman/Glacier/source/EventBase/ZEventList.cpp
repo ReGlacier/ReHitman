@@ -59,13 +59,14 @@ namespace Glacier
 
     void ZEventList::FrameUpdate()
     {
+        // VERIFIED WITH PC AT 0x461BF0
         g_pSysInterface->m_fMainCurTime.secs = g_pSysInterface->FrameTime.secs;
 
         ZEngineDataBase* pEngineData = g_pSysInterface->m_pEngineData;
         const bool bPaused = pEngineData->m_bPause;
         ZEventBase* pOnlyEventUpdate = pEngineData->GetOnlyEventUpdate();
 
-        for (int i = 0; i < ZEventBase::INACTIVE_LIST; ++i)
+        for (int i = ZEventBase::INACTIVE_LIST - 1; i >= 0; --i)
         {
             m_Iterator = m_EventLists[i].Begin();
 
@@ -87,7 +88,6 @@ namespace Glacier
                 }
 
                 ZGEOM* pGeom = m_pCurrentEvent->m_pBaseGeom;
-                ZASSERT(pGeom);
                 ZASSERT(pGeom->Active());
                 ZASSERT(pGeom->IsInitialized());
 
@@ -95,10 +95,12 @@ namespace Glacier
                 {
                     if (m_pCurrentEvent->m_ClassCall)
                     {
+                        pGeom->GetOldClassInfo();
                         pGeom->ClassFrameUpdate();
                     }
                     else
                     {
+                        m_pCurrentEvent->EventName();
                         m_pCurrentEvent->Call(0x10u, nullptr, 0);
                     }
                 }
@@ -106,15 +108,18 @@ namespace Glacier
                 ZEventBase* pCurrentEvent = m_pCurrentEvent;
                 if (pCurrentEvent && (pCurrentEvent->m_lEventLists & EV_FRMUPD) != 0 && g_pSysInterface->FrameTime >= pCurrentEvent->m_fTimePassed)
                 {
-                    pCurrentEvent->m_fTimePassed.secs += static_cast<int>(pCurrentEvent->m_TimerInterval * TIMETYPE::kTicksPerSecond);
+                    const int64_t intervalTicks = static_cast<int64_t>(
+                        static_cast<double>(pCurrentEvent->m_TimerInterval) * TIMETYPE::kTicksPerSecond);
+                    pCurrentEvent->m_fTimePassed.secs = static_cast<int32_t>(
+                        static_cast<uint32_t>(pCurrentEvent->m_fTimePassed.secs) + static_cast<uint32_t>(intervalTicks));
 
-                    if (pCurrentEvent->m_ClassCall)
+                    if (m_pCurrentEvent->m_ClassCall)
                     {
                         pGeom->ClassTimeUpdate();
                     }
                     else
                     {
-                        pCurrentEvent->Call(0x8u, nullptr, 0);
+                        m_pCurrentEvent->Call(0x8u, nullptr, 0);
                     }
                 }
             }

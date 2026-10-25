@@ -118,11 +118,12 @@ namespace Hitman
         void Clear();
         void GetTextObjects(Glacier::REFTAB32& textObjects);
         void SetTextObjects(const Glacier::REFTAB32& textObjects);
+        void SetTextObjects(const Glacier::REFTAB32* textObjects);
 
     private:
         void CreateUV(Glacier::SSpriteArrayElementRaw* sprite, const float* direction, uint32_t iconIndex);
         void AllocIconSprites();
-        float GetAnimTime(float period, float multiplier, float offset) const;
+        double GetAnimTime(double period, float multiplier, double offset) const;
         void CalcAnimValues(EAnimMode animMode, float* scale, float* jumpOffset, uint32_t* color) const;
         void DrawIcons(Glacier::ZDrawBuffer* pDrawBuffer, Glacier::ZCameraSpace* pCameraSpace);
         void DrawText(Glacier::ZDrawBuffer* pDrawBuffer, Glacier::ZCameraSpace* pCameraSpace);

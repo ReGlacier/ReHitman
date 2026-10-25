@@ -944,6 +944,7 @@ namespace Glacier
 
     bool ZActionMapTree::Disabled() const
     {
+        // VERIFIED WITH PC AT 0x44A710
         if (!Action::instance->IsEnabled())
         {
             return true;
@@ -953,11 +954,12 @@ namespace Glacier
 
         while (pCurrent)
         {
-            if (m_eMods & eDISABLED) return true;
-            if (m_eMods & eALWAYS) return false;
-            if (m_eMods & eDEBUGKEYS) return !Action::instance->GetDebugKeys();
+            const uint8_t modifiers = pCurrent->m_eMods;
+            if (modifiers & eDISABLED) return true;
+            if (modifiers & eALWAYS) return false;
+            if (modifiers & eDEBUGKEYS) return !Action::instance->GetDebugKeys();
 
-            pCurrent = pCurrent->Parent();
+            pCurrent = pCurrent->m_pkParent;
         }
 
         return Action::instance->GetDebugKeys();

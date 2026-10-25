@@ -27,40 +27,41 @@ namespace Glacier
             data[0] = '\0';
             return data;
         }
+    }
 
-        int EncodeUTF8(char* pDest, uint32_t uiCodepoint)
+    int zstring::EncodeUTF8(char* pDest, uint32_t uiCodepoint)
+    {
+        // VERIFIED WITH PC AT 0x438FE0
+        if (uiCodepoint > 0x7F)
         {
-            if (uiCodepoint > 0x7F)
+            if (uiCodepoint > 0x7FF)
             {
-                if (uiCodepoint > 0x7FF)
+                if (uiCodepoint > 0xFFFF)
                 {
-                    if (uiCodepoint > 0xFFFF)
-                    {
-                        pDest[0] = static_cast<char>((uiCodepoint >> 18) | 0xF0);
-                        pDest[1] = static_cast<char>(((uiCodepoint >> 12) & 0x3F) | 0x80);
-                        pDest[2] = static_cast<char>(((uiCodepoint >> 6) & 0x3F) | 0x80);
-                        pDest[3] = static_cast<char>((uiCodepoint & 0x3F) | 0x80);
-                        pDest[4] = '\0';
-                        return 4;
-                    }
-
-                    pDest[0] = static_cast<char>((uiCodepoint >> 12) | 0xE0);
-                    pDest[1] = static_cast<char>(((uiCodepoint >> 6) & 0x3F) | 0x80);
-                    pDest[2] = static_cast<char>((uiCodepoint & 0x3F) | 0x80);
-                    pDest[3] = '\0';
-                    return 3;
+                    pDest[0] = static_cast<char>((uiCodepoint >> 18) | 0xF0);
+                    pDest[1] = static_cast<char>(((uiCodepoint >> 12) & 0x3F) | 0x80);
+                    pDest[3] = static_cast<char>((uiCodepoint & 0x3F) | 0x80);
+                    pDest[2] = static_cast<char>(((uiCodepoint >> 6) & 0x3F) | 0x80);
+                    pDest[4] = '\0';
+                    return 4;
                 }
 
-                pDest[0] = static_cast<char>((uiCodepoint >> 6) | 0xC0);
-                pDest[1] = static_cast<char>((uiCodepoint & 0x3F) | 0x80);
-                pDest[2] = '\0';
-                return 2;
+                pDest[0] = static_cast<char>((uiCodepoint >> 12) | 0xE0);
+                pDest[2] = static_cast<char>((uiCodepoint & 0x3F) | 0x80);
+                pDest[1] = static_cast<char>(((uiCodepoint >> 6) & 0x3F) | 0x80);
+                pDest[3] = '\0';
+                return 3;
             }
 
-            pDest[0] = static_cast<char>(uiCodepoint);
-            pDest[1] = '\0';
-            return 1;
+            pDest[1] = static_cast<char>((uiCodepoint & 0x3F) | 0x80);
+            pDest[0] = static_cast<char>((uiCodepoint >> 6) | 0xC0);
+            pDest[2] = '\0';
+            return 2;
         }
+
+        pDest[0] = static_cast<char>(uiCodepoint);
+        pDest[1] = '\0';
+        return 1;
     }
 
     zstring::~zstring()
@@ -130,6 +131,7 @@ namespace Glacier
 
     void zstring::to_upper()
     {
+        // VERIFIED WITH PC AT 0x5A49C0
         for (uint32_t i = 0; i < m_iLength; ++i)
             m_pData[i] = static_cast<char>(ToUpper(static_cast<unsigned char>(m_pData[i])));
     }

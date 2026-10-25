@@ -50,6 +50,8 @@ namespace Glacier
         void format(const char* fmt, ...);
         /** @brief Converts a Latin-1 C string into a bounded UTF-8 destination buffer. */
         static void CStrToUTF8(char* pDest, const char* pSrc, int nLength);
+        /** @brief Encodes one code point, terminates the result, and returns the byte count. */
+        static int EncodeUTF8(char* pDest, uint32_t uiCodepoint);
         /** @brief Returns true when this string has the same contents as @p rhs. */
         bool equal(const zstring& rhs) const;
         /** @brief Returns true when the first @p num bytes match @p rhs. */

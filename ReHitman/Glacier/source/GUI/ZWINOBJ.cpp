@@ -333,6 +333,7 @@ namespace Glacier
 
     void ZWINOBJ::DrawRaw(ZDrawBuffer* pDrawBuffer, const ZMat3x3& mMat, const ZVector3& vPos, const ZVector3&, float)
     {
+        // VERIFIED WITH PC AT 0x54F1B0
         for (uint32_t i = 0; i < m_iNumSpriteArrays; ++i)
             pDrawBuffer->DrawSpriteArray(m_pPrims[i], &m_pSpriteArrays[i], mMat.data, vPos.Get(), m_iPriority, true, 0);
     }
@@ -512,13 +513,20 @@ namespace Glacier
 
     void ZWINOBJ::SetColor(uint32_t lColor, bool bUseAlpha)
     {
-        const uint32_t dwColor = bUseAlpha ? lColor : (lColor & 0xFFFFFFu) | (uint32_t(m_dwAmount) << 24);
-        if (dwColor == m_dwFaceColor)
-            return;
-
-        m_dwFaceColor = dwColor;
+        // VERIFIED WITH PC AT 0x54EDE0
         if (bUseAlpha)
+        {
+            if (lColor == m_dwFaceColor)
+                return;
+            m_dwFaceColor = lColor;
             m_dwAmount = static_cast<uint8_t>(lColor >> 24);
+        }
+        else
+        {
+            if (((lColor ^ m_dwFaceColor) & 0xFFFFFFu) == 0)
+                return;
+            m_dwFaceColor = lColor | (uint32_t(m_dwAmount) << 24);
+        }
         for (uint32_t i = 0; m_pSprites && i < m_iNumSprites; ++i)
             g_pRenderDll->m_pPrimControl->ColorUTOIU(&m_pSprites[i].lColor, &m_dwFaceColor);
     }

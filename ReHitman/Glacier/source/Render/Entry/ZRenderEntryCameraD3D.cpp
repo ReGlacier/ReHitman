@@ -198,6 +198,9 @@ namespace Glacier
 
     void ZRenderEntryCameraD3D::GetVisible(ZCmdList* pCmdList, ZRenderEntryGeom*, ZViewSpace* pViewSpace, ZRenderView* pView, ZRenderEntryLists* pEntryList)
     {
+        uint32_t lColorWriteMask = 7;
+        ZCmdList::ZCmd* pColorMaskCommand = BeginCommand(pCmdList, pView, ZCmdList::CMD_SET_COLOR_WRITE_MASK);
+        pColorMaskCommand->AddData(&lColorWriteMask, sizeof(lColorWriteMask));
 
         ZBaseGeom* pCameraBaseGeom = GetBaseGeom();
         if (!pCameraBaseGeom || !pCameraBaseGeom->GetGeom())
@@ -297,15 +300,11 @@ namespace Glacier
                 pEntry->GetVisible(pCmdList, this, pViewSpace, pView, pEntryList);
         }
 
-        uint32_t lColorWriteMask = 7;
-        ZCmdList::ZCmd* pColorMaskCommand = BeginCommand(pCmdList, pView, ZCmdList::CMD_SET_COLOR_WRITE_MASK);
-        pColorMaskCommand->AddData(&lColorWriteMask, sizeof(lColorWriteMask));
-
         AddSurfaceCommand(pCmdList, pView);
         CmdSetViewport(pCmdList, lViewportX, lViewportY, lViewportWidth, lViewportHeight);
 
 
-        if (!pRender->m_bMovieRunning && (pCamera->CameraCon & 0x8000) == 0)
+        if ((pCamera->CameraCon & 0x8000) == 0)
         {
             uint32_t lCameraType = static_cast<uint32_t>(pCamera->CameraType);
             if ((pRender->m_bLetterBox && lCameraType == 4) || (pCamera->CameraCon & 0x800000))
@@ -387,8 +386,24 @@ namespace Glacier
         for (uint32_t i = 0; i < pEnvironment->Count(); ++i)
             apEnvironment[lNumEnvironment++] = *pEnvironment->Get(i);
         if (lNumEnvironment)
+        {
+            // PC 0x4B9A50 initializes destination alpha before the environment pass.
+            uint32_t aQuadStates[4] { 0, 8, 0, 0 };
+            float fDepth = 1.0f;
+            auto* pQuadCommand = BeginCommand(pCmdList, pView, ZCmdList::CMD_RENDER_FULLSCREEN_QUAD);
+            pQuadCommand->AddData(aQuadStates, sizeof(aQuadStates));
+            pQuadCommand->AddData(&fDepth, sizeof(fDepth));
+            lColorWriteMask = 8;
+            BeginCommand(pCmdList, pView, ZCmdList::CMD_SET_COLOR_WRITE_MASK)->AddData(
+                &lColorWriteMask, sizeof(lColorWriteMask));
             CmdDrawEntries(pCmdList, pView, const_cast<const ZRenderEntry**>(apEnvironment), lNumEnvironment,
                 vObserver, fLODScale, 13, 1, 3);
+            lColorWriteMask = 15;
+            BeginCommand(pCmdList, pView, ZCmdList::CMD_SET_COLOR_WRITE_MASK)->AddData(
+                &lColorWriteMask, sizeof(lColorWriteMask));
+            SurfaceCopyPayload copy { pRender->m_pBackBufferSurface, pRender->m_pViewSurfaces[1] };
+            BeginCommand(pCmdList, pView, ZCmdList::CMD_COPY_SURFACE)->AddData(&copy, sizeof(copy));
+        }
 
         CmdDrawEntries(pCmdList, pView, const_cast<const ZRenderEntry**>(apRenderEntries), lTotalRenderEntries,
             vObserver, fLODScale, 6, lDrawDestination, 3);
@@ -404,7 +419,7 @@ namespace Glacier
             vObserver, fLODScale, 8, lDrawDestination, 4);
 
         auto* pPostFilter = static_cast<ZPostFilterWintelD3D*>(pView->GetPostFilter());
-        const bool bApplyPostFilter = !pRender->m_bMovieRunning && !g_bDisablePostEffects
+        const bool bApplyPostFilter = !g_bDisablePostEffects
             && (pCamera->CameraCon & 0x400000u) != 0 && pPostFilter;
         const bool bFirstPerson = (pCamera->CameraCon & 0x1000000u) != 0;
         const auto setSurface = [&](IDirect3DSurface9* pColor)

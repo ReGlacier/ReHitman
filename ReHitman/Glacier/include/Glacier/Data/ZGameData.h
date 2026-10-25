@@ -83,7 +83,7 @@ namespace Glacier
         RE_ADD_PADDING(3);
 
     protected:
-        virtual void AddIconToText(zstring& text, const char* psIcon, bool bGamePad);
+        virtual void AddIconToText(zstring& text, const char* psIcon, bool bUppercase);
     };
     RE_VERIFY_SIZE(ZGameData, 0xA40);
     RE_VERIFY_OFFSET(ZGameData, m_pTrackLinkObjectList, 0x80C);

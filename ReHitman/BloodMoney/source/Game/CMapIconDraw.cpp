@@ -24,6 +24,17 @@ namespace Hitman
         constexpr uint32_t kMaxIcons = 256;
         constexpr uint32_t kMaxTexts = 32;
 
+        template <size_t Capacity, typename T>
+        uint32_t AppendRaw(Glacier::ZStackArray<Capacity, T>& array, const T* value)
+        {
+            ZASSERT(array.m_lNrEntries + 1u <= Capacity);
+            std::memcpy(&array.m_Array[array.m_lNrEntries], value, sizeof(array.m_Array) / Capacity);
+            ++array.m_lNrEntries;
+            ZASSERT(array.m_lNrEntries <= Capacity);
+            return array.m_lNrEntries - 1u;
+        }
+
+        // All 30 records (including flags and difficulty bytes) match PC 0x7A0398.
         const SIconDef g_IconDefs[kIconCount] = {
             {1, 0, 31, 31, 0xFFFFFFFFu, none, false, 3},
             {32, 0, 31, 31, 0xFFFFFFFFu, none, false, 3},
@@ -61,31 +72,6 @@ namespace Hitman
         {
             Glacier::vnorm(vector);
         }
-
-        void BlendRotation(Glacier::ZMat3x3& result, const Glacier::ZMat3x3& from,
-            const Glacier::ZMat3x3& to, float amount)
-        {
-            if (amount < 0.00012207031f)
-            {
-                result = from.data;
-                return;
-            }
-
-            if (amount > 0.99987793f)
-            {
-                result = to.data;
-                return;
-            }
-
-            for (uint32_t i = 0; i < 6; ++i)
-                result.data[i] = from.data[i] + (to.data[i] - from.data[i]) * amount;
-
-            Normalize(&result.data[0]);
-            Normalize(&result.data[3]);
-            Glacier::vcross(&result.data[6], &result.data[3], &result.data[0]);
-            Normalize(&result.data[6]);
-            Glacier::vcross(&result.data[3], &result.data[0], &result.data[6]);
-        }
     }
 
     bool SMapText::operator==(const SMapText& other) const
@@ -101,15 +87,19 @@ namespace Hitman
     CMapIconDraw::CMapIconDraw(const char* psName, Glacier::ZBaseGeom* pBaseGeom)
         : Glacier::ZSTDOBJ(psName, pBaseGeom)
     {
+        m_Icons.m_lNrEntries = 0;
         for (uint32_t i = 0; i < kMaxTexts; ++i)
             std::memset(m_Texts.m_Array[i].szText, 0, sizeof(m_Texts.m_Array[i].szText));
+        m_Texts.m_lNrEntries = 0;
+        m_TextObjects.m_lNrEntries = 0;
 
-        Glacier::CCom* pSceneCom = Glacier::g_pEngineData->GetSceneCom();
+        Glacier::CCom* pSceneCom = Glacier::g_pSysInterface->m_pEngineData->GetSceneCom();
         pSceneCom->SetVal("rmapicondraw", GetRef(), Glacier::CCOM_TYPE_REF);
     }
 
     const Glacier::RTP::ZPropertyInfo& CMapIconDraw::GetProperties() const
     {
+        // VERIFIED WITH PC AT 0x666080
         return Info;
     }
 
@@ -120,11 +110,13 @@ namespace Hitman
 
     uint32_t CMapIconDraw::GetObjectId() const
     {
+        // VERIFIED WITH PC AT 0x6660A0
         return m_Id;
     }
 
     void CMapIconDraw::GetObjectIdAndMask(uint32_t& id, uint32_t& mask) const
     {
+        // VERIFIED WITH PC AT 0x6660B0
         id = m_Id;
         mask = m_Mask;
     }
@@ -142,16 +134,14 @@ namespace Hitman
 
     Glacier::ZGEOMCLASSINFO* CMapIconDraw::GetOldClassInfo() const
     {
+        // VERIFIED WITH PC AT 0x666090
         return m_OldClassInfo;
     }
 
     void CMapIconDraw::CreateUV(Glacier::SSpriteArrayElementRaw* sprite, const float* direction,
         uint32_t iconIndex)
     {
-        ZASSERT(sprite);
-        ZASSERT(direction);
-        ZASSERT(iconIndex < kIconCount);
-
+        // VERIFIED WITH PC AT 0x663280
         const SIconDef& icon = g_IconDefs[iconIndex];
         float flatDirection[3] = {direction[0], 0.0f, direction[2]};
         Normalize(flatDirection);
@@ -175,13 +165,18 @@ namespace Hitman
         {
             const float x = corners[i][0];
             const float y = corners[i][1];
-            sprite->uv[i * 2] = x * rotation2D[0] + y * rotation2D[2] + center[0];
-            sprite->uv[i * 2 + 1] = x * rotation2D[1] + y * rotation2D[3] + center[1];
+            sprite->uv[i * 2] = static_cast<float>(static_cast<double>(y) * rotation2D[2] + static_cast<double>(x) * rotation2D[0]);
+            sprite->uv[i * 2 + 1] = static_cast<float>(static_cast<double>(y) * rotation2D[3] + static_cast<double>(x) * rotation2D[1]);
+            sprite->uv[i * 2] += halfWidth;
+            sprite->uv[i * 2 + 1] += halfHeight;
+            sprite->uv[i * 2] += center[0];
+            sprite->uv[i * 2 + 1] += center[1];
         }
     }
 
     void CMapIconDraw::AllocIconSprites()
     {
+        // VERIFIED WITH PC AT 0x6633C0
         Glacier::ZPrimControlBase* pPrimControl = Glacier::g_pRenderDll->m_pPrimControl;
         m_pPrims = pPrimControl->AllocPrimList(kIconCount);
 
@@ -200,49 +195,50 @@ namespace Hitman
             pPrimControl->AllocSprites(sizeof(Glacier::SSpriteArrayElementRaw) * kMaxIcons));
     }
 
-    float CMapIconDraw::GetAnimTime(float period, float multiplier, float offset) const
+    double CMapIconDraw::GetAnimTime(double period, float multiplier, double offset) const
     {
-        const float time = static_cast<float>(Glacier::g_pSysInterface->FrameTime.secs) * (1.0f / 1024.0f);
-        return std::sin(std::fmod(time, period) * multiplier) + offset;
+        const double time = static_cast<double>(Glacier::g_pSysInterface->FrameTime.secs) / 1024.0;
+        return std::sin(std::fmod(time, period) * static_cast<double>(multiplier)) + offset;
     }
 
     void CMapIconDraw::CalcAnimValues(EAnimMode animMode, float* iconScale, float* jumpOffset,
         uint32_t* color) const
     {
+        // VERIFIED WITH PC AT 0x663510
         const uint32_t mode = static_cast<uint32_t>(animMode);
 
         if ((mode & scale) != 0)
-            *iconScale *= GetAnimTime(0.6000000238418579f, 10.471975f, 1.0f) * 0.25f + 0.75f;
+            *iconScale = static_cast<float>((GetAnimTime(static_cast<double>(0.6f), 10.471975f, 1.0) * 0.25 + 0.75) * *iconScale);
         if ((mode & big) != 0)
             *iconScale *= 1.5f;
         if ((mode & small) != 0)
             *iconScale *= 0.75f;
         if ((mode & jump) != 0)
-            *jumpOffset += GetAnimTime(0.699999988079071f, 8.9759798f, 1.0f) * (m_fScale * 10.0f) * 0.5f;
+            *jumpOffset = static_cast<float>(GetAnimTime(static_cast<double>(0.7f), 8.9759798f, 1.0) *
+                (static_cast<double>(m_fScale) * 10.0) * 0.5 + *jumpOffset);
         if ((mode & alpha) != 0)
         {
-            const uint8_t animatedAlpha = static_cast<uint8_t>(
-                GetAnimTime(1.0f, 6.2831855f, 1.0f) * 115.0f + 25.0f);
+            const uint8_t animatedAlpha = static_cast<uint8_t>(static_cast<uint64_t>(
+                GetAnimTime(1.0, 6.2831855f, 1.0) * 115.0 + 25.0));
             *color = (*color & 0x00FFFFFFu) | (static_cast<uint32_t>(animatedAlpha) << 24);
         }
         if ((mode & saturation) != 0)
         {
-            const float amount = GetAnimTime(2.099999904632568f, 2.9919932f, 1.0f) * 0.5f;
-            const uint8_t red = static_cast<uint8_t>(*color);
-            const uint8_t green = static_cast<uint8_t>(*color >> 8);
-            const uint8_t blue = static_cast<uint8_t>(*color >> 16);
-            *color += static_cast<uint32_t>(static_cast<uint8_t>((255u - red) * amount));
-            *color += static_cast<uint32_t>(static_cast<uint8_t>((255u - green) * amount)) << 8;
-            *color += static_cast<uint32_t>(static_cast<uint8_t>((255u - blue) * amount)) << 16;
+            const double amount = GetAnimTime(static_cast<double>(2.1f), 2.9919932f, 1.0) * 0.5;
+            const uint32_t inverse = ~*color;
+            const uint32_t green = static_cast<uint32_t>(static_cast<uint64_t>((inverse & 0xFF00u) * amount)) & 0xFF00u;
+            const uint32_t blue = static_cast<uint32_t>(static_cast<uint64_t>((inverse & 0xFF0000u) * amount)) & 0xFF0000u;
+            const uint32_t red = static_cast<uint8_t>(static_cast<uint64_t>((inverse & 0xFFu) * amount));
+            *color += green | blue | red;
         }
     }
 
     void CMapIconDraw::DrawIcons(Glacier::ZDrawBuffer* pDrawBuffer, Glacier::ZCameraSpace* pCameraSpace)
     {
+        // VERIFIED WITH PC AT 0x664490
         uint32_t iconCounts[kIconCount] = {};
         for (uint32_t i = 0; i < m_Icons.Count(); ++i)
         {
-            ZASSERT(m_Icons.m_Array[i].m_iIcon < kIconCount);
             ++iconCounts[m_Icons.m_Array[i].m_iIcon];
         }
 
@@ -257,7 +253,6 @@ namespace Hitman
             const SIconDef& iconDef = g_IconDefs[iconIndex];
             Glacier::SSpriteArray& spriteArray = m_pSpriteArrays[iconIndex];
             spriteArray.pSpritesRaw = pSprite;
-            spriteArray.lNumSprites = 0;
 
             float iconScale = m_fScale * 40.0f;
             float jumpOffset = 0.0f;
@@ -265,10 +260,11 @@ namespace Hitman
             CalcAnimValues(iconDef.eAnimMode, &iconScale, &jumpOffset, &color);
             Glacier::g_pRenderDll->m_pPrimControl->ColorUTOIU(&color, &color);
 
-            Glacier::ZMat3x3 drawMatrix;
-            drawMatrix.Reset();
+            Glacier::ZMat3x3 spriteMatrix;
+            spriteMatrix.Reset();
             Glacier::ZVector3 drawPosition;
             drawPosition.Reset();
+            uint32_t spriteCount = 0;
 
             for (uint32_t i = 0; i < m_Icons.Count(); ++i)
             {
@@ -277,18 +273,18 @@ namespace Hitman
                     continue;
 
                 Glacier::ZGEOM* pGeom = Glacier::ZGEOM::RefToPtr(icon.m_rBaseGeom);
-                ZASSERT(pGeom);
 
                 Glacier::ZMat3x3 rootMatrix;
                 Glacier::ZVector3 rootPosition;
                 if (iconDef.bRotate)
                 {
                     pGeom->GetRootTM(rootMatrix, rootPosition);
-                    BlendRotation(icon.m_sLastPos.mPos, icon.m_sLastPos.mPos, rootMatrix,
-                        Glacier::g_pSysInterface->DeltaFrameTime * 2.0f);
-                    drawMatrix = icon.m_sLastPos.mPos.data;
-                    Glacier::vneg(&drawMatrix.data[6]);
-                    Glacier::vneg(&drawMatrix.data[0]);
+                    const float rotationAmount = Glacier::g_pSysInterface->DeltaFrameTime +
+                        Glacier::g_pSysInterface->DeltaFrameTime;
+                    Glacier::mtblend(icon.m_sLastPos.mPos, icon.m_sLastPos.mPos, rootMatrix, rotationAmount);
+                    rootMatrix = icon.m_sLastPos.mPos.data;
+                    Glacier::vneg(rootMatrix.XAxis());
+                    Glacier::vneg(rootMatrix.ZAxis());
                 }
                 else
                 {
@@ -298,27 +294,29 @@ namespace Hitman
                     icon.m_sLastPos.mPos.data[0] = rootMatrix.data[0];
                     icon.m_sLastPos.mPos.data[1] = rootMatrix.data[1];
                     icon.m_sLastPos.mPos.data[2] = rootMatrix.data[2];
-                    drawMatrix = rootMatrix.data;
                 }
 
-                const float positionAmount = Glacier::g_pSysInterface->DeltaFrameTime * 2.0f;
-                icon.m_sLastPos.vPos.x += (rootPosition.x - icon.m_sLastPos.vPos.x) * positionAmount;
-                icon.m_sLastPos.vPos.y += (rootPosition.y - icon.m_sLastPos.vPos.y) * positionAmount;
-                icon.m_sLastPos.vPos.z += (rootPosition.z - icon.m_sLastPos.vPos.z) * positionAmount;
+                const double positionAmount = static_cast<double>(Glacier::g_pSysInterface->DeltaFrameTime) +
+                    Glacier::g_pSysInterface->DeltaFrameTime;
+                const double y = (static_cast<double>(rootPosition.y) - icon.m_sLastPos.vPos.y) * positionAmount + icon.m_sLastPos.vPos.y;
+                const double z = (static_cast<double>(rootPosition.z) - icon.m_sLastPos.vPos.z) * positionAmount + icon.m_sLastPos.vPos.z;
+                icon.m_sLastPos.vPos.x = static_cast<float>((static_cast<double>(rootPosition.x) - icon.m_sLastPos.vPos.x) * positionAmount + icon.m_sLastPos.vPos.x);
+                icon.m_sLastPos.vPos.y = static_cast<float>(y);
+                icon.m_sLastPos.vPos.z = static_cast<float>(z);
                 Glacier::ZVector3 position = icon.m_sLastPos.vPos;
 
-                CreateUV(pSprite, drawMatrix.data, iconIndex);
+                CreateUV(pSprite, rootMatrix.data, iconIndex);
                 pSprite->vertex[0] = Glacier::ZVector3(0.0f, 0.0f, 0.0f);
                 pSprite->vertex[1] = Glacier::ZVector3(1.0f, 0.0f, 0.0f);
                 pSprite->vertex[2] = Glacier::ZVector3(1.0f, 1.0f, 0.0f);
                 pSprite->vertex[3] = Glacier::ZVector3(0.0f, 1.0f, 0.0f);
                 pSprite->fScale.x = iconScale;
-                pSprite->fScale.y = std::fabs(static_cast<float>(iconDef.h)) * iconScale /
-                    static_cast<float>(iconDef.w);
+                pSprite->fScale.y = static_cast<float>(std::fabs(static_cast<double>(iconDef.h)) * iconScale / iconDef.w);
 
-                position.x -= iconScale * 0.5f;
-                position.z += jumpOffset - iconScale * 0.5f;
-                pCameraSpace->TransformInversMatPos(&drawMatrix, &position);
+                const double halfScale = static_cast<double>(iconScale) * 0.5;
+                position.x = static_cast<float>(position.x - halfScale);
+                position.z = static_cast<float>(position.z - halfScale + jumpOffset);
+                pCameraSpace->TransformInversMatPos(&rootMatrix, &position);
 
                 Glacier::ZVector2 projectedPosition;
                 pCameraSpace->Proj2D(&projectedPosition, &position);
@@ -330,33 +328,35 @@ namespace Hitman
                     pSprite->lColor[1] = color;
                     pSprite->lColor[2] = color;
                     pSprite->lColor[3] = color;
-                    ++spriteArray.lNumSprites;
+                    ++spriteCount;
                     ++pSprite;
                 }
             }
 
-            if (spriteArray.lNumSprites != 0)
+            spriteArray.lNumSprites = spriteCount;
+            if (spriteCount != 0)
             {
                 pDrawBuffer->DrawSpriteArray(
-                    m_pPrims[iconIndex], &spriteArray, drawMatrix.data, drawPosition.Get(), 8, true, 0);
+                    m_pPrims[iconIndex], &spriteArray, spriteMatrix.data, drawPosition.Get(), 8, true, 0);
             }
         }
     }
 
     void CMapIconDraw::DrawText(Glacier::ZDrawBuffer* pDrawBuffer, Glacier::ZCameraSpace* pCameraSpace)
     {
+        // VERIFIED WITH PC AT 0x664910
         Glacier::ZVector3 center;
         center.Reset();
 
         for (uint32_t i = 0; i < m_Texts.Count(); ++i)
         {
+            ZASSERT(i < m_Texts.Count());
             ZASSERT(i < m_TextObjects.Count());
             Glacier::ZCHAROBJ* pTextObject = m_TextObjects.m_Array[i];
-            ZASSERT(pTextObject);
 
             SMapText& text = m_Texts.m_Array[i];
             Glacier::ZGEOM* pGeom = Glacier::ZGEOM::RefToPtr(text.rGeomObj);
-            ZASSERT(pGeom);
+            const Glacier::ZVector3& textSize = pTextObject->m_baseGeom->m_vSize;
 
             Glacier::ZMat3x3 matrix;
             Glacier::ZVector3 position;
@@ -372,21 +372,23 @@ namespace Hitman
             float textScale = text.fSize * m_fScale;
             float jumpOffset = 0.0f;
             uint32_t color = text.iColor | 0xFF000000u;
-            const Glacier::ZVector3& textSize = pTextObject->m_baseGeom->m_vSize;
 
             switch (text.iAlignment)
             {
             case 0:
-                position.x -= textScale * textSize.x;
+                position.x = static_cast<float>(position.x - static_cast<double>(textScale) * textSize.x);
                 break;
             case 2:
-                position.x -= textScale * textSize.x * 2.0f;
+            {
+                const double extent = static_cast<double>(textScale) * textSize.x;
+                position.x = static_cast<float>(position.x - (extent + extent));
                 break;
+            }
             case 3:
-                position.y += textScale * textSize.y;
+                position.y = static_cast<float>(static_cast<double>(textScale) * textSize.y + position.y);
                 break;
             case 4:
-                position.y -= textScale * textSize.y;
+                position.y = static_cast<float>(position.y - static_cast<double>(textScale) * textSize.y);
                 break;
             case 5:
                 position.x += 32.0f;
@@ -400,34 +402,38 @@ namespace Hitman
             pCameraSpace->TransformInversMatPos(&matrix, &position);
 
             matrix.Reset();
-            for (float& value : matrix.data)
-                value *= textScale;
-
-            pTextObject->Glacier::ZWINOBJ::SetColor(color, true);
+            static_cast<Glacier::ZWINOBJ*>(pTextObject)->SetColor(color, true);
+            Glacier::vscalar(matrix.XAxis(), textScale);
+            Glacier::vscalar(matrix.YAxis(), textScale);
+            Glacier::vscalar(matrix.ZAxis(), textScale);
             pTextObject->DrawRaw(pDrawBuffer, matrix, position, center, 10000.0f);
         }
     }
 
     void CMapIconDraw::Draw(Glacier::ZDrawBuffer* pDrawBuffer, Glacier::ZCameraSpace* pCameraSpace)
     {
+        // VERIFIED WITH PC AT 0x664B30
         DrawIcons(pDrawBuffer, pCameraSpace);
         DrawText(pDrawBuffer, pCameraSpace);
     }
 
     bool CMapIconDraw::WantDrawBufferControl() const
     {
+        // VERIFIED WITH PC AT 0x580400
         return true;
     }
 
     bool CMapIconDraw::DrawBufferViewUpdate(Glacier::ZDrawBuffer* pDrawBuffer,
         Glacier::ZCameraSpace* pCameraSpace)
     {
+        // VERIFIED WITH PC AT 0x6634F0
         Draw(pDrawBuffer, pCameraSpace);
         return false;
     }
 
     void CMapIconDraw::ClassInit()
     {
+        // VERIFIED WITH PC AT 0x664380
         Glacier::ZSTDOBJ::ClassInit();
         Glacier::ZMat3x3 matrix;
         matrix.Reset();
@@ -439,13 +445,14 @@ namespace Hitman
 
     void CMapIconDraw::CalcCenSize()
     {
+        // VERIFIED WITH PC AT 0x663470
         Glacier::ZVector3 center;
         center.Reset();
         SetCen(center);
 
         Glacier::ZVector3 size(30000.0f, 30000.0f, 30000.0f);
         SetSize(size);
-        SetRadius(std::sqrt(size.x * size.x + size.y * size.y + size.z * size.z));
+        SetRadius(std::sqrt(size.y * size.y + size.z * size.z + size.x * size.x));
     }
 
     void CMapIconDraw::SetScale(float scaleValue)
@@ -455,24 +462,30 @@ namespace Hitman
 
     CMapIconDraw::SIconInfo* CMapIconDraw::AddIcon(uint32_t iconIndex, uint32_t baseGeomRef)
     {
-        SIconInfo icon{};
+        SIconInfo key;
+        key.m_iIcon = iconIndex;
+        key.m_rBaseGeom = baseGeomRef;
+        ZASSERT(m_Icons.Count() <= kMaxIcons);
+        ZASSERT(m_Icons.Find(&key) == -1);
+        ZASSERT(m_Icons.m_lNrEntries + 1u <= kMaxIcons);
+        SIconInfo& icon = m_Icons.m_Array[m_Icons.m_lNrEntries];
         icon.m_iIcon = iconIndex;
         icon.m_rBaseGeom = baseGeomRef;
-        ZASSERT(m_Icons.Count() <= kMaxIcons);
-        ZASSERT(m_Icons.Find(&icon) == -1);
-        const uint32_t index = m_Icons.Add(&icon);
-        return m_Icons.Get(index);
+        // PC copies indeterminate history here; the caller supplies all of it.
+        ++m_Icons.m_lNrEntries;
+        ZASSERT(m_Icons.m_lNrEntries <= kMaxIcons);
+        return m_Icons.Get(m_Icons.m_lNrEntries - 1u);
     }
 
     void CMapIconDraw::AddText(const SMapText* text)
     {
-        ZASSERT(text);
+        // VERIFIED WITH PC AT 0x666450
         ZASSERT(m_Texts.Count() <= kMaxTexts);
         ZASSERT(m_Texts.Find(text) == -1);
-        const uint32_t index = m_Texts.Add(const_cast<SMapText*>(text));
+        const uint32_t index = AppendRaw(m_Texts, text);
         ZASSERT(index < m_TextObjects.Count());
 
-        Glacier::ZCHAROBJ* pTextObject = m_TextObjects.m_Array[index];
+        Glacier::ZCHAROBJ* pTextObject = *m_TextObjects.Get(index);
         pTextObject->SetDrawMode(0x60012, -1);
         if (text->szText[0] == '%')
             pTextObject->SetText(&text->szText[1]);
@@ -488,46 +501,55 @@ namespace Hitman
 
     void CMapIconDraw::GetTextObjects(Glacier::REFTAB32& textObjects)
     {
-        textObjects.Clear();
-        for (uint32_t i = 0; i < m_TextObjects.Count(); ++i)
-        {
-            Glacier::ZCHAROBJ* pTextObject = m_TextObjects.m_Array[i];
-            textObjects.Add(pTextObject ? pTextObject->GetRef() : 0);
-        }
+        // VERIFIED WITH PC AT 0x4636F0
+        ZASSERT(false);
     }
 
     void CMapIconDraw::SetTextObjects(const Glacier::REFTAB32& textObjects)
     {
-        m_TextObjects.Clear();
-        const int32_t count = textObjects.Count();
-        ZASSERT(count <= static_cast<int32_t>(kMaxTexts));
-        for (int32_t i = 0; i < count; ++i)
+        SetTextObjects(&textObjects);
+    }
+
+    void CMapIconDraw::SetTextObjects(const Glacier::REFTAB32* textObjects)
+    {
+        // VERIFIED WITH PC AT 0x6643D0
+        if (!textObjects)
+            return;
+
+        Glacier::RefRun run;
+        textObjects->RunInitNxtRef(&run);
+        for (uint32_t ref = textObjects->RunNxtRef(&run); run; ref = textObjects->RunNxtRef(&run))
         {
-            Glacier::ZCHAROBJ* pTextObject = static_cast<Glacier::ZCHAROBJ*>(
-                Glacier::ZGEOM::RefToPtr(textObjects[i]));
-            m_TextObjects.Push(pTextObject);
+            Glacier::ZCHAROBJ* pTextObject = Glacier::geom_cast<Glacier::ZCHAROBJ>(
+                Glacier::ZGEOM::RefToPtr(ref));
+            if (pTextObject)
+            {
+                AppendRaw(m_TextObjects, &pTextObject);
+                pTextObject->Hide(true);
+            }
         }
     }
 
     void CMapIconDraw::LoadSave(Glacier::ISerializerStream& stream, bool bSaving)
     {
+        // VERIFIED WITH PC AT 0x6660D0
         Glacier::ZGEOM::LoadSave(stream, bSaving);
         stream.ExchangeRaw(stream.GetToken("Icons"), &m_Icons, sizeof(m_Icons));
         stream.ExchangeRaw(stream.GetToken("Texts"), &m_Texts, sizeof(m_Texts));
 
-        int32_t textObjectCount = bSaving ? static_cast<int32_t>(m_TextObjects.Count()) : 0;
+        int32_t textObjectCount;
+        if (bSaving)
+            textObjectCount = static_cast<int32_t>(m_TextObjects.Count());
         stream.Exchange("numtextobjects", textObjectCount);
 
         if (bSaving)
         {
             for (int32_t i = 0; i < textObjectCount; ++i)
             {
-                ZASSERT(static_cast<uint32_t>(i) < m_TextObjects.Count());
-                Glacier::ZCHAROBJ* pTextObject = m_TextObjects.m_Array[i];
-                uint32_t textObjectRef = pTextObject->GetRef();
+                uint32_t textObjectRef = (*m_TextObjects.Get(i))->GetRef();
                 stream.Exchange("textob", textObjectRef);
 
-                const char* text = pTextObject->GetText();
+                const char* text = (*m_TextObjects.Get(i))->GetText();
                 int32_t stringLength = text ? static_cast<int32_t>(std::strlen(text)) : 0;
                 stream.Exchange("strlen", stringLength);
                 if (stringLength != 0)
@@ -539,13 +561,13 @@ namespace Hitman
             m_TextObjects.Clear();
             for (int32_t i = 0; i < textObjectCount; ++i)
             {
-                uint32_t textObjectRef = 0;
+                uint32_t textObjectRef;
                 stream.Exchange("textob", textObjectRef);
                 Glacier::ZCHAROBJ* pTextObject = static_cast<Glacier::ZCHAROBJ*>(
                     Glacier::ZGEOM::RefToPtr(textObjectRef));
-                m_TextObjects.Push(pTextObject);
+                AppendRaw(m_TextObjects, &pTextObject);
 
-                int32_t stringLength = 0;
+                int32_t stringLength;
                 stream.Exchange("strlen", stringLength);
                 if (stringLength != 0)
                 {
@@ -553,11 +575,11 @@ namespace Hitman
                     char text[512];
                     stream.ExchangeRaw(stream.GetToken("charstr"), text, stringLength);
                     text[stringLength] = '\0';
-                    pTextObject->SetText(text);
+                    (*m_TextObjects.Get(i))->SetText(text);
                 }
                 else
                 {
-                    pTextObject->SetText(nullptr);
+                    (*m_TextObjects.Get(i))->SetText(nullptr);
                 }
             }
         }
@@ -569,7 +591,7 @@ namespace Hitman
             .m_Node = {.m_Next = nullptr, .m_Name = "TextObjects", .m_Filter = 1},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Virtual_REFTAB32,
             .m_Get = &CMapIconDraw::GetTextObjects,
-            .m_Set = &CMapIconDraw::SetTextObjects};
+            .m_Set = static_cast<void (CMapIconDraw::*)(const Glacier::REFTAB32&)>(&CMapIconDraw::SetTextObjects)};
     }
 
     DECLARE_GEOM_CLASS_IMPL(

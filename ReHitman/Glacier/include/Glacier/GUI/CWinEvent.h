@@ -15,6 +15,7 @@ namespace Glacier
     {
     public:
         //vtbl
+        int Command(ZMSGID command, ZDATA data) override;
         virtual ZWINDOWS* GetSystem();
         virtual bool WndMessage(ZWMEVENT* pEvent);
         virtual bool OnCommand(uint32_t lMsg);
@@ -32,6 +33,19 @@ namespace Glacier
     };
 
     template <typename T>
+    int CWinEvent<T>::Command(ZMSGID command, ZDATA data)
+    {
+        // VERIFIED WITH PC AT 0x566840
+        if (command == 0x8000)
+        {
+            auto* event = static_cast<ZWMEVENT*>(data);
+            if (WndMessage(event))
+                event->Return = true;
+        }
+        return 0;
+    }
+
+    template <typename T>
     ZWINDOWS* CWinEvent<T>::GetSystem()
     {
         ZASSERT(this->m_pBaseGeom);
@@ -41,6 +55,7 @@ namespace Glacier
     template <typename T>
     bool CWinEvent<T>::WndMessage(ZWMEVENT* pEvent)
     {
+        // VERIFIED WITH PC AT 0x65DBC0
         switch (pEvent->Message)
         {
         case ZWM_COMMAND:

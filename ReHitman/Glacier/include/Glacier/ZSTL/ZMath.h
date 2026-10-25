@@ -3,7 +3,7 @@
 #include <Glacier/GlacierFWD.h>
 #include <Glacier/ZUniAssert.h>
 #include <algorithm>
-#include <numbers>
+
 #include <cmath>
 #include <cstring>
 #include <type_traits>
@@ -565,9 +565,12 @@ namespace Glacier
      */
     inline void vcross(float* out, const float* a, const float* b)
     {
-        out[0] = a[1] * b[2] - a[2] * b[1];
-        out[1] = a[2] * b[0] - a[0] * b[2];
-        out[2] = a[0] * b[1] - a[1] * b[0];
+        // VERIFIED WITH PC AT 0x4286E0
+        const double y = static_cast<double>(b[0]) * a[2] - static_cast<double>(b[2]) * a[0];
+        const double z = static_cast<double>(b[1]) * a[0] - static_cast<double>(b[0]) * a[1];
+        out[0] = static_cast<float>(static_cast<double>(b[2]) * a[1] - static_cast<double>(b[1]) * a[2]);
+        out[1] = static_cast<float>(y);
+        out[2] = static_cast<float>(z);
     }
 
     /**
@@ -588,13 +591,12 @@ namespace Glacier
 
     inline void vmmul(float* out, const float* in, const float* mat)
     {
-        const float x = in[0];
-        const float y = in[1];
-        const float z = in[2];
-
-        out[0] = x * mat[6] + y * mat[3] + z * mat[0];
-        out[1] = x * mat[7] + y * mat[4] + z * mat[1];
-        out[2] = x * mat[8] + y * mat[5] + z * mat[2];
+        // VERIFIED WITH PC AT 0x435F50
+        const double y = static_cast<double>(in[0]) * mat[7] + static_cast<double>(in[1]) * mat[4] + static_cast<double>(in[2]) * mat[1];
+        const double z = static_cast<double>(in[2]) * mat[2] + static_cast<double>(in[0]) * mat[8] + static_cast<double>(in[1]) * mat[5];
+        out[0] = static_cast<float>(static_cast<double>(in[0]) * mat[6] + static_cast<double>(in[1]) * mat[3] + static_cast<double>(in[2]) * mat[0]);
+        out[1] = static_cast<float>(y);
+        out[2] = static_cast<float>(z);
     }
 
     inline void vmmul(float* vec, const float* mat)
@@ -610,13 +612,12 @@ namespace Glacier
 
     inline void vmtmul(float* out, const float* in, const float* mat)
     {
-        const float x = in[0];
-        const float y = in[1];
-        const float z = in[2];
-
-        out[0] = x * mat[6] + y * mat[7] + z * mat[8];
-        out[1] = x * mat[3] + y * mat[4] + z * mat[5];
-        out[2] = x * mat[0] + y * mat[1] + z * mat[2];
+        // VERIFIED WITH PC AT 0x435ED0
+        const double y = static_cast<double>(in[0]) * mat[3] + static_cast<double>(in[1]) * mat[4] + static_cast<double>(in[2]) * mat[5];
+        const double z = static_cast<double>(in[2]) * mat[2] + static_cast<double>(in[0]) * mat[0] + static_cast<double>(in[1]) * mat[1];
+        out[0] = static_cast<float>(static_cast<double>(in[0]) * mat[6] + static_cast<double>(in[1]) * mat[7] + static_cast<double>(in[2]) * mat[8]);
+        out[1] = static_cast<float>(y);
+        out[2] = static_cast<float>(z);
     }
 
     inline void vmtmul(float* vec, const float* mat)
@@ -650,29 +651,20 @@ namespace Glacier
 
     inline void vrot(float* vec, const float* rot)
     {
-        float sinX = sin(rot[0]);
-        float cosX = cos(rot[0]);
-        float sinY = sin(rot[1]);
-        float cosY = cos(rot[1]);
-        float sinZ = sin(rot[2]);
-        float cosZ = cos(rot[2]);
-
-        float vx = vec[0];
-        float vy = vec[1];
-        float vz = vec[2];
-
-        // Rotate around Z-Axis
-        float x1 =  cosZ * vx - sinZ * vy;
-        float y1 =  sinZ * vx + cosZ * vy;
-
-        // Rotate around X-Axis
-        float y2 =  cosX * y1 - sinX * vz;
-        float z2 =  sinX * y1 + cosX * vz;
-
-        // Rotate around Y-Axis
-        vec[0] =  cosY * x1 + sinY * z2;
-        vec[1] =  y2;
-        vec[2] =  cosY * z2 - sinY * x1;
+        // VERIFIED WITH PC AT 0x437080
+        const double sinX = std::sin(static_cast<double>(rot[0]));
+        const double cosX = std::cos(static_cast<double>(rot[0]));
+        const float sinY = static_cast<float>(std::sin(static_cast<double>(rot[1])));
+        const float cosY = static_cast<float>(std::cos(static_cast<double>(rot[1])));
+        const double sinZ = std::sin(static_cast<double>(rot[2]));
+        const double cosZ = std::cos(static_cast<double>(rot[2]));
+        const double x = vec[0];
+        vec[0] = static_cast<float>(cosZ * x - sinZ * vec[1]);
+        const double y = cosZ * vec[1] + x * sinZ;
+        vec[1] = static_cast<float>(y * cosX - sinX * vec[2]);
+        const double z = cosX * vec[2] + y * sinX;
+        vec[2] = static_cast<float>(z * cosY - static_cast<double>(sinY) * vec[0]);
+        vec[0] = static_cast<float>(z * sinY + static_cast<double>(cosY) * vec[0]);
     }
 
     inline void TransformBox(const float* mat, float* size)
@@ -738,9 +730,12 @@ namespace Glacier
      */
     inline void vpul(float* out, const float* vec, const float* target, float fFactor)
     {
-        out[0] = (target[0] - vec[0]) * fFactor + vec[0];
-        out[1] = (target[1] - vec[1]) * fFactor + vec[1];
-        out[2] = (target[2] - vec[2]) * fFactor + vec[2];
+        // VERIFIED WITH PC AT 0x428330
+        const double y = (static_cast<double>(target[1]) - vec[1]) * fFactor + vec[1];
+        const double z = (static_cast<double>(target[2]) - vec[2]) * fFactor + vec[2];
+        out[0] = static_cast<float>((static_cast<double>(target[0]) - vec[0]) * fFactor + vec[0]);
+        out[1] = static_cast<float>(y);
+        out[2] = static_cast<float>(z);
     }
 
     /**
@@ -801,24 +796,22 @@ namespace Glacier
      */
     inline float vnorm(float* pRes, const float* pVec)
     {
-        const float fLength = std::sqrt(pVec[0] * pVec[0] + pVec[1] * pVec[1] + pVec[2] * pVec[2]);
-
-        if (fLength == 0.0f)
+        // VERIFIED WITH PC AT 0x435FD0
+        if (pVec[0] == 0.0f && pVec[1] == 0.0f && pVec[2] == 0.0f)
         {
             pRes[0] = 0.0f;
             pRes[1] = 0.0f;
             pRes[2] = 0.0f;
-        }
-        else
-        {
-            const float fInvLength = 1.0f / fLength;
-
-            pRes[0] = pVec[0] * fInvLength;
-            pRes[1] = fInvLength * pVec[1];
-            pRes[2] = fInvLength * pVec[2];
+            return 0.0f;
         }
 
-        return fLength;
+        const double length = std::sqrt(static_cast<double>(pVec[0]) * pVec[0] +
+            static_cast<double>(pVec[1]) * pVec[1] + static_cast<double>(pVec[2]) * pVec[2]);
+        const double inverse = 1.0 / length;
+        pRes[0] = static_cast<float>(pVec[0] * inverse);
+        pRes[1] = static_cast<float>(pVec[1] * inverse);
+        pRes[2] = static_cast<float>(inverse * pVec[2]);
+        return static_cast<float>(length);
     }
 
     /**
@@ -827,7 +820,17 @@ namespace Glacier
      */
     inline float vnorm(float* vec)
     {
-        return vnorm(vec, vec);
+        // VERIFIED WITH PC AT 0x4280A0
+        if (vec[0] == 0.0f && vec[1] == 0.0f && vec[2] == 0.0f)
+            return 0.0f;
+
+        const double length = std::sqrt(static_cast<double>(vec[0]) * vec[0] +
+            static_cast<double>(vec[1]) * vec[1] + static_cast<double>(vec[2]) * vec[2]);
+        const double inverse = 1.0 / length;
+        vec[0] = static_cast<float>(vec[0] * inverse);
+        vec[1] = static_cast<float>(vec[1] * inverse);
+        vec[2] = static_cast<float>(inverse * vec[2]);
+        return static_cast<float>(length);
     }
 
     /**
@@ -1632,25 +1635,23 @@ namespace Glacier
         q[3] = s * 0.70710677f;
     }
 
-    inline float GetAngle(float x, float y)
+    inline double GetAngle(float x, float y)
     {
+        // VERIFIED WITH PC AT 0x436E30
         if (x == 0.0f)
-        {
-            return (y <= 0.0f) ? std::numbers::pi_v<float> * 1.5f : std::numbers::pi_v<float> * 0.5f;
-        }
+            return y > 0.0f ? static_cast<double>(1.5707964f) : static_cast<double>(4.712389f);
 
-        float angle = atanf(y / x);
+        const double angle = std::atan(static_cast<double>(y) / x);
         if (x < 0.0f)
-        {
-            return angle + std::numbers::pi_v<float>;
-        }
-        else if (y < 0.0f)
-        {
-            return angle + (std::numbers::pi_v<float> * 2.0f);
-        }
-
+            return angle + static_cast<double>(3.1415927f);
+        if (y < 0.0f)
+            return angle + static_cast<double>(6.2831855f);
         return angle;
     }
+
+    // PC 0x437DF0 / 0x4380F0. Separate angular and length factors are native.
+    void vangularpul(float* result, const float* from, const float* to, float angularFactor, float lengthFactor);
+    void mtblend(ZMat3x3& result, const ZMat3x3& from, const ZMat3x3& to, float factor);
 
     /// Returns a pseudo-random integer in the half-open range [iMin, iMax) from the engine RNG.
     /// Original engine location: engine/zstdlib/zmath.cpp (PC Engine__Randomrange 0x59DA80).
