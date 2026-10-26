@@ -76,6 +76,21 @@ namespace Glacier
         return g_apPrimHandleToPointerTable[lPrim];
     }
 
+    uint32_t ZPrimControlBase::GetCollisionFlags(uint32_t lPrim) const
+    {
+        // VERIFIED WITH PC AT 0x46C9E0
+        const auto* data = static_cast<const uint8_t*>(GetPrimData(lPrim));
+        uint16_t type;
+        std::memcpy(&type, data + 0x2, sizeof(type));
+        if (type != 0 && type != 6)
+            return 0;
+
+        // This is the PC runtime record, not the packed SPrimObject layout.
+        uint32_t flags;
+        std::memcpy(&flags, data + 0x34, sizeof(flags));
+        return flags;
+    }
+
     uint32_t ZPrimControlBase::GetPrimOffset(const void* ptr)
     {
         // PC slot 6 is the shared assert-and-zero error stub, inherited unchanged by Wintel.
@@ -454,7 +469,7 @@ namespace Glacier
 
         while (true)
         {
-            const SPrimObject* pObject = reinterpret_cast<const SPrimObject*>(GetPrimData(lSubPrimNumber));
+            const SPrimObject* pObject = reinterpret_cast<const SPrimObject*>(GetPrimData(lNextPrim));
             if (!lCounter--)
                 break;
 

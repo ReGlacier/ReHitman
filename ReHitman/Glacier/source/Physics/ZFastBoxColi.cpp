@@ -110,13 +110,10 @@ namespace Glacier
         uint32_t lNrStrips = 0;
         char aStripsBuffer[kMaxStripsInsideBox];
 
-        // TODO: Finish this place after ZCollisionBase will be reversed.
-        // Expected decompiled call (XBOX_KL2):
-        // if (!ZCollisionBase::GetCollisionInterface(this)->GetStripsInsideBox(&lNrStrips, aStripsBuffer, sizeof(aStripsBuffer),
-        //         m_m.data, m_vCen.Get(), m_vSize.Get(), m_lGeomConMask, true, true, GT_StdObjs))
-        // {
-        //     ZMSG_CH(chCollision, "ERROR: Stack buffer size %d too small for amount of strips within box!", sizeof(aStripsBuffer));
-        // }
+        // PC 0x429790 consumes the collected strips even if the buffer filled up.
+        ZCollisionBase::GetCollisionInterface()->GetStripsInsideBox(
+            &lNrStrips, aStripsBuffer, sizeof(aStripsBuffer), m_m.data,
+            m_vCen.Get(), m_vSize.Get(), m_lGeomConMask, true, true, false, GT_StdObjs);
 
         m_lNrTrisInAll = 0;
 
@@ -278,8 +275,8 @@ namespace Glacier
 
         if (bFaceValid)
         {
-            // Add() reserves the leading uint32_t of the element for the ref, our payload goes right after it
-            uint32_t* pFaceData = m_pFaceList->Add(0);
+            // PC 0x429480 includes the reference word in the 0x7C-byte face.
+            uint32_t* pFaceData = m_pFaceList->Add(0) - 1;
             memcpy(pFaceData, &face, sizeof(SFace));
             ++m_lNrTrisInAll;
         }

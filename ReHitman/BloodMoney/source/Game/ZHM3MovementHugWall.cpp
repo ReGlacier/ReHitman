@@ -155,7 +155,7 @@ namespace Hitman
         auto* hitman = Hitman();
         hitman->m_CurrentStatus |= 0x400000u;
         hitman->m_bNoTurnStrafeMode = true;
-        hitman->DisableT1();
+        hitman->DisableCollision();
         hitman->m_pCameraControl->PushCameraMode(eCameraMode_Console);
         hitman->m_bCameraToggleAllowed = false;
         auto* camera = hitman->m_pCameraControl->m_pCameraConsole;
@@ -173,7 +173,7 @@ namespace Hitman
         auto* hitman = Hitman();
         hitman->m_CurrentStatus &= ~0x400000u;
         hitman->m_bNoTurnStrafeMode = false;
-        hitman->EnableT1();
+        hitman->EnableCollision();
         m_eStatus = eInactive;
         hitman->RestoreDualWeaponAttachAnimation();
         return true;

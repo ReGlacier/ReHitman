@@ -31,6 +31,8 @@
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/ResourceCollection.h>
+#include <Glacier/Audio/ZSoundDllBase.h>
+#include <Glacier/Audio/ZSoundGraph.h>
 #include <Glacier/Animation/Header.h>
 #include <Glacier/Animation/Manager.h>
 #include <Glacier/Animation/Model.h>
@@ -1362,7 +1364,85 @@ namespace Glacier
 
     void Zhm3Actor__Playactorspeech(ZREF rActor, eAudioType audioType, eAudioEvent audioEvent)
     {
-        // TODO: Finish me
+        if (!g_pSysInterface->m_pSoundDll)
+            return;
+        auto* actor = static_cast<Hitman::ZHM3Actor*>(ZGEOM::RefToPtr(rActor));
+        if (!actor)
+            return;
+        auto* game = static_cast<Hitman::ZHM3GameData*>(g_pGameData);
+        if (game->m_Hitman3->IsDead() || actor->m_ExtraFlags.m_bInContainer)
+            return;
+        if (audioEvent != eAudioEvent_NONE)
+            Zhm3Actor__Generateaudioevent(rActor, audioEvent);
+
+        // PC 0x6A8150, byte-index table at 0x6A834C (indexed by audioType, not event).
+        float actorInterval;
+        float globalInterval = 0.0f;
+        float repeatInterval = 0.0f;
+        switch (audioType)
+        {
+        case eAudioType_PAIN: case eAudioType_CUTTHROAT:
+        case eAudioType_STRANGLE: case eAudioType_PUSHED:
+        case eAudioType_MOANING: case eAudioType_SUFFERING:
+        case eAudioType_NOTORIETYRECOGNITION: case eAudioType_NOTORIETYATTACK:
+            actorInterval = 2.0f;
+            break;
+        case eAudioType_DIE:
+            actorInterval = 0.0f;
+            break;
+        case eAudioType_IDLE:
+            actorInterval = 180.0f;
+            globalInterval = 2.0f;
+            repeatInterval = 30.0f;
+            break;
+        case eAudioType_PANIC:
+            actorInterval = 15.0f;
+            globalInterval = 0.5f;
+            repeatInterval = 5.0f;
+            break;
+        case eAudioType_FRISKSTART: case eAudioType_FRISKWEAPONFOUND:
+        case eAudioType_FRISKCONFISCATE: case eAudioType_FRISKOK:
+        case eAudioType_TRESPASS3: case eAudioType_TRESPASS2: case eAudioType_TRESPASS1:
+        case eAudioType_FRISKHMRUNSTHROUGH: case eAudioType_FRISKHMWITHGUN1:
+        case eAudioType_FRISKHMWITHGUN2: case eAudioType_FRISKHMWITHGUN3:
+        case eAudioType_FRISKHMWONTSTANDSTILL1: case eAudioType_FRISKHMWONTSTANDSTILL2:
+        case eAudioType_FRISKHMWONTSTANDSTILL3: case eAudioType_FRISKHMWITHGUNAGGRESSIVE1:
+        case eAudioType_FRISKHMWITHGUNAGGRESSIVE2:
+            actorInterval = 5.0f;
+            break;
+        case eAudioType_CHATTER:
+            actorInterval = 120.0f;
+            globalInterval = 1.0f;
+            repeatInterval = 5.0f;
+            break;
+        default:
+            if (static_cast<unsigned int>(audioType) >= eAudioType_PICKLOCKWARNING1)
+                return;
+            actorInterval = 30.0f;
+            globalInterval = 1.0f;
+            repeatInterval = 3.0f;
+            break;
+        }
+        if (!game->m_LevelControl)
+            return;
+        if (audioType == eAudioType_IDLE)
+        {
+            auto* soundDll = g_pSysInterface->GetSoundDll();
+            auto* listenerRoom = soundDll->GetListenerRoom();
+            auto* ownerRoom = actor->BaseGeom()->GetOwnerRoom();
+            auto* graph = soundDll->GetGraph();
+            const bool audible = !graph || graph->TestRooms(
+                listenerRoom->m_lSoundGraphId, ownerRoom->m_lSoundGraphId, false);
+            const float distance = actor->GetDistanceToObject(soundDll->GetCameraListener());
+            if (!audible || !(distance < 3000.0f))
+                return;
+        }
+        // PC 0x637390 resolves the definition byte before virtual resource/filter dispatch.
+        if (g_pSysInterface->m_pSoundDll)
+        {
+            const int soundIndex = actor->m_SoundDef.GetSoundFromEnumIndex(static_cast<uint8_t>(audioType));
+            actor->PlaySpeechResourceWithFilter(soundIndex, 0, actorInterval, globalInterval, repeatInterval);
+        }
     }
 
     int Zhm3Actor__Playresourceasspeech(ZREF rActor, int resourceId)

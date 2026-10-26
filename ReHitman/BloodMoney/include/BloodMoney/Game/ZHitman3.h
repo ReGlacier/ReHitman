@@ -803,6 +803,8 @@ namespace Hitman
         void StartActionUseSpecialWeapon(ZHM3ItemWeapon* weapon, ZHM3Actor* target); // PC 0x602470
         void StartActionInjectItem(ZHM3ItemWeapon* weapon, class ZHM3Item* target, float height); // PC 0x5EE6D0
         void StartActionPlaceBomb(ZHM3ItemWeapon* weapon); // PC 0x5F3060
+        bool StartActionPlaceBomb(Glacier::ZGEOM* hitmanPosition, Glacier::ZGEOM* itemPosition, Glacier::ZItem* item,
+                                  Glacier::Animation::Header* animation, int callbackFrame, bool enablePickup, bool mirror); // PC 0x602330
         void StartActionActivateRemoteBomb();
         bool IsThereAnyPlantedBomb() const;
         bool IsIngameMenusAllowed(); // PC 0x5F6D90

@@ -30,7 +30,7 @@ namespace Hitman
         Glacier::ZMat3x3 localMat;
         Glacier::ZVector3 localPos;
         m_pBase->GetRootTM(localMat, localPos);
-        m_pBase->GetLocalMatPos(localMat, localPos);
+        m_pBase->Parent()->GetLocalMatPos(localMat, localPos);
 
         GetMatPosForTime(m_mOffset, m_vOffset, 0.0f);
         m_vOffset -= localPos;

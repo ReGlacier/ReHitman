@@ -310,9 +310,7 @@ namespace Glacier
         ZREF m_rCutSeqReference;
         ZREF m_rPostFilter2;
         ZREF m_rReferenceObject2;
-        ZREF m_rPostFilter;
-        ZREF m_rReferenceObject;
-        ZREF m_rLookAtObject;
+        float m_BoxParameters[3];
         ZRTString m_rPostfilterName;
         EPriority m_ePriority;
         bool m_bBuf1Enabled;
@@ -332,9 +330,7 @@ namespace Glacier
     RE_VERIFY_OFFSET(ZPostFilterBoxEvent, m_rCutSeqReference, 0xF4);
     RE_VERIFY_OFFSET(ZPostFilterBoxEvent, m_rPostFilter2, 0xF8);
     RE_VERIFY_OFFSET(ZPostFilterBoxEvent, m_rReferenceObject2, 0xFC);
-    RE_VERIFY_OFFSET(ZPostFilterBoxEvent, m_rPostFilter, 0x100);
-    RE_VERIFY_OFFSET(ZPostFilterBoxEvent, m_rReferenceObject, 0x104);
-    RE_VERIFY_OFFSET(ZPostFilterBoxEvent, m_rLookAtObject, 0x108);
+    RE_VERIFY_OFFSET(ZPostFilterBoxEvent, m_BoxParameters, 0x100);
     RE_VERIFY_OFFSET(ZPostFilterBoxEvent, m_rPostfilterName, 0x10C);
     RE_VERIFY_OFFSET(ZPostFilterBoxEvent, m_ePriority, 0x110);
     RE_VERIFY_OFFSET(ZPostFilterBoxEvent, m_bBuf1Enabled, 0x114);

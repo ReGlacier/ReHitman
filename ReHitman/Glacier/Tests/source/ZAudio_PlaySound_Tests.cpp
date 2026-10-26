@@ -3,12 +3,27 @@
 #include <Glacier/Audio/SSoundDataInfo.h>
 #include <Glacier/Audio/ZDllSoundWintel.h>
 #include <Glacier/Audio/ZSoundObject.h>
+#include <Glacier/Audio/ZSoundGraph.h>
+#include <BloodMoney/Game/ZHM3Actor.h>
+#include <BloodMoney/Game/ZHM3DialogControl.h>
+#include <BloodMoney/Game/ZHM3GameData.h>
+#include <BloodMoney/Game/ZHitman3.h>
+#include <BloodMoney/Game/LevelControls/ZHM3LevelControlM13.h>
+#include <SI/SI_Audio.h>
+#include <SI/SI_ZHM3Actor.h>
+#include <Glacier/Geom/ZCAMERA.h>
+#include <Glacier/Geom/ZROOM.h>
+#include <Glacier/Audio/ZSoundSpline.h>
+#include <Glacier/Audio/ZSoundVolumetricRandom.h>
 #include <Glacier/Geom/ZGeomBuffer.h>
 #include <Glacier/Geom/ZGeomEventList.h>
 #include <Glacier/Geom/ZGROUP.h>
 #include <Glacier/Geom/ZSTDOBJ.h>
+#include <Glacier/Geom/ZSNDOBJ.h>
 #include <Glacier/RTP/VirtualTables.h>
 #include <Glacier/Serializer/IOutputSerializerStream.h>
+#include <Glacier/System/CConfiguration.h>
+#include <Glacier/Materials/BS_Runtime.h>
 #include <Glacier/ZMessageResolver.h>
 #include <Glacier/ZUniMemory.h>
 #include <Tests/EngineFixture.h>
@@ -17,6 +32,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <limits>
 #include <type_traits>
 #include <vector>
 
@@ -43,10 +59,16 @@ namespace
         SSoundDataInfo Info{};
         SSound Sounds[2]{};
         SWave Waves[2]{};
+        SSoundDef VoiceDefinition{};
+        uint32_t VoiceEntries[70]{};
 
         PlaySoundBank()
         {
             InfoOffset = Offset(&Info);
+            VoiceDefinition.m_Entries.m_lEntryCount = 70;
+            VoiceDefinition.m_Entries.m_lEntryOffset = Offset(VoiceEntries);
+            for (int i = 0; i < 70; ++i)
+                VoiceEntries[i] = Offset(&Sounds[i % 2]);
             for (int i = 0; i < 2; ++i)
             {
                 Sounds[i].m_lWaveOffset = Offset(&Waves[i]);
@@ -129,6 +151,23 @@ namespace
             return true;
         }
 
+        ZGEOM* GetPlayerListener() override { return PlayerListener; }
+        ZGEOM* GetCameraListener() override { return CameraListener; }
+        bool IsListenerFreeCam(ZGEOM*) override { return FreeCam; }
+        ZGROUP* GetCurrentRoom(ZGEOM* object) override
+        {
+            if (!RecordRoomLookups)
+                return ZDllSound::GetCurrentRoom(object);
+            RoomLookups.push_back(object);
+            return RoomResults.at(RoomLookups.size() - 1);
+        }
+        bool RecordRoomLookups = false;
+        std::vector<ZGEOM*> RoomLookups;
+        std::vector<ZGROUP*> RoomResults;
+
+        ZGEOM* PlayerListener = nullptr;
+        ZGEOM* CameraListener = nullptr;
+        bool FreeCam = false;
         int Creates = 0;
         int Lookups = 0;
         int AudioEvents = 0;
@@ -291,6 +330,7 @@ namespace
                 base->m_pExtraGeom = nullptr;
                 base->~ZBaseGeom();
             }
+            BeforeEngineTearDown();
             EngineFixture::TearDown();
             for (const auto& saved : ResolverIds)
                 saved.Resolver->m_MessageID = saved.Id;
@@ -310,6 +350,8 @@ namespace
             RTP::SetSerializationPropertyContext(PreviousSerializationProperty);
         }
 
+        virtual void BeforeEngineTearDown() {}
+
         template <typename T> T* MakeGeom(const char* name)
         {
             auto* base = znew_placement(EngineData().m_pGeomBuffer->AllocBaseGeom());
@@ -324,12 +366,16 @@ namespace
             Geoms.push_back(geom);
             return geom;
         }
-        ZAudio_PlaySound* Event(bool attach = true, const char* alias = "Audio_PlaySound")
+        template <typename T> T* MakeEvent(const char* alias)
         {
             auto* event = ZBaseConRout::GetFactory().Create(alias);
             if (!event) return nullptr;
             Events.push_back(event);
-            auto* result = dynamic_cast<ZAudio_PlaySound*>(event);
+            return dynamic_cast<T*>(event);
+        }
+        ZAudio_PlaySound* Event(bool attach = true, const char* alias = "Audio_PlaySound")
+        {
+            auto* result = MakeEvent<ZAudio_PlaySound>(alias);
             if (result && attach) Host->AttachEvent(*result);
             return result;
         }
@@ -387,6 +433,733 @@ namespace
         const char* PreviousSerializationProperty = nullptr;
         ZDllBase* PreviousSoundDll = nullptr;
     };
+
+    TEST_F(AudioPlaySoundTest, AudioCurrentRoomUsesCameraStateAndNativeRootFallback)
+    {
+        auto* camera = MakeGeom<ZCAMERA>("audio camera");
+        auto* room = MakeGeom<ZROOM>("audio room");
+        auto* ownerRoom = MakeGeom<ZROOM>("audio owner room");
+        Host->BaseGeom()->SetParent(ownerRoom->BaseGeom());
+        camera->BaseGeom()->SetParent(ownerRoom->BaseGeom());
+        camera->m_pCurrentRoom = room;
+        EXPECT_EQ(Sound->GetCurrentRoom(camera), room);
+        EXPECT_EQ(Sound->GetCurrentRoom(Host), ownerRoom);
+        auto* previousRoot = EngineData().m_pRoot;
+        auto* root = MakeGeom<ZROOM>("audio fallback root");
+        EngineData().m_pRoot = root;
+        camera->m_pCurrentRoom = nullptr;
+        EXPECT_EQ(Sound->GetCurrentRoom(camera), root);
+        EXPECT_EQ(Sound->GetCurrentRoom(nullptr), root);
+        EngineData().m_pRoot = previousRoot;
+        camera->CameraCon = 0;
+        EXPECT_FALSE(Sound->ZDllSound::IsListenerFreeCam(camera));
+        camera->CameraCon = 0x2000000;
+        EXPECT_TRUE(Sound->ZDllSound::IsListenerFreeCam(camera));
+        EXPECT_FALSE(Sound->ZDllSound::IsListenerFreeCam(nullptr));
+        EXPECT_FALSE(Sound->ZDllSound::IsListenerFreeCam(Host));
+    }
+
+    TEST_F(AudioPlaySoundTest, AudioListenerRoomPreservesVirtualFreeCameraDoubleLookup)
+    {
+        auto* room = MakeGeom<ZROOM>("listener room");
+        auto* outerRoom = MakeGeom<ZROOM>("outer listener room");
+        Sound->PlayerListener = Host;
+        Sound->CameraListener = OtherHost;
+        Sound->RecordRoomLookups = true;
+        Sound->RoomResults = {room};
+        EXPECT_EQ(Sound->GetListenerRoom(), room);
+        EXPECT_EQ(Sound->RoomLookups, std::vector<ZGEOM*>({Host}));
+        Sound->RoomLookups.clear();
+        Sound->PlayerListener = nullptr;
+        EXPECT_EQ(Sound->GetListenerRoom(), room);
+        EXPECT_EQ(Sound->RoomLookups, std::vector<ZGEOM*>({OtherHost}));
+        Sound->RoomLookups.clear();
+        Sound->PlayerListener = Host;
+        Sound->FreeCam = true;
+        Sound->RoomResults = {room, outerRoom};
+        EXPECT_EQ(Sound->GetListenerRoom(), outerRoom);
+        EXPECT_EQ(Sound->RoomLookups, std::vector<ZGEOM*>({OtherHost, room}));
+        Sound->RoomLookups.clear();
+        Sound->FreeCam = false;
+        Sound->PlayerListener = Sound->CameraListener = nullptr;
+        Sound->RoomResults = {room};
+        EXPECT_EQ(Sound->GetListenerRoom(), room);
+        EXPECT_EQ(Sound->RoomLookups, std::vector<ZGEOM*>({nullptr}));
+    }
+
+    TEST_F(AudioPlaySoundTest, SIAudioPreservesSpatialPlaybackTimingVolumeAndPoolRelease)
+    {
+        EXPECT_EQ(Audio__Playsound3D(Index(), 0), 0);
+        const auto reference = Audio__Playsound3D(Index(), Host->GetRef());
+        auto* sound = Sound->SRefToPtr(reference);
+        ASSERT_NE(sound, nullptr);
+        EXPECT_EQ(Sound->Owner, Parent);
+        EXPECT_EQ(Sound->Index, static_cast<int>(Index()));
+        EXPECT_EQ(Sound->Direction, Host->BaseGeom()->m_mMat.data);
+        EXPECT_EQ(Sound->Position, Host->BaseGeom()->m_vPos.Get());
+        sound->m_fCreateTime.secs = 1024;
+        sound->m_fLatency = 0.5f;
+        sound->m_fStartOffset = 0.25f;
+        SysInterface().m_fRealTime.secs = 5632;
+        EXPECT_FLOAT_EQ(Audio__Gettimeplayed(reference), 0.25f);
+        Audio__Setvolume(reference, 128.0f);
+        EXPECT_EQ(sound->m_iVolume, 0);
+        Audio__Setvolume(reference, 356.0f);
+        EXPECT_EQ(sound->m_iVolume, 100);
+        Audio__Setsoundobjectautodelete(reference, false);
+        EXPECT_FALSE(sound->HasAutoDelete());
+        Audio__Setsoundobjectautodelete(reference, true);
+        EXPECT_TRUE(sound->HasAutoDelete());
+        SysInterface().m_pSoundDll = nullptr;
+        EXPECT_FLOAT_EQ(Audio__Gettimeplayed(reference), 0.0f);
+        EXPECT_FLOAT_EQ(Audio__Gettimeleft(reference), 0.0f);
+        EXPECT_EQ(Audio__Playsound3D(Index(), Host->GetRef()), 0);
+        SysInterface().m_pSoundDll = Sound;
+        Audio__Stopsound(reference);
+        EXPECT_EQ(Sound->SRefToPtr(reference), nullptr);
+        EXPECT_FLOAT_EQ(Audio__Gettimeplayed(reference), 0.0f);
+        EXPECT_FLOAT_EQ(Audio__Gettimeleft(reference), 0.0f);
+        Audio__Stopsound(reference);
+    }
+
+    class ScriptSpeechActor final : public Hitman::ZHM3Actor
+    {
+    public:
+        using ZHM3Actor::ZHM3Actor;
+        int32_t HeadBoneIndex() const override { return 0; }
+        bool GetIKBoneMatPos(int, ZMat3x3& matrix, ZVector3& position) const override
+        {
+            matrix.Reset();
+            position = {0.0f, 0.0f, 0.0f};
+            return true;
+        }
+        void SendCommand(ZMSGID, void*, ZGEOM*) override {}
+        SREF PlaySpeechResourceWithFilter(uint32_t index, int event, float actor, float global, float repeat) override
+        {
+            ++Calls;
+            Index = index;
+            Event = event;
+            ActorInterval = actor;
+            GlobalInterval = global;
+            RepeatInterval = repeat;
+            EventsAtSpeech = Audio->AudioEvents;
+            return 0;
+        }
+        PlaySoundDll* Audio = nullptr;
+        int Calls = 0;
+        uint32_t Index = 0;
+        int Event = -1;
+        float ActorInterval = -1.0f;
+        float GlobalInterval = -1.0f;
+        float RepeatInterval = -1.0f;
+        int EventsAtSpeech = -1;
+    };
+
+    class ScriptSpeechGraph final : public ZSoundGraph
+    {
+    public:
+        bool TestRooms(uint32_t first, uint32_t second, bool open) override
+        {
+            ++Calls;
+            First = first;
+            Second = second;
+            TestOpen = open;
+            return Audible;
+        }
+        bool Audible = true;
+        int Calls = 0;
+        uint32_t First = 0;
+        uint32_t Second = 0;
+        bool TestOpen = true;
+    };
+
+    struct AudioVoiceMaterialData
+    {
+        BS_Runtime::SRoot Root{};
+        BS_Runtime::ZArray<BS_Runtime::SMaterialDef> Materials{};
+        BS_Runtime::ZArray<BS_Runtime::SPropertyDef> Properties{};
+        BS_Runtime::ZArray<BS_Runtime::SEnumDef> Enums{};
+        BS_Runtime::ZStringDB Strings{};
+        BS_Runtime::ZStream Data{};
+
+        AudioVoiceMaterialData()
+        {
+            Root.m_MaterialDefinition.Offset = offsetof(AudioVoiceMaterialData, Materials);
+            Root.m_PropertyDefinition.Offset = offsetof(AudioVoiceMaterialData, Properties);
+            Root.m_EnumDefinition.Offset = offsetof(AudioVoiceMaterialData, Enums);
+            Root.m_StringDB.Offset = offsetof(AudioVoiceMaterialData, Strings);
+            Root.m_MaterialData.Offset = offsetof(AudioVoiceMaterialData, Data);
+        }
+    };
+
+    class AudioVoiceScriptTest : public AudioPlaySoundTest
+    {
+    protected:
+        void SetUp() override
+        {
+            PreviousGame = g_pGameData;
+            PreviousActorStaticAnims = Hitman::ZHM3Actor::bInitializedStaticAnimsZHM3Actor;
+            PreviousHandsStaticAnims = ZLNKWHANDS::bInitializedStaticAnimsZLNKWHANDS;
+            PreviousSpeechTime = Hitman::ZHM3Actor::m_TimeOfLastAnyActorSpeech;
+            PreviousMaterialDatabase = BS_Runtime::ZMaterialDescriptionDB::m_Instance;
+            PreviousSoundContact = ZLNKWHANDS::m_MaterialProperty_SoundContact;
+            PreviousSoundMaterial = ZLNKWHANDS::m_MaterialProperty_SoundMaterial;
+            AudioPlaySoundTest::SetUp();
+            PreviousConfiguration = SysInterface().m_pConfiguration;
+            {
+                struct RestoreConfigInit
+                {
+                    bool Previous = CConfiguration::m_bInitConfig;
+                    ~RestoreConfigInit() { CConfiguration::m_bInitConfig = Previous; }
+                } restore;
+                CConfiguration::m_bInitConfig = false;
+                Configuration = ZUniMemory::New<CConfiguration>();
+            }
+            ASSERT_NE(Configuration, nullptr);
+            SysInterface().m_pConfiguration = Configuration;
+            ASSERT_EQ(SysInterface().GetConfiguration(), Configuration);
+            SysInterface().m_bUseGameController = false;
+            Materials.Init(reinterpret_cast<uint8_t*>(&MaterialData));
+            BS_Runtime::ZMaterialDescriptionDB::m_Instance = &Materials;
+            ASSERT_EQ(&BS_Runtime::ZMaterialDescriptionDB::Instance(), &Materials);
+            // ZHM3GameData -> ZDefaultOptions needs configuration even in headless tests (PC 0x56A310).
+            Game = ZUniMemory::New<Hitman::ZHM3GameData>();
+            Game->m_pTotalWeaponPrims = Game->m_pUsedWeaponPrims = Game->m_pBigWeaponPrims = nullptr;
+            Hero = MakeGeom<Hitman::ZHitman3>("voice player");
+            Hero->ZIKLNKOBJ::CreateActionDispatcher();
+            Hero->m_CurrentStatus = 0;
+            Console = static_cast<Hitman::ZHitman3ControlConsoleStrafe*>(Hero->m_pControlConsoleStrafe);
+            auto* room = MakeGeom<ZROOM>("voice event room");
+            room->m_lRoomControl = 0;
+            room->BaseGeom()->SetParent(Grandparent->BaseGeom());
+            Parent->BaseGeom()->SetParent(room->BaseGeom());
+            Actor = MakeGeom<ScriptSpeechActor>("script speaker");
+            Actor->ZIKLNKOBJ::CreateActionDispatcher();
+            Actor->BaseGeom()->SetParent(Parent->BaseGeom());
+            Actor->BaseGeom()->m_lControl &= ~(ZCDYNAMIC | ZCHASDYNAMICPARENT);
+            Actor->Audio = Sound;
+            Actor->m_SoundDef.m_iSoundDefinitionIndex = Bank.Offset(&Bank.VoiceDefinition);
+            Actor->m_ExtraFlags.m_bInContainer = false;
+            Actor->BaseGeom()->m_vCen = {0.0f, 0.0f, 0.0f};
+            Host->BaseGeom()->m_vCen = {0.0f, 0.0f, 0.0f};
+            Level = ZUniMemory::New<Hitman::ZHM3LevelControl>();
+            // The base has no producer; native level controllers install derived rout metadata.
+            Level->InitBaseConRout(&Hitman::ZHM3LevelControlM13::ZHM3LevelControlM13_Producer.m_Data);
+            Sound->CameraListener = Host;
+        }
+        void BeforeEngineTearDown() override
+        {
+            ZUniMemory::Delete(Console);
+            if (Level)
+                Level->End();
+            ZUniMemory::Delete(Level);
+            ZUniMemory::Delete(Game);
+            g_pGameData = PreviousGame;
+            SysInterface().m_pConfiguration = PreviousConfiguration;
+            ZUniMemory::Delete(Configuration);
+            Hitman::ZHM3Actor::bInitializedStaticAnimsZHM3Actor = PreviousActorStaticAnims;
+            ZLNKWHANDS::bInitializedStaticAnimsZLNKWHANDS = PreviousHandsStaticAnims;
+            Hitman::ZHM3Actor::m_TimeOfLastAnyActorSpeech = PreviousSpeechTime;
+            BS_Runtime::ZMaterialDescriptionDB::m_Instance = PreviousMaterialDatabase;
+            ZLNKWHANDS::m_MaterialProperty_SoundContact = PreviousSoundContact;
+            ZLNKWHANDS::m_MaterialProperty_SoundMaterial = PreviousSoundMaterial;
+        }
+        Hitman::ZHM3GameData* Game = nullptr;
+        Hitman::ZHM3LevelControl* Level = nullptr;
+        Hitman::ZHitman3* Hero = nullptr;
+        Hitman::ZHitman3ControlConsoleStrafe* Console = nullptr;
+        ScriptSpeechActor* Actor = nullptr;
+        ZGameData* PreviousGame = nullptr;
+        CConfiguration* Configuration = nullptr;
+        CConfiguration* PreviousConfiguration = nullptr;
+        AudioVoiceMaterialData MaterialData;
+        BS_Runtime::ZMaterialDescriptionDB Materials;
+        BS_Runtime::ZMaterialDescriptionDB* PreviousMaterialDatabase = nullptr;
+        decltype(ZLNKWHANDS::m_MaterialProperty_SoundContact) PreviousSoundContact{};
+        decltype(ZLNKWHANDS::m_MaterialProperty_SoundMaterial) PreviousSoundMaterial{};
+        bool PreviousActorStaticAnims = false;
+        bool PreviousHandsStaticAnims = false;
+        float PreviousSpeechTime = 0.0f;
+    };
+
+    TEST_F(AudioVoiceScriptTest, NativeSpeechFilterUsesFrameTimeHistoryAndRejectsWithoutChangingPitchOrCooldowns)
+    {
+        auto* dialog = MakeEvent<Hitman::ZHM3DialogControl>("DialogControl");
+        ASSERT_NE(dialog, nullptr);
+        dialog->Init();
+        ZMessageResolver::ResolveAll();
+        Actor->m_fActorPitch = 120.0f;
+        SysInterface().FrameTime.secs = 100 * 1024;
+        const auto first = Actor->ZHM3Actor::PlaySpeechResourceWithFilter(Index(), 0, 2.0f, 3.0f, 5.0f);
+        auto* sound = Sound->SRefToPtr(first);
+        ASSERT_NE(sound, nullptr);
+        EXPECT_EQ(sound->m_lPitch, 120);
+        EXPECT_FLOAT_EQ(sound->m_fLPCutOffFreq, 0.0f);
+        EXPECT_FLOAT_EQ(sound->m_fInnerConeAngle, 360.0f);
+        EXPECT_FLOAT_EQ(sound->m_fOuterConeAngle, 360.0f);
+        EXPECT_EQ(sound->m_eSourceType, ZSoundObject::SOURCE_3D);
+        EXPECT_EQ(sound->m_rSound, static_cast<int>(Index()));
+        EXPECT_EQ(dialog->GetLastTimeOfSpeech(Index()), 100 * 1024);
+        EXPECT_FLOAT_EQ(Actor->m_fTimeSinceLastOneliner, 100.0f);
+        EXPECT_FLOAT_EQ(Hitman::ZHM3Actor::m_TimeOfLastAnyActorSpeech, 100.0f);
+        const int creates = Sound->Creates;
+        EXPECT_EQ(Actor->ZHM3Actor::PlaySpeechResourceWithFilter(Index(), 0, 0.0f, 0.0f, 0.0f), 0u);
+        EXPECT_EQ(Sound->Creates, creates);
+        Audio__Stopsound(first);
+        SysInterface().FrameTime.secs = 101 * 1024;
+        EXPECT_EQ(Actor->ZHM3Actor::PlaySpeechResourceWithFilter(Index(), 0, 2.0f, 3.0f, 5.0f), 0u);
+        SysInterface().FrameTime.secs = 102 * 1024;
+        EXPECT_EQ(Actor->ZHM3Actor::PlaySpeechResourceWithFilter(Index(), 0, 2.0f, 3.0f, 5.0f), 0u);
+        EXPECT_EQ(Sound->Creates, creates);
+        SysInterface().FrameTime.secs = 103 * 1024;
+        const auto rejected = Actor->ZHM3Actor::PlaySpeechResourceWithFilter(Index(), 0, 2.0f, 3.0f, 5.0f);
+        EXPECT_NE(rejected, 0u);
+        EXPECT_EQ(Sound->SRefToPtr(rejected), nullptr);
+        EXPECT_EQ(Sound->Creates, creates + 1);
+        EXPECT_EQ(dialog->GetLastTimeOfSpeech(Index()), 100 * 1024);
+        EXPECT_FLOAT_EQ(Actor->m_fTimeSinceLastOneliner, 100.0f);
+        EXPECT_FLOAT_EQ(Hitman::ZHM3Actor::m_TimeOfLastAnyActorSpeech, 100.0f);
+        SysInterface().FrameTime.secs = 105 * 1024;
+        const auto accepted = Actor->ZHM3Actor::PlaySpeechResourceWithFilter(Index(), 0, 2.0f, 3.0f, 5.0f);
+        ASSERT_NE(Sound->SRefToPtr(accepted), nullptr);
+        EXPECT_EQ(dialog->GetLastTimeOfSpeech(Index()), 105 * 1024);
+        EXPECT_FLOAT_EQ(Actor->m_fTimeSinceLastOneliner, 105.0f);
+        EXPECT_FLOAT_EQ(Hitman::ZHM3Actor::m_TimeOfLastAnyActorSpeech, 105.0f);
+        EXPECT_EQ(Sound->SRefToPtr(accepted)->m_lPitch, 120);
+    }
+
+    TEST_F(AudioVoiceScriptTest, NativeSpeechFilterWithoutDialogKeepsAllocatedVoiceAndDoesNotUpdateHistoryTimes)
+    {
+        Game->m_DialogControl = nullptr;
+        ZMessageResolver::ResolveAll();
+        SysInterface().FrameTime.secs = 100 * 1024;
+        Actor->m_fActorPitch = -240.0f;
+        const float before = Actor->m_fTimeSinceLastOneliner;
+        const float globalBefore = Hitman::ZHM3Actor::m_TimeOfLastAnyActorSpeech;
+        EXPECT_EQ(Actor->ZHM3Actor::PlaySpeechResourceWithFilter(Index(), 0, 0.0f, 0.0f, 0.0f), 0u);
+        auto* sound = Sound->SRefToPtr(Actor->m_rSpeechSound);
+        ASSERT_NE(sound, nullptr);
+        EXPECT_EQ(sound->m_lPitch, -240);
+        EXPECT_FLOAT_EQ(Actor->m_fTimeSinceLastOneliner, before);
+        EXPECT_FLOAT_EQ(Hitman::ZHM3Actor::m_TimeOfLastAnyActorSpeech, globalBefore);
+    }
+
+    TEST_F(AudioVoiceScriptTest, AllSeventySpeechTypesUsePCIntervalsAndDefinitionBeforeVirtualDispatch)
+    {
+        // Exact 70-byte native selector at PC 0x6A834C, not a copy of the C++ switch.
+        const unsigned char selector[] =
+            "\x00\x01\x00\x02\x03\x04\x04\x04\x04\x04\x04\x04\x04\x04\x04\x04"
+            "\x04\x04\x04\x04\x04\x04\x04\x05\x05\x05\x05\x04\x04\x04\x04\x04"
+            "\x04\x00\x00\x05\x05\x05\x04\x04\x04\x04\x04\x04\x04\x04\x00\x00"
+            "\x05\x05\x05\x05\x05\x05\x05\x05\x05\x04\x06\x00\x00\x04\x04\x04"
+            "\x04\x04\x07\x07\x07\x07";
+        static_assert(sizeof(selector) == 71);
+        const float actorIntervals[] = {2, 0, 180, 15, 30, 5, 120};
+        const float globalIntervals[] = {0, 0, 2, 0.5f, 1, 0, 1};
+        const float repeatIntervals[] = {0, 0, 30, 5, 3, 0, 5};
+        for (int type = 0; type < 70; ++type)
+        {
+            SCOPED_TRACE(type);
+            Actor->Calls = 0;
+            const int before = Sound->AudioEvents;
+            Zhm3Actor__Playactorspeech(Actor->GetRef(), static_cast<eAudioType>(type), eAudioEvent_SHOT);
+            EXPECT_EQ(Sound->AudioEvents, before + 1);
+            const int group = selector[type];
+            ASSERT_EQ(Actor->Calls, group == 7 ? 0 : 1);
+            if (group == 7) continue;
+            EXPECT_EQ(Actor->Index, Bank.VoiceEntries[type]);
+            EXPECT_EQ(Actor->Event, 0);
+            EXPECT_EQ(Actor->EventsAtSpeech, before + 1);
+            EXPECT_FLOAT_EQ(Actor->ActorInterval, actorIntervals[group]);
+            EXPECT_FLOAT_EQ(Actor->GlobalInterval, globalIntervals[group]);
+            EXPECT_FLOAT_EQ(Actor->RepeatInterval, repeatIntervals[group]);
+        }
+    }
+
+    TEST_F(AudioVoiceScriptTest, SpeechGatesPreserveEventOrderingAndNoEventMeansNoNotification)
+    {
+        SysInterface().m_pSoundDll = nullptr;
+        Zhm3Actor__Playactorspeech(Actor->GetRef(), eAudioType_PAIN, eAudioEvent_PAIN);
+        SysInterface().m_pSoundDll = Sound;
+        Zhm3Actor__Playactorspeech(0, eAudioType_PAIN, eAudioEvent_PAIN);
+        Hero->m_CurrentStatus = 0x40000;
+        Zhm3Actor__Playactorspeech(Actor->GetRef(), eAudioType_PAIN, eAudioEvent_PAIN);
+        Hero->m_CurrentStatus = 0;
+        Actor->m_ExtraFlags.m_bInContainer = true;
+        Zhm3Actor__Playactorspeech(Actor->GetRef(), eAudioType_PAIN, eAudioEvent_PAIN);
+        Actor->m_ExtraFlags.m_bInContainer = false;
+        EXPECT_EQ(Actor->Calls, 0);
+        EXPECT_EQ(Sound->AudioEvents, 0);
+        Game->m_LevelControl = nullptr;
+        Zhm3Actor__Playactorspeech(Actor->GetRef(), eAudioType_PAIN, eAudioEvent_PAIN);
+        EXPECT_EQ(Actor->Calls, 0);
+        EXPECT_EQ(Sound->AudioEvents, 1);
+        Game->m_LevelControl = Level;
+        for (int type : {-1, 70, 256})
+            Zhm3Actor__Playactorspeech(Actor->GetRef(), static_cast<eAudioType>(type), eAudioEvent_NONE);
+        EXPECT_EQ(Actor->Calls, 0);
+        Actor->m_SoundDef.m_iSoundDefinitionIndex = 0;
+        Zhm3Actor__Playactorspeech(Actor->GetRef(), eAudioType_DIE, eAudioEvent_NONE);
+        ASSERT_EQ(Actor->Calls, 1);
+        EXPECT_EQ(Actor->Index, 0u);
+        EXPECT_EQ(Sound->AudioEvents, 1);
+    }
+
+    TEST_F(AudioVoiceScriptTest, IdleSpeechUsesGraphAndStrictCameraDistanceNotPlayerDistance)
+    {
+        auto* listenerRoom = MakeGeom<ZROOM>("idle listener room");
+        auto* actorRoom = MakeGeom<ZROOM>("idle speaker room");
+        listenerRoom->m_lSoundGraphId = 17;
+        actorRoom->m_lSoundGraphId = 29;
+        OtherHost->BaseGeom()->SetParent(listenerRoom->BaseGeom());
+        Actor->BaseGeom()->SetParent(actorRoom->BaseGeom());
+        Sound->PlayerListener = OtherHost;
+        OtherHost->BaseGeom()->m_vPos = {9000.0f, 0.0f, 0.0f};
+        auto* graph = ZUniMemory::New<ScriptSpeechGraph>();
+        Sound->m_pSoundGraph = graph;
+        Zhm3Actor__Playactorspeech(Actor->GetRef(), eAudioType_IDLE, eAudioEvent_NONE);
+        EXPECT_EQ(Actor->Calls, 1);
+        EXPECT_EQ(graph->First, 17u);
+        EXPECT_EQ(graph->Second, 29u);
+        EXPECT_FALSE(graph->TestOpen);
+        Host->BaseGeom()->m_vPos = {3000.0f, 0.0f, 0.0f};
+        Zhm3Actor__Playactorspeech(Actor->GetRef(), eAudioType_IDLE, eAudioEvent_NONE);
+        EXPECT_EQ(Actor->Calls, 1);
+        Host->BaseGeom()->m_vPos = {2999.0f, 0.0f, 0.0f};
+        graph->Audible = false;
+        Zhm3Actor__Playactorspeech(Actor->GetRef(), eAudioType_IDLE, eAudioEvent_NONE);
+        EXPECT_EQ(Actor->Calls, 1);
+        graph->Audible = true;
+        Host->BaseGeom()->m_vPos = {std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f};
+        Zhm3Actor__Playactorspeech(Actor->GetRef(), eAudioType_IDLE, eAudioEvent_NONE);
+        EXPECT_EQ(Actor->Calls, 1);
+        Host->BaseGeom()->m_vPos = {2999.0f, 0.0f, 0.0f};
+        Zhm3Actor__Playactorspeech(Actor->GetRef(), eAudioType_IDLE, eAudioEvent_NONE);
+        EXPECT_EQ(Actor->Calls, 2);
+        EXPECT_EQ(graph->Calls, 5);
+        Sound->m_pSoundGraph = nullptr;
+        ZUniMemory::Delete(graph);
+        Zhm3Actor__Playactorspeech(Actor->GetRef(), eAudioType_IDLE, eAudioEvent_NONE);
+        EXPECT_EQ(Actor->Calls, 3);
+    }
+
+    TEST_F(AudioPlaySoundTest, SoundVolumetricRandomAliasesAndVirtualScalePropertiesLoadWithNativeFilter)
+    {
+        static_assert(sizeof(ZSoundVolumetricRandom) == 0x70);
+        static_assert(std::is_base_of_v<CBaseEvent<ZSNDOBJ>, ZSoundVolumetricRandom>);
+        EXPECT_EQ(offsetof(ZSoundVolumetricRandom, m_mMat), 0x30u);
+        EXPECT_EQ(offsetof(ZSoundVolumetricRandom, m_vPos), 0x54u);
+        EXPECT_EQ(offsetof(ZSoundVolumetricRandom, m_bPending), 0x60u);
+        EXPECT_EQ(offsetof(ZSoundVolumetricRandom, m_fScaleX), 0x64u);
+        EXPECT_EQ(offsetof(ZSoundVolumetricRandom, m_fScaleY), 0x68u);
+        EXPECT_EQ(offsetof(ZSoundVolumetricRandom, m_fScaleZ), 0x6Cu);
+        for (const char* alias : {"SoundVolumetricRandom", "ZSNDOBJ_SoundVolumetricRandom"})
+        {
+            SCOPED_TRACE(alias);
+            const auto* registration = ZBaseConRout::GetFactory().Find(alias);
+            ASSERT_NE(registration, nullptr);
+            EXPECT_STREQ(registration->ClassInfoName(), "ZSNDOBJ_SoundVolumetricRandom");
+            EXPECT_STREQ(registration->RoutName(), "SoundVolumetricRandom");
+            EXPECT_STREQ(registration->m_szGeomName, "ZSNDOBJ");
+            EXPECT_EQ(registration->Size(), 112u);
+            EXPECT_EQ(registration->RoutCases(), 16u);
+            EXPECT_EQ(registration->m_lPrio, 0);
+            auto* event = MakeEvent<ZSoundVolumetricRandom>(alias);
+            ASSERT_NE(event, nullptr);
+            EXPECT_EQ(event->m_lRoutCases, 16u);
+            EXPECT_EQ(event->m_lEventAllocSize, 112u / 4);
+            const auto& info = event->GetProperties();
+            EXPECT_EQ(&info, &ZSoundVolumetricRandom::Info);
+            EXPECT_EQ(info.Name, nullptr);
+            EXPECT_EQ(info.Super, &ZEventBase::Info);
+            auto* node = info.First;
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                ASSERT_NE(node, nullptr);
+                EXPECT_EQ(node->m_Name, nullptr);
+                EXPECT_EQ(node->m_Filter, 3u);
+                auto* property = reinterpret_cast<RTP::ZVirtualProperty<float>*>(node);
+                EXPECT_EQ(property->m_VirtualTable, &RTP::VirtualTables::Virtual_float);
+                node = node->m_Next;
+            }
+            EXPECT_EQ(node, nullptr);
+
+            event->SetScaleX(1.0f);
+            event->SetScaleY(2.0f);
+            event->SetScaleZ(3.0f);
+            PlaySoundStream<false> skipped(ISerializerStream::CONTENT_SimpleRepack);
+            event->LoadObject(skipped);
+            EXPECT_TRUE(skipped.Names.empty());
+            EXPECT_FLOAT_EQ(event->m_fScaleX, 1.0f);
+            EXPECT_FLOAT_EQ(event->m_fScaleY, 2.0f);
+            EXPECT_FLOAT_EQ(event->m_fScaleZ, 3.0f);
+            PlaySoundStream<false> input(ISerializerStream::CONTENT_LevelFile);
+            input.Numbers = {4.0, -6.0, 8.0};
+            event->LoadObject(input);
+            float x = 0.0f, y = 0.0f, z = 0.0f;
+            event->GetScaleX(x);
+            event->GetScaleY(y);
+            event->GetScaleZ(z);
+            EXPECT_FLOAT_EQ(x, 4.0f);
+            EXPECT_FLOAT_EQ(y, -6.0f);
+            EXPECT_FLOAT_EQ(z, 8.0f);
+            EXPECT_EQ(input.NumberCursor, 3u);
+            EXPECT_EQ(input.Names, (std::vector<std::string>{"<anonymous>", "<anonymous>", "<anonymous>"}));
+            EXPECT_EQ(input.Types, (std::vector<ISerializerStream::EPropertyType>{
+                ISerializerStream::PT_Float32, ISerializerStream::PT_Float32, ISerializerStream::PT_Float32}));
+            EXPECT_EQ(input.Footers, input.Types);
+        }
+    }
+
+    TEST_F(AudioPlaySoundTest, SoundVolumetricRandomWithoutDllReturnsBeforeAccessingOwner)
+    {
+        auto* event = MakeEvent<ZSoundVolumetricRandom>("SoundVolumetricRandom");
+        ASSERT_NE(event, nullptr);
+        ASSERT_EQ(event->m_pBaseGeom, nullptr);
+        SysInterface().m_pSoundDll = nullptr;
+        for (bool pending : {false, true})
+        {
+            event->m_bPending = pending;
+            event->FrameUpdate();
+            EXPECT_EQ(event->m_bPending, pending);
+        }
+        EXPECT_EQ(Sound->Lookups, 0);
+        EXPECT_EQ(Sound->Creates, 0);
+    }
+
+    TEST_F(AudioPlaySoundTest, SoundVolumetricRandomMovesOnceAndPlayingRearmsForInactiveOrFlag40)
+    {
+        auto* owner = MakeGeom<ZSNDOBJ>("volumetric random owner");
+        auto* base = owner->BaseGeom();
+        base->m_mMat.Get()[0] = -1.0f;
+        base->m_mMat.Get()[4] = -1.0f;
+        base->m_vPos = {10.0f, 20.0f, 30.0f};
+        ZMat3x3 cachedMatrix;
+        ZVector3 cachedPosition;
+        owner->GetRootTM(cachedMatrix, cachedPosition);
+        auto* event = MakeEvent<ZSoundVolumetricRandom>("SoundVolumetricRandom");
+        ASSERT_NE(event, nullptr);
+        owner->AttachEvent(*event);
+        event->SetScaleX(4.0f);
+        event->SetScaleY(-6.0f);
+        event->SetScaleZ(8.0f);
+        event->m_bPending = false;
+        event->Init();
+        EXPECT_TRUE(event->m_bPending);
+        ExpectVector(event->m_vPos, 10.0f, 20.0f, 30.0f);
+        for (int i = 0; i < 9; ++i)
+            EXPECT_FLOAT_EQ(event->m_mMat.Get()[i], cachedMatrix.Get()[i]);
+        EXPECT_FLOAT_EQ(event->m_fScaleX, 4.0f);
+        EXPECT_FLOAT_EQ(event->m_fScaleY, -6.0f);
+        EXPECT_FLOAT_EQ(event->m_fScaleZ, 8.0f);
+
+        base->m_vPos = {100.0f, 200.0f, 300.0f};
+        base->m_mMat.Reset();
+        event->FrameUpdate();
+        EXPECT_FALSE(event->m_bPending);
+        const float halfExtents[] = {2.0f, 3.0f, 4.0f};
+        for (int i = 0; i < 3; ++i)
+        {
+            EXPECT_GE(base->m_vPos.Get()[i], cachedPosition.Get()[i] - halfExtents[i]);
+            EXPECT_LE(base->m_vPos.Get()[i], cachedPosition.Get()[i] + halfExtents[i]);
+        }
+        for (int i = 0; i < 9; ++i)
+            EXPECT_FLOAT_EQ(base->m_mMat.Get()[i], cachedMatrix.Get()[i]);
+        base->m_vPos = {100.0f, 200.0f, 300.0f};
+        event->FrameUpdate();
+        EXPECT_FALSE(event->m_bPending);
+        ExpectVector(base->m_vPos, 100.0f, 200.0f, 300.0f);
+
+        auto* object = Sound->AllocateObject();
+        ASSERT_NE(object, nullptr);
+        owner->m_rZSoundRef = object->m_lKey;
+        ASSERT_EQ(owner->GetSoundObject(), object);
+        event->SetScaleX(0.0f);
+        event->SetScaleY(0.0f);
+        event->SetScaleZ(0.0f);
+        for (bool flaggedPlaying : {false, true})
+        {
+            SCOPED_TRACE(flaggedPlaying);
+            object->m_lSoundFlags = 0;
+            object->m_eState = STATE_PLAYING;
+            event->FrameUpdate();
+            EXPECT_TRUE(event->m_bPending);
+            ExpectVector(base->m_vPos, 100.0f, 200.0f, 300.0f);
+            event->FrameUpdate();
+            EXPECT_TRUE(event->m_bPending);
+            ExpectVector(base->m_vPos, 100.0f, 200.0f, 300.0f);
+
+            object->m_eState = flaggedPlaying ? STATE_PLAYING : STATE_STOPPED;
+            object->m_lSoundFlags = flaggedPlaying ? 0x40u : 0u;
+            base->m_mMat.Reset();
+            event->FrameUpdate();
+            EXPECT_FALSE(event->m_bPending);
+            ExpectVector(base->m_vPos, 10.0f, 20.0f, 30.0f);
+            for (int i = 0; i < 9; ++i)
+                EXPECT_FLOAT_EQ(base->m_mMat.Get()[i], cachedMatrix.Get()[i]);
+            EXPECT_EQ(object->m_eState, flaggedPlaying ? STATE_PLAYING : STATE_STOPPED);
+            EXPECT_EQ(object->m_lSoundFlags, flaggedPlaying ? 0x40u : 0u);
+            EXPECT_EQ(owner->m_rZSoundRef, object->m_lKey);
+            base->m_vPos = {100.0f, 200.0f, 300.0f};
+            event->FrameUpdate();
+            EXPECT_FALSE(event->m_bPending);
+            ExpectVector(base->m_vPos, 100.0f, 200.0f, 300.0f);
+        }
+        EXPECT_EQ(Sound->Creates, 0);
+    }
+
+    TEST_F(AudioPlaySoundTest, SoundSplineAliasesHaveNativeMetadataAndConstructorDefaults)
+    {
+        for (const char* alias : {"SoundSpline", "ZSNDOBJ_SoundSpline"})
+        {
+            SCOPED_TRACE(alias);
+            const auto* registration = ZBaseConRout::GetFactory().Find(alias);
+            ASSERT_NE(registration, nullptr);
+            EXPECT_STREQ(registration->ClassInfoName(), "ZSNDOBJ_SoundSpline");
+            EXPECT_STREQ(registration->RoutName(), "SoundSpline");
+            EXPECT_STREQ(registration->m_szGeomName, "ZSNDOBJ");
+            EXPECT_EQ(registration->Size(), 136u);
+            EXPECT_EQ(registration->RoutCases(), 16u);
+            auto* event = MakeEvent<ZSoundSpline>(alias);
+            ASSERT_NE(event, nullptr);
+            EXPECT_EQ(event->m_lRoutCases, 16u);
+            EXPECT_EQ(event->m_lEventAllocSize, 136u / 4);
+            EXPECT_EQ(ZEventBase::RefToPtr(event->GetRef()), event);
+            EXPECT_EQ(event->m_pSamples, nullptr);
+            EXPECT_TRUE(event->m_bApplyVolume);
+            EXPECT_FLOAT_EQ(event->m_fVolume, 0.0f);
+            EXPECT_FLOAT_EQ(event->m_fPan, 0.0f);
+            for (auto word : event->m_ZeroedStorage) EXPECT_EQ(word, 0u);
+        }
+    }
+
+    TEST_F(AudioPlaySoundTest, SoundSplinePropertiesHaveFiveAnonymousNativeFields)
+    {
+        auto* event = MakeEvent<ZSoundSpline>("SoundSpline");
+        ASSERT_NE(event, nullptr);
+        const auto& info = event->GetProperties();
+        EXPECT_EQ(&info, &ZSoundSpline::Info);
+        EXPECT_EQ(info.Name, nullptr);
+        EXPECT_EQ(info.Super, &ZEventBase::Info);
+        auto* splines = reinterpret_cast<RTP::ZDataProperty<REFTAB>*>(info.First);
+        ASSERT_NE(splines, nullptr);
+        EXPECT_EQ(splines->m_VirtualTable, &RTP::VirtualTables::Data_REFTAB);
+        EXPECT_EQ(splines->m_Node.m_Name, nullptr);
+        EXPECT_EQ(splines->m_Node.m_Filter, 3u);
+        EXPECT_EQ(reinterpret_cast<uintptr_t>(splines->m_Offset), 0x5Cu - 4);
+        auto* serializable = reinterpret_cast<unsigned char*>(static_cast<ZSerializableBase*>(event));
+        EXPECT_EQ(serializable + reinterpret_cast<uintptr_t>(splines->m_Offset),
+            reinterpret_cast<unsigned char*>(&event->m_Splines));
+        auto* node = splines->m_Node.m_Next;
+        for (uintptr_t offset : {0x78u, 0x7Cu, 0x80u, 0x84u})
+        {
+            ASSERT_NE(node, nullptr);
+            auto* property = reinterpret_cast<RTP::ZDataProperty<float>*>(node);
+            EXPECT_EQ(node->m_Name, nullptr);
+            EXPECT_EQ(node->m_Filter, 3u);
+            EXPECT_EQ(property->m_VirtualTable, &RTP::VirtualTables::Data_float);
+            EXPECT_EQ(reinterpret_cast<uintptr_t>(property->m_Offset), offset - 4);
+            EXPECT_EQ(serializable + reinterpret_cast<uintptr_t>(property->m_Offset),
+                reinterpret_cast<unsigned char*>(event) + offset);
+            node = node->m_Next;
+        }
+        EXPECT_EQ(node, nullptr);
+    }
+
+    TEST_F(AudioPlaySoundTest, SoundSplinePostInitNormalizesAuthoredValuesAndOnlyConverts3dSource)
+    {
+        auto* proxy = MakeGeom<ZSNDOBJ>("sound spline owner");
+        proxy->BaseGeom()->SetParent(Parent->BaseGeom());
+        proxy->m_rZSoundRef = Sound->AddSound3d(Parent, Index(), nullptr, nullptr);
+        auto* object = proxy->GetSoundObject();
+        ASSERT_NE(object, nullptr);
+        auto* event = MakeEvent<ZSoundSpline>("SoundSpline");
+        ASSERT_NE(event, nullptr);
+        proxy->AttachEvent(*event);
+        for (float invalid : {0.0f, -2.0f})
+        {
+            event->m_fSampleSpacing = invalid;
+            event->m_fAttenuationFactor = invalid;
+            event->m_fPanFactor = -3.0f;
+            event->m_fMaxDistance = 7.0f;
+            object->SetSourceType(ZSoundObject::SOURCE_3D);
+            event->PostInit();
+            EXPECT_FLOAT_EQ(event->m_fSampleSpacing, 1.0f);
+            EXPECT_FLOAT_EQ(event->m_fAttenuationFactor, 1.0f);
+            EXPECT_FLOAT_EQ(event->m_fPanFactor, 3.0f);
+            EXPECT_FLOAT_EQ(event->m_fMaxDistance, 7.0f);
+            EXPECT_FLOAT_EQ(event->m_fRadius, 50.0f);
+            EXPECT_EQ(object->GetSourceType(), ZSoundObject::SOURCE_2D_PURE);
+        }
+        event->m_fSampleSpacing = 2.0f;
+        event->m_fAttenuationFactor = 4.0f;
+        event->m_fPanFactor = 0.0f;
+        object->SetSourceType(ZSoundObject::SOURCE_2D);
+        event->PostInit();
+        EXPECT_FLOAT_EQ(event->m_fSampleSpacing, 2.0f);
+        EXPECT_FLOAT_EQ(event->m_fAttenuationFactor, 4.0f);
+        EXPECT_FLOAT_EQ(event->m_fPanFactor, 0.0f);
+        EXPECT_FLOAT_EQ(event->m_fRadius, 100.0f);
+        EXPECT_EQ(object->GetSourceType(), ZSoundObject::SOURCE_2D);
+    }
+
+    TEST_F(AudioPlaySoundTest, SoundSplineFrameUpdateSilencesAttenuatesAndPreservesLowerPlayingVolume)
+    {
+        auto* proxy = MakeGeom<ZSNDOBJ>("sound spline owner");
+        proxy->BaseGeom()->SetParent(Parent->BaseGeom());
+        proxy->m_rZSoundRef = Sound->AddSound3d(Parent, Index(), nullptr, nullptr);
+        auto* object = proxy->GetSoundObject();
+        ASSERT_NE(object, nullptr);
+        object->m_fMaxDist = 10000.0f;
+        ASSERT_TRUE(object->IsPlaying());
+        auto* event = MakeEvent<ZSoundSpline>("SoundSpline");
+        ASSERT_NE(event, nullptr);
+        proxy->AttachEvent(*event);
+        event->m_fSampleSpacing = 1.0f;
+        event->m_fAttenuationFactor = 1.0f;
+        event->m_fPanFactor = 1.0f;
+        event->m_fMaxDistance = 0.0f;
+        event->PostInit();
+        Sound->PlayerListener = Host;
+        Sound->CameraListener = OtherHost;
+        Host->BaseGeom()->m_vPos = {100.0f, 200.0f, 300.0f};
+        OtherHost->BaseGeom()->m_vPos = {100.0f, 200.0f, 300.0f};
+        event->m_lSampleCount = 0;
+        object->SetVolumeAttenuation(0.75f);
+        object->SetPan(123);
+        event->FrameUpdate();
+        EXPECT_FLOAT_EQ(object->GetVolumeAttenuation(), 0.0f);
+        EXPECT_EQ(object->GetPan(), 0);
+
+        event->m_pSamples = static_cast<ZVector3*>(ZUniMemory::Allocate(sizeof(ZVector3)));
+        ASSERT_NE(event->m_pSamples, nullptr);
+        event->m_lSampleCount = 1;
+        event->m_pSamples[0] = {100.0f, 200.0f, 325.0f};
+        event->FrameUpdate();
+        EXPECT_TRUE(event->m_bApplyVolume);
+        EXPECT_FLOAT_EQ(event->m_fVolume, 1.0f);
+        EXPECT_FLOAT_EQ(object->GetVolumeAttenuation(), 1.0f);
+        EXPECT_EQ(object->GetPan(), 0);
+
+        Sound->FreeCam = true;
+        event->m_pSamples[0] = {100.0f, 200.0f, 500.0f};
+        event->FrameUpdate();
+        ASSERT_GT(event->m_fVolume, 0.0f);
+        ASSERT_LT(event->m_fVolume, 1.0f);
+        EXPECT_FLOAT_EQ(object->GetVolumeAttenuation(), event->m_fVolume);
+        EXPECT_LT(object->GetPan(), 0);
+        const float lowerVolume = event->m_fVolume * 0.25f;
+        object->SetVolumeAttenuation(lowerVolume);
+        object->SetPan(123);
+        event->FrameUpdate();
+        EXPECT_FALSE(event->m_bApplyVolume);
+        EXPECT_FLOAT_EQ(object->GetVolumeAttenuation(), lowerVolume);
+        EXPECT_EQ(object->GetPan(), static_cast<int>(event->m_fPan));
+        object->m_lSoundFlags &= ~0x4000u;
+        event->FrameUpdate();
+        EXPECT_TRUE(event->m_bApplyVolume);
+        EXPECT_FLOAT_EQ(object->GetVolumeAttenuation(), event->m_fVolume);
+    }
 
     TEST_F(AudioPlaySoundTest, FactoryAliasesHaveNativeMetadataAndEventBufferAllocation)
     {

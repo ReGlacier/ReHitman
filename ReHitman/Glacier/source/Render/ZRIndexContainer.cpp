@@ -74,6 +74,28 @@ namespace Glacier
         }
     }
 
+    void ZRIndexContainer::Create(uint32_t lIndexCount, ZRX86AllocIf* pAllocator, uint32_t lFlags)
+    {
+        // VERIFIED WITH PC AT 0x471C70
+        m_pAllocator = pAllocator;
+        m_lFlags = lFlags;
+        m_lTotalIndexCount = lIndexCount;
+        m_lSubRangeCount = 1;
+        m_pSubRanges = &m_InlineSubRange;
+        m_InlineSubRange.m_lIndexCount = lIndexCount;
+
+        const uint32_t offset = reinterpret_cast<uint32_t>(pAllocator->m_Allocator.Alloc(lIndexCount, true));
+        if (offset == static_cast<uint32_t>(-1))
+        {
+            m_InlineSubRange.m_lIndexOffset = 0;
+            Release();
+        }
+        else
+        {
+            m_InlineSubRange.m_lIndexOffset = offset;
+        }
+    }
+
     void ZRIndexContainer::Release()
     {
         if (m_pSubRanges != nullptr)

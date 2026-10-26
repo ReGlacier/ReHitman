@@ -22,7 +22,16 @@ namespace Hitman
     class ZHitmanWeaponStorage : public Glacier::CBaseEvent<Glacier::ZGEOM>
     {
     public:
+        DECLARE_ROUT_CLASS(ZHitmanWeaponStorage);
+
         enum eBoxType : int32_t { NORMAL = 0, SMUGGLE = 1 };
+
+        ZHitmanWeaponStorage();
+        ~ZHitmanWeaponStorage() override = default;
+        bool PostLoad(Glacier::ISerializerStream& stream) override;
+        const Glacier::RTP::ZPropertyInfo& GetProperties() const override;
+        void Init() override;
+        void Init2() override;
         void EmptyStorage(ZLevelLinking* linking);
         int GetCustomWeaponCount() const;
         bool IsNormalStorage() const;

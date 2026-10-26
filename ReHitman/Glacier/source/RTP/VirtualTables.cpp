@@ -63,6 +63,7 @@ namespace Glacier::RTP
 
         void ExchangeValue(ISerializerStream& stream, const char* name, ZRTString& value);
         void ExchangeValue(ISerializerStream& stream, const char* name, ZGEOMREF& value);
+        void ExchangeValue(ISerializerStream& stream, const char* name, ZGEOM*& value);
         void ExchangeValue(ISerializerStream& stream, const char* name, ZMsg& value);
         void ExchangeValue(ISerializerStream& stream, const char* name, ZAllocMany*& value);
         void ExchangeValue(ISerializerStream& stream, const char* name, ZCOLOR& value);
@@ -134,6 +135,28 @@ namespace Glacier::RTP
             const char* refName = nullptr;
             stream.Exchange(name, refName);
             value.m_Value = g_pEngineData->GetREFByName(refName);
+        }
+
+        void ExchangeValue(ISerializerStream& stream, const char* name, ZGEOM*& value)
+        {
+            // PC 0x6A1E70 / 0x6A2200: geometry pointers use names in level files,
+            // but numeric geometry REFs in saved games, not serializer object REFs.
+            uint32_t reference = 0;
+            if (stream.TestStreamFilter(1u << ISerializerStream::CONTENT_SavedGame))
+            {
+                if (stream.IsSaving() && value)
+                    reference = value->GetRef();
+                stream.Exchange(name, reference);
+            }
+            else
+            {
+                ZASSERT(!stream.IsSaving());
+                const char* geometryName = nullptr;
+                stream.Exchange(name, geometryName);
+                reference = g_pEngineData->GetREFByName(geometryName);
+            }
+            if (stream.IsLoading())
+                value = ZGEOM::RefToPtr(reference);
         }
 
         void ExchangeValue(ISerializerStream& stream, const char* name, ZBaseGeom* (&value)[2])
@@ -284,7 +307,36 @@ namespace Glacier::RTP
 
         void ExchangeValue(ISerializerStream& stream, const char* name, REFTAB& value)
         {
-            stream.ExchangeArray(stream.GetToken(name), &value, 1);
+            if (!stream.TestStreamFilter(1u << ISerializerStream::CONTENT_SavedGame))
+            {
+                stream.ExchangeArray(stream.GetToken(name), &value, 1);
+                return;
+            }
+
+            // PC load 0x6A0200 / save 0x69F8A0: value tables use raw entries,
+            // unlike direct ExchangeReftab calls or the REFTAB* format below.
+            const bool saving = stream.IsSaving();
+            uint32_t count = saving ? static_cast<uint32_t>(value.Count()) : 0;
+            stream.ExchangeContainer(name, count);
+            if (!saving)
+                value.Clear();
+
+            const uint32_t itemBytes = value.Size() * sizeof(uint32_t);
+            if (saving)
+            {
+                RefRun run;
+                value.RunInitNxtRef(&run);
+                while (uint32_t* pItem = value.RunNxtRefPtr(&run))
+                    stream.ExchangeRaw(ZToken::Void, pItem, itemBytes);
+            }
+            else
+            {
+                for (uint32_t i = 0; i < count; ++i)
+                {
+                    uint32_t* pItem = value.Add(0) - 1;
+                    stream.ExchangeRaw(ZToken::Void, pItem, itemBytes);
+                }
+            }
         }
 
         void ExchangeValue(ISerializerStream& stream, const char* name, REFTAB*& value)

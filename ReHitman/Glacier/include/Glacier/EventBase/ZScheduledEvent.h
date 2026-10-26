@@ -34,6 +34,7 @@ namespace Glacier
 
         // methods
         ZScheduledEvent(ZEventBase* pEvent);
+        ~ZScheduledEvent();
         ZScheduledEvent* Fork(ZScheduledEvent* pEvent);
         const uint32_t SetPriority(uint32_t lPriority);
         const uint32_t GetPriority() const;

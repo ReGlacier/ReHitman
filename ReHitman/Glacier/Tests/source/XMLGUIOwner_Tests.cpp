@@ -3,6 +3,7 @@
 #include <Glacier/Action/ZActionManager.h>
 #include <Glacier/Audio/ZDllSound.h>
 #include <Glacier/Audio/ZSDOwner.h>
+#include <Glacier/Audio/ZSoundObjectControllers.h>
 #include <Glacier/Com/CCom.h>
 #include <Glacier/Data/ZGameData.h>
 #include <Glacier/EventBase/ZEventBuffer.h>
@@ -10,6 +11,7 @@
 #include <Glacier/Geom/ZGeomBuffer.h>
 #include <Glacier/Geom/ZGeomEventList.h>
 #include <Glacier/Geom/ZGROUP.h>
+#include <Glacier/Geom/ZSNDOBJ.h>
 #include <Glacier/GUI/Font/ZTTFONT.h>
 #include <Glacier/GUI/ZWINDOW.h>
 #include <Glacier/GUI/ZWINDOWS.h>
@@ -149,9 +151,31 @@ namespace
             Muted = mute;
         }
 
+        void DeleteSnd(ZREF reference) override
+        {
+            ++ReleaseCalls;
+            LastReleasedReference = reference;
+            CleanupCountAtRelease = CleanupCount;
+            ZDllSound::DeleteSnd(reference);
+        }
+
         int PauseCalls = 0;
         bool Paused = false;
         bool Muted = false;
+        int CleanupCount = 0;
+        int CleanupCountAtRelease = -1;
+        int ReleaseCalls = 0;
+        ZREF LastReleasedReference = 0;
+    };
+
+    class OwnerSoundCleanup final : public SoundObject::ZUpdater
+    {
+    public:
+        explicit OwnerSoundCleanup(int* cleanupCount) : CleanupCount(cleanupCount) {}
+        ~OwnerSoundCleanup() override { ++*CleanupCount; }
+
+    private:
+        int* CleanupCount;
     };
 
     class OwnerWindows final : public ZWINDOWS
@@ -261,6 +285,11 @@ namespace
             Push = push;
             Focus = focus;
             FocusAtOpen = System->GetFocusedControl();
+            if (SoundReferenceToObserve)
+            {
+                SoundAtOpen = g_pEngineData->SRefToPtr(SoundReferenceToObserve);
+                g_pEngineData->GetSceneCom()->GetVal("TraningInfoDialog", &DialogReferenceAtOpen);
+            }
             m_bOpen = true;
         }
         void CloseWindow(ZResourceManager* resources, bool pop) override
@@ -269,9 +298,20 @@ namespace
             Resources = resources;
             Pop = pop;
             FocusAtClose = System->GetFocusedControl();
+            if (SoundReferenceToObserve)
+                SoundAtClose = g_pEngineData->SRefToPtr(SoundReferenceToObserve);
             m_bOpen = false;
         }
 
+        bool IsDialog() override { return Dialog; }
+        bool IsTRC() override { return TRC; }
+
+        bool Dialog = false;
+        bool TRC = false;
+        ZREF SoundReferenceToObserve = 0;
+        ZSoundObject* SoundAtOpen = nullptr;
+        ZSoundObject* SoundAtClose = nullptr;
+        int DialogReferenceAtOpen = 0;
         OwnerWindows* System;
         ZResourceManager* Resources = nullptr;
         ZWINGROUP* Parent = nullptr;
@@ -355,6 +395,18 @@ namespace
 
         void TearDown() override
         {
+            if (Sound && Sound->m_ObjectManager.m_pObjects)
+            {
+                for (int i = 0; i < 511; ++i)
+                {
+                    auto* sound = &Sound->m_ObjectManager.m_pObjects[i];
+                    if (sound->m_lKey)
+                    {
+                        Sound->RemovePlayBuffer(sound->m_lKey);
+                        ZSoundObject::DestroyAndRelease(sound);
+                    }
+                }
+            }
             for (int i = EventCount - 1; i >= 0; --i)
                 ZUniMemory::Delete(Events[i]);
             // ZGUIBase has no virtual destructor; destroy the exact spy type ourselves.
@@ -396,9 +448,11 @@ namespace
         }
 
         template <typename T>
-        T* MakeGeom(const char* name)
+        T* MakeGeom(const char* name, ZREF reference = 0)
         {
-            auto* base = znew_placement(EngineData().m_pGeomBuffer->AllocBaseGeom());
+            auto* base = znew_placement(reference
+                ? EngineData().m_pGeomBuffer->AllocBaseGeomDirect(reference)
+                : EngineData().m_pGeomBuffer->AllocBaseGeom());
             auto* geom = ZUniMemory::New<T>(name, base);
             geom->m_eStatus = ZGEOM::STATUS_New;
             if constexpr (std::is_base_of_v<ZGROUP, T>)
@@ -429,6 +483,220 @@ namespace
             Elements->AddGUIBase(window, ZMenuElements::EWINDOW);
             Windows[WindowCount++] = window;
             return window;
+        }
+
+        ZSoundObject* MakePoolSound()
+        {
+            if (!Sound->m_ObjectManager.m_pObjects)
+                Sound->m_ObjectManager.Initialize();
+            return Sound->AllocateObject();
+        }
+
+        void ObserveSoundCleanup(ZSoundObject* sound)
+        {
+            auto* owner = ZUniMemory::New<SoundObject::ZControllerOwner>();
+            owner->m_pPackedAudioObject = nullptr;
+            owner->m_Controllers.push_back(ZUniMemory::New<OwnerSoundCleanup>(&Sound->CleanupCount));
+            sound->m_pControllers->m_Controllers.push_back(owner);
+        }
+
+        void ExpectSceneSoundReference(const char* name, ZREF reference)
+        {
+            int storedReference = 0;
+            EngineData().GetSceneCom()->GetVal(name, &storedReference);
+            EXPECT_EQ(static_cast<ZREF>(storedReference), reference);
+        }
+
+        template <typename Release>
+        void CheckSceneSoundRelease(const char* name, bool withGeometryCollision, Release release,
+            bool geometryHasSound = true)
+        {
+            auto* neighbour = MakePoolSound();
+            auto* otherNeighbour = MakePoolSound();
+            auto* sound = MakePoolSound();
+            ASSERT_NE(neighbour, nullptr);
+            ASSERT_NE(otherNeighbour, nullptr);
+            ASSERT_NE(sound, nullptr);
+            const ZREF neighbourReference = neighbour->m_lKey;
+            const ZREF otherNeighbourReference = otherNeighbour->m_lKey;
+            const ZREF reference = sound->m_lKey;
+            auto* pool = Sound->m_ObjectManager.m_pObjects;
+            auto* controllers = sound->m_pControllers;
+            ASSERT_NE(sound, pool);
+            ObserveSoundCleanup(sound);
+            neighbour->SetActive(true);
+            sound->SetActive(true);
+            const auto neighbourFlags = neighbour->m_lSoundFlags;
+            const auto otherNeighbourFlags = otherNeighbour->m_lSoundFlags;
+
+            // The first two geometry slots belong to System/Owner. Use the third
+            // sound's real key to allocate a distinct geometry in the free third slot.
+            auto* collision = withGeometryCollision
+                ? MakeGeom<ZSNDOBJ>("UnrelatedSoundGeometry", reference) : nullptr;
+            const ZREF geometrySoundReference = geometryHasSound ? neighbourReference : 0;
+            uint32_t geometryControl = 0;
+            if (collision)
+            {
+                collision->m_rZSoundRef = geometrySoundReference;
+                geometryControl = collision->BaseGeom()->m_lControl;
+                ASSERT_EQ(collision->GetRef(), reference);
+                ASSERT_EQ(ZGEOM::RefToPtr(reference), collision);
+                ASSERT_EQ(collision->GetSoundObject(), geometryHasSound ? neighbour : nullptr);
+            }
+            else
+                ASSERT_EQ(ZGEOM::RefToPtr(reference), nullptr);
+            ASSERT_EQ(EngineData().SRefToPtr(reference), sound);
+            EngineData().GetSceneCom()->SetVal(name, reference, CCOM_TYPE_REF);
+
+            release(reference);
+
+            EXPECT_EQ(Sound->CleanupCount, 1);
+            EXPECT_EQ(Sound->CleanupCountAtRelease, 1);
+            EXPECT_EQ(Sound->ReleaseCalls, 1);
+            EXPECT_EQ(Sound->LastReleasedReference, reference);
+            EXPECT_EQ(EngineData().SRefToPtr(reference), nullptr);
+            EXPECT_EQ(Sound->m_ObjectManager.GetNumAllocated(), 2);
+            EXPECT_EQ(Sound->m_ObjectManager.m_pObjects, pool);
+            EXPECT_EQ(Sound->SRefToPtr(neighbourReference), neighbour);
+            EXPECT_EQ(Sound->SRefToPtr(otherNeighbourReference), otherNeighbour);
+            EXPECT_EQ(neighbour->m_lSoundFlags, neighbourFlags);
+            EXPECT_EQ(otherNeighbour->m_lSoundFlags, otherNeighbourFlags);
+            EXPECT_TRUE(controllers->m_Controllers.empty());
+            EXPECT_TRUE(controllers->m_RemoveThese.empty());
+            ExpectSceneSoundReference(name, reference);
+            if (collision)
+            {
+                EXPECT_EQ(ZGEOM::RefToPtr(reference), collision);
+                EXPECT_EQ(collision->m_rZSoundRef, geometrySoundReference);
+                EXPECT_EQ(collision->BaseGeom()->m_lControl, geometryControl);
+                EXPECT_EQ(collision->m_eStatus, ZGEOM::STATUS_New);
+            }
+
+            auto* reused = MakePoolSound();
+            ASSERT_EQ(reused, sound);
+            EXPECT_NE(reused->m_lKey, reference);
+            EXPECT_EQ(reused->m_pControllers, controllers);
+            EXPECT_EQ(EngineData().SRefToPtr(reference), nullptr);
+            EXPECT_EQ(Sound->m_ObjectManager.GetNumAllocated(), 3);
+        }
+
+        template <typename Operation>
+        void CheckInvalidSceneSoundReference(const char* name, bool stale, Operation operation)
+        {
+            auto* neighbour = MakePoolSound();
+            auto* otherNeighbour = MakePoolSound();
+            auto* sound = MakePoolSound();
+            ASSERT_NE(neighbour, nullptr);
+            ASSERT_NE(otherNeighbour, nullptr);
+            ASSERT_NE(sound, nullptr);
+            const ZREF staleReference = sound->m_lKey;
+            ZSoundObject::DestroyAndRelease(sound);
+            auto* replacement = MakePoolSound();
+            ASSERT_EQ(replacement, sound);
+            ASSERT_NE(replacement->m_lKey, staleReference);
+            const ZREF replacementReference = replacement->m_lKey;
+            const ZREF reference = stale ? staleReference : 0xDEADu;
+            ASSERT_EQ(EngineData().SRefToPtr(reference), nullptr);
+            auto* collision = MakeGeom<ZSNDOBJ>("GeometryWithoutMatchingSound", reference);
+            collision->m_rZSoundRef = neighbour->m_lKey;
+            neighbour->SetActive(true);
+            const auto neighbourFlags = neighbour->m_lSoundFlags;
+            const auto replacementFlags = replacement->m_lSoundFlags;
+            const auto geometryControl = collision->BaseGeom()->m_lControl;
+            const int releasesBefore = Sound->ReleaseCalls;
+            EngineData().GetSceneCom()->SetVal(name, reference, CCOM_TYPE_REF);
+
+            operation();
+
+            EXPECT_EQ(Sound->ReleaseCalls, releasesBefore);
+            EXPECT_EQ(Sound->CleanupCount, 0);
+            EXPECT_EQ(Sound->m_ObjectManager.GetNumAllocated(), 3);
+            EXPECT_EQ(EngineData().SRefToPtr(reference), nullptr);
+            EXPECT_EQ(EngineData().SRefToPtr(replacementReference), replacement);
+            EXPECT_EQ(replacement->m_lSoundFlags, replacementFlags);
+            EXPECT_EQ(neighbour->m_lSoundFlags, neighbourFlags);
+            EXPECT_EQ(ZGEOM::RefToPtr(reference), collision);
+            EXPECT_EQ(collision->m_rZSoundRef, neighbour->m_lKey);
+            EXPECT_EQ(collision->BaseGeom()->m_lControl, geometryControl);
+            EXPECT_EQ(collision->m_eStatus, ZGEOM::STATUS_New);
+            ExpectSceneSoundReference(name, reference);
+        }
+
+        void CheckNestedSoundPause(ZXMLGUISystem::EMenuLayer layer)
+        {
+            auto* neighbour = MakePoolSound();
+            auto* otherNeighbour = MakePoolSound();
+            auto* ambient = MakePoolSound();
+            auto* briefing = MakePoolSound();
+            ASSERT_NE(neighbour, nullptr);
+            ASSERT_NE(otherNeighbour, nullptr);
+            ASSERT_NE(ambient, nullptr);
+            ASSERT_NE(briefing, nullptr);
+            const ZREF ambientReference = ambient->m_lKey;
+            const ZREF briefingReference = briefing->m_lKey;
+            auto* ambientGeometry = MakeGeom<ZSNDOBJ>("UnrelatedAmbientGeometry", ambientReference);
+            auto* briefingGeometry = MakeGeom<ZSNDOBJ>("UnrelatedBriefingGeometry", briefingReference);
+            ambientGeometry->m_rZSoundRef = neighbour->m_lKey;
+            briefingGeometry->m_rZSoundRef = otherNeighbour->m_lKey;
+            const auto ambientControl = ambientGeometry->BaseGeom()->m_lControl;
+            const auto briefingControl = briefingGeometry->BaseGeom()->m_lControl;
+            ObserveSoundCleanup(ambient);
+            ObserveSoundCleanup(briefing);
+            // StopAndSetMusicFlags clears this bit before the nested branch sets it again.
+            ambient->SetActive(true);
+            briefing->SetActive(true);
+            neighbour->SetActive(false);
+            otherNeighbour->SetActive(false);
+            const auto ambientFlags = ambient->m_lSoundFlags;
+            const auto briefingFlags = briefing->m_lSoundFlags;
+            const auto neighbourFlags = neighbour->m_lSoundFlags;
+            const auto otherNeighbourFlags = otherNeighbour->m_lSoundFlags;
+            EngineData().GetSceneCom()->SetVal("TraningInfoAmbient", ambientReference, CCOM_TYPE_REF);
+            EngineData().GetSceneCom()->SetVal("MissionBriefing", briefingReference, CCOM_TYPE_REF);
+            ASSERT_EQ(ZGEOM::RefToPtr(ambientReference), ambientGeometry);
+            ASSERT_EQ(ZGEOM::RefToPtr(briefingReference), briefingGeometry);
+            ASSERT_EQ(EngineData().SRefToPtr(ambientReference), ambient);
+            ASSERT_EQ(EngineData().SRefToPtr(briefingReference), briefing);
+
+            auto* previous = MakeWindow("PreviousMenu");
+            auto* next = MakeWindow("NestedMenu");
+            previous->Dialog = next->Dialog = layer == ZXMLGUISystem::EDIALOG;
+            previous->TRC = next->TRC = layer == ZXMLGUISystem::ETRC;
+            previous->m_bOpen = true;
+            next->m_bPauseEngine = true;
+            Gui->m_apWindowStack[0] = previous;
+            Gui->m_iNumOfWindows = 1;
+            // Stay within an already active layer: no overlay/GPU resource initialization.
+            Gui->m_eCurrentLayer = layer;
+            Gui->m_aMenuLayer[layer].pParent = Owner;
+
+            ASSERT_NO_THROW(Gui->OpenWindow("NestedMenu", true, false));
+
+            EXPECT_EQ(Gui->GetOpenWindowsCount(), 2);
+            EXPECT_EQ(Gui->GetTopWindow(), next);
+            EXPECT_EQ(next->OpenCalls, 1);
+            EXPECT_EQ(previous->CloseCalls, layer == ZXMLGUISystem::EDIALOG ? 0 : 1);
+            EXPECT_EQ(Gui->m_eCurrentLayer, layer);
+            EXPECT_TRUE(EngineData().m_bPause);
+            EXPECT_EQ(Sound->PauseCalls, 1);
+            EXPECT_TRUE(Sound->Paused);
+            EXPECT_EQ(Sound->m_ObjectManager.GetNumAllocated(), 4);
+            EXPECT_EQ(Sound->ReleaseCalls, 0);
+            EXPECT_EQ(Sound->CleanupCount, 0);
+            EXPECT_EQ(EngineData().SRefToPtr(ambientReference), ambient);
+            EXPECT_EQ(EngineData().SRefToPtr(briefingReference), briefing);
+            EXPECT_EQ(ambient->m_lSoundFlags, ambientFlags);
+            EXPECT_EQ(briefing->m_lSoundFlags, briefingFlags);
+            EXPECT_EQ(neighbour->m_lSoundFlags, neighbourFlags);
+            EXPECT_EQ(otherNeighbour->m_lSoundFlags, otherNeighbourFlags);
+            EXPECT_EQ(ZGEOM::RefToPtr(ambientReference), ambientGeometry);
+            EXPECT_EQ(ZGEOM::RefToPtr(briefingReference), briefingGeometry);
+            EXPECT_EQ(ambientGeometry->m_rZSoundRef, neighbour->m_lKey);
+            EXPECT_EQ(briefingGeometry->m_rZSoundRef, otherNeighbour->m_lKey);
+            EXPECT_EQ(ambientGeometry->BaseGeom()->m_lControl, ambientControl);
+            EXPECT_EQ(briefingGeometry->BaseGeom()->m_lControl, briefingControl);
+            ExpectSceneSoundReference("TraningInfoAmbient", ambientReference);
+            ExpectSceneSoundReference("MissionBriefing", briefingReference);
         }
 
         void AssertColdCaches()
@@ -932,6 +1200,134 @@ namespace
     TEST_F(XMLGUIOwnerTest, CloseAllWindowsReleasesHeaderInsteadOfPermanentResourceRoot)
     {
         CheckFinalCloseResources(true, false, true);
+    }
+
+    TEST_F(XMLGUIOwnerTest, FinalCloseReleasesAmbientFromSoundPoolWithoutGeometry)
+    {
+        CheckSceneSoundRelease("TraningInfoAmbient", false, [this](ZREF)
+        {
+            CheckFinalCloseResources(false, false, false);
+        });
+    }
+
+    TEST_F(XMLGUIOwnerTest, FinalCloseReleasesAmbientInsteadOfCollidingGeometrySound)
+    {
+        CheckSceneSoundRelease("TraningInfoAmbient", true, [this](ZREF)
+        {
+            CheckFinalCloseResources(false, false, false);
+        });
+    }
+
+    TEST_F(XMLGUIOwnerTest, FinalCloseReleasesAmbientWithCollidingGeometryWithoutSound)
+    {
+        CheckSceneSoundRelease("TraningInfoAmbient", true, [this](ZREF)
+        {
+            CheckFinalCloseResources(false, false, false);
+        }, false);
+    }
+
+    TEST_F(XMLGUIOwnerTest, PopLastWindowReleasesAmbientWithoutChangingNativeReference)
+    {
+        CheckSceneSoundRelease("TraningInfoAmbient", true, [this](ZREF)
+        {
+            CheckFinalCloseResources(false, true, false);
+        });
+    }
+
+    TEST_F(XMLGUIOwnerTest, FinalCloseAllReleasesAmbientInsteadOfCollidingGeometrySound)
+    {
+        CheckSceneSoundRelease("TraningInfoAmbient", true, [this](ZREF)
+        {
+            CheckFinalCloseResources(false, false, true);
+        });
+    }
+
+    TEST_F(XMLGUIOwnerTest, FinalCloseIgnoresStaleAmbientEvenWhenPoolSlotIsReused)
+    {
+        CheckInvalidSceneSoundReference("TraningInfoAmbient", true, [this]
+        {
+            CheckFinalCloseResources(false, false, false);
+        });
+    }
+
+    TEST_F(XMLGUIOwnerTest, FinalCloseIgnoresGeometryReferenceMissingFromSoundPool)
+    {
+        CheckInvalidSceneSoundReference("TraningInfoAmbient", false, [this]
+        {
+            CheckFinalCloseResources(false, false, false);
+        });
+    }
+
+    TEST_F(XMLGUIOwnerTest, OpenWindowDestroysTrainingDialogBeforeOpeningWithoutClearingCOM)
+    {
+        auto* next = MakeWindow("NextMenu");
+        CheckSceneSoundRelease("TraningInfoDialog", false, [this, next](ZREF reference)
+        {
+            next->SoundReferenceToObserve = reference;
+            ASSERT_NO_THROW(Gui->OpenWindow("NextMenu", true, false));
+            EXPECT_EQ(next->OpenCalls, 1);
+            EXPECT_EQ(next->SoundAtOpen, nullptr);
+            EXPECT_EQ(static_cast<ZREF>(next->DialogReferenceAtOpen), reference);
+            EXPECT_EQ(Gui->GetTopWindow(), next);
+        });
+    }
+
+    TEST_F(XMLGUIOwnerTest, OpenWindowReleasesTrainingDialogInsteadOfCollidingGeometrySound)
+    {
+        auto* previous = MakeWindow("PreviousMenu");
+        auto* next = MakeWindow("NextMenu");
+        previous->m_bOpen = true;
+        Gui->m_apWindowStack[0] = previous;
+        Gui->m_iNumOfWindows = 1;
+        CheckSceneSoundRelease("TraningInfoDialog", true, [this, previous, next](ZREF reference)
+        {
+            previous->SoundReferenceToObserve = reference;
+            next->SoundReferenceToObserve = reference;
+            ASSERT_NO_THROW(Gui->OpenWindow("NextMenu", false, false));
+            EXPECT_EQ(previous->CloseCalls, 1);
+            EXPECT_EQ(previous->SoundAtClose, nullptr);
+            EXPECT_EQ(next->OpenCalls, 1);
+            EXPECT_EQ(next->SoundAtOpen, nullptr);
+            EXPECT_EQ(static_cast<ZREF>(next->DialogReferenceAtOpen), reference);
+            EXPECT_EQ(Gui->GetTopWindow(), next);
+        });
+    }
+
+    TEST_F(XMLGUIOwnerTest, OpenWindowIgnoresStaleTrainingDialogWithoutClearingCOM)
+    {
+        auto* next = MakeWindow("NextMenu");
+        CheckInvalidSceneSoundReference("TraningInfoDialog", true, [this, next]
+        {
+            ASSERT_NO_THROW(Gui->OpenWindow("NextMenu", true, false));
+            EXPECT_EQ(next->OpenCalls, 1);
+            EXPECT_EQ(Gui->GetTopWindow(), next);
+        });
+    }
+
+    TEST_F(XMLGUIOwnerTest, OpenWindowIgnoresTrainingDialogMissingFromSoundPool)
+    {
+        auto* next = MakeWindow("NextMenu");
+        CheckInvalidSceneSoundReference("TraningInfoDialog", false, [this, next]
+        {
+            ASSERT_NO_THROW(Gui->OpenWindow("NextMenu", true, false));
+            EXPECT_EQ(next->OpenCalls, 1);
+            EXPECT_EQ(Gui->GetTopWindow(), next);
+        });
+    }
+
+    TEST_F(XMLGUIOwnerTest, NestedSameLayerMenuPausesAmbientAndBriefingBySoundReference)
+    {
+        CheckNestedSoundPause(ZXMLGUISystem::EMENU);
+    }
+
+    TEST_F(XMLGUIOwnerTest, NestedDialogPausesAmbientAndBriefingInsteadOfCollidingGeometrySounds)
+    {
+        CheckNestedSoundPause(ZXMLGUISystem::EDIALOG);
+    }
+
+    TEST_F(XMLGUIOwnerTest, NestedTRCPausesAmbientAndBriefingBySoundReference)
+    {
+        CheckNestedSoundPause(ZXMLGUISystem::ETRC);
     }
 
     TEST_F(XMLGUIOwnerTest, SetFocusAcceptsValidOwnerWithoutWarmingCaches)

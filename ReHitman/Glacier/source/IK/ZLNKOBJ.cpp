@@ -222,7 +222,8 @@ namespace Glacier
             return true;
         auto* pMetaKey = reinterpret_cast<Animation::ZMetaKey*>(
             reinterpret_cast<char*>(Animation::instance->GetMetaKeyData(pAnimation->header->m_MetaDataOffset)) + metaKeyOffset);
-        OnMetaKey(pAnimation, pMetaKey, pMetaKey->GetString());
+        const char* value = pMetaKey->GetString();
+        OnMetaKey(pAnimation, pMetaKey, value ? value : "");
         return true;
     }
 
@@ -710,6 +711,11 @@ namespace Glacier
             {
                 StopAnimSound((animation.header->m_Mask & 8) == 0, animation.sequenceId, false);
                 AnimEnd(&animation, Control());
+                if (m_eStatus == STATUS_PostInit2)
+                {
+                    int sequenceId = animation.sequenceId;
+                    SendCommand(0x803u, &sequenceId, nullptr);
+                }
                 animation.Destroy(true);
                 animation.mode = 0;
             }
@@ -747,11 +753,14 @@ namespace Glacier
 
     Animation::ActiveAnimation* ZLNKOBJ::ActivateAnimSegment(Animation::Header* pHeader, int control, float startFrame, float endFrame, float speed)
     {
-        if (!pHeader || !m_Model || startFrame < 0.0f)
+        if (!pHeader || !m_Model)
             return nullptr;
+        // Item links disable their frame call while idle (PC 0x519610).
+        if (auto* parent = Parent(); parent && parent->IsDerivedFrom<ZItem>())
+            EnableClassCall(16u);
         if (endFrame == -1.0f)
             endFrame = static_cast<float>(pHeader->m_Frames - 1);
-        if (startFrame > endFrame || endFrame > pHeader->m_Frames - 1)
+        if (startFrame > endFrame || startFrame < 0.0f || endFrame > pHeader->m_Frames - 1)
             return nullptr;
 
         if (control & 1)
@@ -761,7 +770,17 @@ namespace Glacier
             {
                 const int mode = animation.mode & 7;
                 if ((mode == 1 || mode == 3) && ((animation.mode & 0x8000) != 0) == ground)
-                    StopAnim(&animation);
+                {
+                    // Replacement has its own completion protocol; StopAnim omits it.
+                    if (m_eStatus == STATUS_PostInit2)
+                    {
+                        int sequenceId = animation.sequenceId;
+                        SendCommand(0x803u, &sequenceId, nullptr);
+                    }
+                    animation.Destroy(true);
+                    animation.mode = 0;
+                    AnimEnd(&animation, Control());
+                }
             }
         }
 
@@ -786,7 +805,7 @@ namespace Glacier
         pAnimation->blend = std::min(endFrame - startFrame,
             (control & 0x80) ? pHeader->m_BlendFrames : std::max(8.0f, pHeader->m_BlendFrames));
 
-        pAnimation->sequenceId = g_pEngineData->GetNextAnimId();
+        pAnimation->sequenceId = g_pSysInterface->m_pEngineData->GetNextAnimId();
         pAnimation->mode = (control & 4) ? 1 : 3;
         if (control & 2)
             pAnimation->blend = 0.0f;
@@ -799,12 +818,14 @@ namespace Glacier
         if (control & 0x80)
             pAnimation->mode |= 0x2000;
         pAnimation->mode |= (control & 0x100) << 9;
+        // PC 0x519610 publishes index/mirror in the low word of each history.
+        const uint32_t history = (static_cast<uint32_t>(Animation::instance->ToIndex(pHeader)) & 0x7FFFu)
+            | (static_cast<uint32_t>(control) & 0x8000u);
         if ((pHeader->m_OldControl & 0x10) == 0)
         {
             pAnimation->mode |= 0x8000;
-            m_Model->m_LastFullBody.m_Id = static_cast<uint16_t>(Animation::instance->ToIndex(pHeader));
-            m_Model->m_LastFullBody.m_Mirrored = (control & 0x8000) != 0;
-            m_Model->m_LastUpperBody.m_Id = 0x7FFF;
+            m_Model->m_LastFullBody.m_Raw = (m_Model->m_LastFullBody.m_Raw & 0xFFFF0000u) | history;
+            m_Model->m_LastUpperBody.m_Raw |= 0x7FFFu;
             pHeader->GetGround(Animation::instance, startFrame,
                 m_QGroundAnimCurrent.m_OffsetQuat, m_QGroundAnimCurrent.m_OffsetPos, (control & 0x8000) != 0);
             m_GroundAnimDestStartFrame = -1.0f;
@@ -812,8 +833,7 @@ namespace Glacier
         }
         else
         {
-            m_Model->m_LastUpperBody.m_Id = static_cast<uint16_t>(Animation::instance->ToIndex(pHeader));
-            m_Model->m_LastUpperBody.m_Mirrored = (control & 0x8000) != 0;
+            m_Model->m_LastUpperBody.m_Raw = (m_Model->m_LastUpperBody.m_Raw & 0xFFFF0000u) | history;
         }
         if (pHeader->HasBone(Animation::instance, Ground))
             pAnimation->mode |= 0x400;
@@ -922,6 +942,7 @@ namespace Glacier
         ZASSERT(frame >= 0.0f && frame <= pHeader->m_Frames - 1);
         frame = std::clamp(frame, 0.0f, static_cast<float>(pHeader->m_Frames - 1));
 
+        m_Model->m_Animated = true;
         Animation::ActiveAnimation* pAnimation = nullptr;
         for (auto& animation : m_Model->m_ActiveAnims)
         {
@@ -933,15 +954,25 @@ namespace Glacier
         }
         if (!pAnimation)
             return nullptr;
-        m_Model->m_Animated = true;
         pAnimation->header = pHeader;
         pAnimation->frame = frame;
         pAnimation->startFrame = 0.0f;
         pAnimation->endFrame = static_cast<float>(pHeader->m_Frames - 1);
         pAnimation->deltaframe = 25.0f;
         pAnimation->mode = 2 | ((control & 0x100) << 9);
-        if ((pHeader->m_OldControl & 0x10) == 0)
+        const int index = Animation::instance ? Animation::instance->ToIndex(pHeader) : -1;
+        // PC stores index/mirror in the low word, not ZAnimHistory's named bitfields.
+        const uint32_t history = (static_cast<uint32_t>(index) & 0x7FFFu) | (control & 0x8000u);
+        if (pHeader->m_OldControl & 0x10)
+        {
+            m_Model->m_LastUpperBody.m_Raw = (m_Model->m_LastUpperBody.m_Raw & 0xFFFF0000u) | history;
+        }
+        else
+        {
             pAnimation->mode |= 0x8000;
+            m_Model->m_LastFullBody.m_Raw = (m_Model->m_LastFullBody.m_Raw & 0xFFFF0000u) | history;
+            m_Model->m_LastUpperBody.m_Raw |= 0x7FFFu;
+        }
         if (control & 0x8000)
             pAnimation->mode |= 0x100;
         if (control & 0x80)
@@ -1623,6 +1654,7 @@ namespace Glacier
     {
         if (fDeltaTime < 0.0f)
             fDeltaTime = g_pSysInterface->DeltaFrameTime;
+        auto* manager = g_pSysInterface->m_pEngineData->m_AnimationManager;
         Animation::ActiveAnimation* pFinishedGroundAnimation = nullptr;
         if (m_Model)
         {
@@ -1650,7 +1682,10 @@ namespace Glacier
                         pFinishedGroundAnimation = &animation;
                     animation.mode &= ~3;
                     if (m_eStatus == STATUS_PostInit2)
-                        SendCommand(2051, &animation.sequenceId, nullptr);
+                    {
+                        int sequenceId = animation.sequenceId;
+                        SendCommand(0x803u, &sequenceId, nullptr);
+                    }
                     AnimEnd(&animation, Control());
                     animation.Destroy(false);
                 }
@@ -1687,7 +1722,7 @@ namespace Glacier
 
         const float frame = std::min(pGroundAnimation->frame, pGroundAnimation->endFrame);
         ZDeltaBone ground;
-        pGroundAnimation->header->GetGround(Animation::instance, frame,
+        pGroundAnimation->header->GetGround(manager, frame,
             ground.m_OffsetQuat, ground.m_OffsetPos, (pGroundAnimation->mode & 0x100) != 0);
         ZDeltaBone delta;
         if (pGroundAnimation->mode & 0x200)

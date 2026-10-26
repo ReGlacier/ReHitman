@@ -127,6 +127,7 @@ namespace Glacier
     {
         End();
         m_pParticles = ZUniMemory::New<ConstrainedParticleSystem>();
+        m_pParticles->m_pLnkObj = m_pLnkObj;
     }
 
     bool CRagdoll2::IsMoving() const
@@ -241,10 +242,12 @@ namespace Glacier
             return true;
         }
 
-        const float fBoneCount = 0.025f / fDt - 1.0f;
-        if (fBoneCount > 0.0f)
+        // PC 0x572580 keeps the quotient in x87 until integer conversion.
+        // Rounding it to float first changes the 60 Hz increment from 49 to 50.
+        const double fBoneCount = static_cast<double>(0.025f) / fDt - 1.0;
+        if (fBoneCount > 0.0)
         {
-            m_lNumBones -= static_cast<int32_t>(fBoneCount * -100.0f);
+            m_lNumBones -= static_cast<int32_t>(fBoneCount * -100.0);
         }
 
         const float fTimeMul = g_pSysInterface->GetTimeMultiplier();
@@ -262,7 +265,7 @@ namespace Glacier
         if (fDt > 0.1f)
             fDt = 0.1f;
 
-        if (fTimeStep < fDt)
+        if (fTimeStep > fDt)
             fDt = fTimeStep;
 
         float fTimeDt = fFlymo * fDt;
@@ -459,9 +462,9 @@ namespace Glacier
 
         // Pelvis
         ZVector3 vSpineMid, vPelvisMid, vDir, vRight, vUp;
-        vmmul(vSpineMid, pParticles[5].x, pParticles[6].x);
+        vadd(vSpineMid, pParticles[5].x, pParticles[6].x);
         vscalar(vSpineMid, 0.5f);
-        vmmul(vPelvisMid, pParticles[8].x, pParticles[9].x);
+        vadd(vPelvisMid, pParticles[8].x, pParticles[9].x);
         vscalar(vPelvisMid, 0.5f);
 
         vsub(vDir, vSpineMid, vPelvisMid);
@@ -649,12 +652,12 @@ namespace Glacier
         mLCalf.data[0] = vLFootDir.x;
         mLCalf.data[1] = vLFootDir.y;
         mLCalf.data[2] = vLFootDir.z;
-        mLCalf.data[3] = vLCalfUp.x;
-        mLCalf.data[4] = vLCalfUp.y;
-        mLCalf.data[5] = vLCalfUp.z;
-        mLCalf.data[6] = vLCalfRight.x;
-        mLCalf.data[7] = vLCalfRight.y;
-        mLCalf.data[8] = vLCalfRight.z;
+        mLCalf.data[3] = vLCalfRight.x;
+        mLCalf.data[4] = vLCalfRight.y;
+        mLCalf.data[5] = vLCalfRight.z;
+        mLCalf.data[6] = vLCalfUp.x;
+        mLCalf.data[7] = vLCalfUp.y;
+        mLCalf.data[8] = vLCalfUp.z;
 
         SetLinkMatPosByIx(m_nLCalfIx, mLCalf, pParticles[13].x, pBone);
         aHandled[m_nLCalfIx] = true;
@@ -702,12 +705,12 @@ namespace Glacier
         mRCalf.data[0] = vRFootDir.x;
         mRCalf.data[1] = vRFootDir.y;
         mRCalf.data[2] = vRFootDir.z;
-        mRCalf.data[3] = vRCalfUp.x;
-        mRCalf.data[4] = vRCalfUp.y;
-        mRCalf.data[5] = vRCalfUp.z;
-        mRCalf.data[6] = vRCalfRight.x;
-        mRCalf.data[7] = vRCalfRight.y;
-        mRCalf.data[8] = vRCalfRight.z;
+        mRCalf.data[3] = vRCalfRight.x;
+        mRCalf.data[4] = vRCalfRight.y;
+        mRCalf.data[5] = vRCalfRight.z;
+        mRCalf.data[6] = vRCalfUp.x;
+        mRCalf.data[7] = vRCalfUp.y;
+        mRCalf.data[8] = vRCalfUp.z;
 
         SetLinkMatPosByIx(m_nRCalfIx, mRCalf, pParticles[12].x, pBone);
         aHandled[m_nRCalfIx] = true;
@@ -811,7 +814,7 @@ namespace Glacier
 
             if (lPrevBoneIndex != -1)
             {
-                const auto* pPrevBone = &pBone[lPrevBoneIndex];
+                const auto* pPrevBone = &pBones[lPrevBoneIndex];
                 const auto* pJesusBone = &m_pJesusLocalBones[lBoneIndex];
 
                 mmmul(pBone->_Mat, pJesusBone->_Mat, pPrevBone->_Mat);

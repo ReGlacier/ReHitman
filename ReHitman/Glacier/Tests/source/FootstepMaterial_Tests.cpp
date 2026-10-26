@@ -829,6 +829,17 @@ namespace
         }
     }
 
+    TEST_F(FootstepMaterialTest, ReplacingSpeechReturnsInteriorPoolSlotAfterCleanup)
+    {
+        ExpectInteriorSoundRelease([&](ZREF reference)
+        {
+            Hands->m_rSpeechSound = reference;
+            EXPECT_EQ(Hands->PlaySpeechResource(0, 0), 0u);
+            EXPECT_EQ(Hands->m_rSpeechSound, 0u);
+            EXPECT_EQ(Hands->PlaySpeechResource(0, 0), 0u);
+        });
+    }
+
     TEST_F(FootstepMaterialTest, SpeechTextReleaseReturnsInteriorPoolSlotAfterCleanup)
     {
         ExpectInteriorSoundRelease([&](ZREF reference)

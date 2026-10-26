@@ -2,6 +2,8 @@
 #include <Glacier/EventBase/ZScheduledEvent.h>
 #include <Glacier/EventBase/ZScheduledUpdate.h>
 #include <Glacier/EventBase/ZEventBase.h>
+#include <Glacier/Data/ZEngineDataBase.h>
+#include <Glacier/Geom/ZGeomBuffer.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/ZUniAssert.h>
 #include <Glacier/ZUniMemory.h>
@@ -33,6 +35,41 @@ namespace Glacier
         , m_bChanged(0)
         , m_tNextRun(0)
     {
+    }
+
+    ZScheduledEvent::~ZScheduledEvent()
+    {
+        // VERIFIED WITH PC AT 0x465F30
+        auto* pEngineData = g_pSysInterface->m_pEngineData;
+        if (!pEngineData || !pEngineData->m_pGeomBuffer || !pEngineData->m_pGeomBuffer->m_pEventBuffer)
+        {
+            return;
+        }
+
+        ZScheduledEvent* pNextThread = m_pThread;
+        ZScheduledEvent* pPreviousThread = pNextThread;
+        if (!pPreviousThread)
+        {
+            return;
+        }
+
+        while (pPreviousThread->m_pThread != this)
+        {
+            pPreviousThread = pPreviousThread->m_pThread;
+            if (!pPreviousThread)
+            {
+                return;
+            }
+        }
+
+        pPreviousThread->m_pThread = pNextThread;
+        m_pThread = nullptr;
+        if (pPreviousThread == pPreviousThread->m_pThread)
+        {
+            pPreviousThread->m_pThread = nullptr;
+        }
+
+        ZEventBase::RefToPtr(m_rEvent)->m_pScheduleEvent = pPreviousThread;
     }
 
     void ZScheduledEvent::Run()

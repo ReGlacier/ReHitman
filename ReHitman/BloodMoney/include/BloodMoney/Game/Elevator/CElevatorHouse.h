@@ -15,6 +15,7 @@ namespace Glacier
 {
     class ZAction;
     class ZGEOM;
+    class ZELEVATORBOUND;
 }
 
 namespace Hitman
@@ -34,6 +35,7 @@ namespace Hitman
         ES_PAUSED = 4,
         ES_ARRIVED = 5,
         ES_NOTINIT = 6,
+        ES_INITFOOD = 7,
     };
 
     struct sElevCell : Glacier::ZStructureBase
@@ -81,7 +83,7 @@ namespace Hitman
     class CElevatorHouse : public Glacier::CBaseEvent<Glacier::ZGEOM>
     {
     public:
-        DECLARE_ROUT_CLASS(CElevatorHouse, ZGEOM, Elevator, 0, 0);
+        DECLARE_ROUT_CLASS(CElevatorHouse);
 
         STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgAddObserver);
         STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgRemoveObserver);
@@ -106,6 +108,8 @@ namespace Hitman
         STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgGetActionForFloor);
         STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgReqCell);
         STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgUnReserveCell);
+        STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgGetPivotDelta);
+        STATIC_CLASS_VAR(CElevatorHouse, Glacier::ZMessageResolver, m_msgGetElevBound);
 
         CElevatorHouse();
         ~CElevatorHouse() override = default;
@@ -118,7 +122,7 @@ namespace Hitman
         void PostInit2() override;
         void FrameUpdate() override;
         int32_t Command(Glacier::ZMSGID command, Glacier::ZDATA data) override;
-        void End() override;
+
 
         void InitShaftController();
         bool ActorsEnteringExitingElevator();
@@ -145,6 +149,8 @@ namespace Hitman
         void ResetCellsOccupiedFlag();
         void StartSparks();
         void StopSparks();
+        void InitElevatorBound();
+        void InitPivotDelta();
 
     public:
         float m_fSpeed;                              // +0x030
@@ -169,23 +175,36 @@ namespace Hitman
         CRequestElevatorManager m_ReqManager;         // +0x0C8
         sRequest m_CurrentRequest;                    // +0x338
         Glacier::TIMETYPE m_tWaitStart;               // +0x344
-        Glacier::ZStackArray<25, sElevCell> m_sCells; // +0x348
-        int32_t m_nHatchCellIdx;                      // +0x4DC
-        Glacier::ZREF rActorRequester;                // +0x4E0
-        Glacier::ZREF rRequestedFloor;                // +0x4E4
-        float m_fDeltaY;                              // +0x4E8
-        Glacier::ZREF m_rMainDoor;                    // +0x4EC
-        EELEVATORSTATE m_eState;                      // +0x4F0
-        EELEVATORSTATE m_eTmpState;                   // +0x4F4
-        bool m_bActive;                               // +0x4F8
+        Glacier::ZStackArray<64, sElevCell> m_sCells; // +0x348
+        int32_t m_nHatchCellIdx;                      // +0x74C
+        float m_fPivotDelta;                         // +0x750
+        bool m_bMovementStarted;                     // +0x754
+        RE_ADD_PADDING(3);
+        Glacier::ZELEVATORBOUND* m_pElevatorBound;    // +0x758
+        Glacier::ZREF rActorRequester;                // +0x75C
+        Glacier::ZREF rRequestedFloor;                // +0x760
+        float m_fDeltaY;                              // +0x764
+        Glacier::ZREF m_rMainDoor;                    // +0x768
+        EELEVATORSTATE m_eState;                      // +0x76C
+        EELEVATORSTATE m_eTmpState;                   // +0x770
+        bool m_bActive;                               // +0x774
         RE_ADD_PADDING(3);
     };
 
-    RE_VERIFY_SIZE(CElevatorHouse, 0x4FC);
+    RE_VERIFY_SIZE(CElevatorHouse, 0x778);
     RE_VERIFY_OFFSET(CElevatorHouse, m_fSpeed, 0x030);
     RE_VERIFY_OFFSET(CElevatorHouse, m_ReqManager, 0x0C8);
     RE_VERIFY_OFFSET(CElevatorHouse, m_CurrentRequest, 0x338);
     RE_VERIFY_OFFSET(CElevatorHouse, m_sCells, 0x348);
-    RE_VERIFY_OFFSET(CElevatorHouse, m_eState, 0x4F0);
-    RE_VERIFY_OFFSET(CElevatorHouse, m_bActive, 0x4F8);
+    RE_VERIFY_OFFSET(CElevatorHouse, m_nHatchCellIdx, 0x74C);
+    RE_VERIFY_OFFSET(CElevatorHouse, m_fPivotDelta, 0x750);
+    RE_VERIFY_OFFSET(CElevatorHouse, m_bMovementStarted, 0x754);
+    RE_VERIFY_OFFSET(CElevatorHouse, m_pElevatorBound, 0x758);
+    RE_VERIFY_OFFSET(CElevatorHouse, rActorRequester, 0x75C);
+    RE_VERIFY_OFFSET(CElevatorHouse, rRequestedFloor, 0x760);
+    RE_VERIFY_OFFSET(CElevatorHouse, m_fDeltaY, 0x764);
+    RE_VERIFY_OFFSET(CElevatorHouse, m_rMainDoor, 0x768);
+    RE_VERIFY_OFFSET(CElevatorHouse, m_eState, 0x76C);
+    RE_VERIFY_OFFSET(CElevatorHouse, m_eTmpState, 0x770);
+    RE_VERIFY_OFFSET(CElevatorHouse, m_bActive, 0x774);
 }

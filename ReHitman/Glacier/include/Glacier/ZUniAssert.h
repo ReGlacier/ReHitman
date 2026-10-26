@@ -4,6 +4,17 @@
 #include <Glacier/GlacierFWD.h>
 #endif
 
+// Shared real logging path; test builds can exercise it without replacing their
+// exception-based asserts or normally silent public logging macros.
+#define ZLOG_GENERIC_IMPL(line, severity, fmt, ...) \
+    ZLOG_CHANNEL_IMPL(line, severity, Glacier::_chReserved, fmt, ##__VA_ARGS__)
+
+#define ZLOG_CHANNEL_IMPL(line, severity, channel, fmt, ...) \
+    do { \
+        Glacier::sCall_u asc { line, __FILE__, severity, false, false }; \
+        asc->_uMsg(channel, fmt, ##__VA_ARGS__); \
+    } while (0)
+
 // Test env (every assert makes exception)
 #ifdef REHITMAN_TESTS
 #   include <stdexcept>
@@ -37,13 +48,11 @@
             if (!(expr)) { \
                 { \
                     Glacier::sCall_u asc { line, __FILE__, Glacier::ZDebug::eSEV_ERROR, false, false }; \
-                    asc.Dump(); \
-                    asc._uPrint("%s(%d): ZASSERT(%s)", __FILE__, line, #expr); \
+                    asc->_uPrint("%s(%d): ZASSERT(%s)", __FILE__, line, #expr); \
                 } \
                 { \
                     Glacier::sCall_u asc { line, __FILE__, Glacier::ZDebug::eSEV_ERROR, false, false }; \
-                    asc.Dump(); \
-                    asc._uPrint("INT3 in %s at line %d", __FILE__, line); \
+                    asc->_uPrint("INT3 in %s at line %d", __FILE__, line); \
                 } \
                 ZASSERT_DEBUGBRK(); \
             } \
@@ -51,36 +60,21 @@
 
 #   define ZHALT_IMPL(line) \
         do { \
-            sCall_u asc { line, __FILE__, ZDebug::eSEV_ERROR, false, false }; \
-            asc.Dump(); \
-            asc._uPrint("INT3 in %s at line %d", __FILE__, line); \
+            Glacier::sCall_u asc { line, __FILE__, Glacier::ZDebug::eSEV_PRINT, false, false }; \
+            asc->_uPrint("INT3 in %s at line %d", __FILE__, line); \
             ZASSERT_DEBUGBRK(); \
-        } while (0)
-
-#   define ZLOG_GENERIC_IMPL(line, severity, fmt, ...) \
-        do { \
-            sCall_u asc { line, __FILE__, severity, false, false }; \
-            asc.Dump(); \
-            asc._uPrint(fmt, ##__VA_ARGS__); \
-        } while (0)
-
-#   define ZLOG_CHANNEL_IMPL(line, severity, channel, fmt, ...) \
-        do { \
-            sCall_u asc { line, __FILE__, severity, false, false }; \
-            asc.Dump(); \
-            asc._uMsg(channel, fmt, ##__VA_ARGS__); \
         } while (0)
 
 // Public Glacier
 #   define ZASSERT(expr)                    ZASSERT_IMPL(expr, __LINE__)
 #   define ZHALT()                          ZHALT_IMPL(__LINE__)
 
-#   define ZERROR(fmt, ...)                 ZLOG_GENERIC_IMPL(__LINE__, ZDebug::eSEV_ERROR, fmt, ##__VA_ARGS__)
-#   define ZWARN1(fmt, ...)                 ZLOG_GENERIC_IMPL(__LINE__, ZDebug::eSEV_WARN1, fmt, ##__VA_ARGS__)
-#   define ZWARN2(fmt, ...)                 ZLOG_GENERIC_IMPL(__LINE__, ZDebug::eSEV_WARN2, fmt, ##__VA_ARGS__)
-#   define ZWARN3(fmt, ...)                 ZLOG_GENERIC_IMPL(__LINE__, ZDebug::eSEV_WARN3, fmt, ##__VA_ARGS__)
-#   define ZINFO(fmt, ...)                  ZLOG_GENERIC_IMPL(__LINE__, ZDebug::eSEV_MSG, fmt, ##__VA_ARGS__)
-#   define ZMSG_CH(channel, fmt, ...)       ZLOG_CHANNEL_IMPL(__LINE__, ZDebug::eSEV_MSG, channel, fmt, ##__VA_ARGS__)
+#   define ZERROR(fmt, ...)                 ZLOG_GENERIC_IMPL(__LINE__, Glacier::ZDebug::eSEV_ERROR, fmt, ##__VA_ARGS__)
+#   define ZWARN1(fmt, ...)                 ZLOG_GENERIC_IMPL(__LINE__, Glacier::ZDebug::eSEV_WARN1, fmt, ##__VA_ARGS__)
+#   define ZWARN2(fmt, ...)                 ZLOG_GENERIC_IMPL(__LINE__, Glacier::ZDebug::eSEV_WARN2, fmt, ##__VA_ARGS__)
+#   define ZWARN3(fmt, ...)                 ZLOG_GENERIC_IMPL(__LINE__, Glacier::ZDebug::eSEV_WARN3, fmt, ##__VA_ARGS__)
+#   define ZINFO(fmt, ...)                  ZLOG_GENERIC_IMPL(__LINE__, Glacier::ZDebug::eSEV_MSG, fmt, ##__VA_ARGS__)
+#   define ZMSG_CH(channel, fmt, ...)       ZLOG_CHANNEL_IMPL(__LINE__, Glacier::ZDebug::eSEV_MSG, channel, fmt, ##__VA_ARGS__)
 
 // Default
 #else

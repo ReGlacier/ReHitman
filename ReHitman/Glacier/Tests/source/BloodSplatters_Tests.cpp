@@ -1,6 +1,7 @@
 #include <BloodMoney/Game/ZHM3Actor.h>
 #include <Glacier/Geom/ZBloodSplatters.h>
 #include <Glacier/GameBase/ZPlayer.h>
+#include <Glacier/GameBase/ZCheckVisible.h>
 #include <Glacier/IK/ZIKLNKOBJ.h>
 #include <Glacier/Materials/BS_Runtime.h>
 #include <Glacier/Com/CCom.h>
@@ -28,6 +29,31 @@
 namespace
 {
     using namespace Glacier;
+
+    struct SplatterVisibility
+    {
+        SplatterVisibility()
+            : Previous(ZCheckVisible::m_pCheckVisible), PreviousMask(ZCheckVisible::m_CallbackWantedMask)
+        {
+            Visible = ZUniMemory::New<ZCheckVisible>();
+            Visible->InitBaseConRout(&ZCheckVisible::ZCheckVisible_Producer.m_Data);
+            Visible->m_fDeltaTimeFraction = 0;
+            auto& space = Visible->m_Space;
+            space.m_vLow = ZVector3{-800, -100, -800};
+            space.m_vHigh = ZVector3{800, 100, 800};
+            space.m_vCellSize = ZVector3{100, 200, 100};
+            space.m_vCellSizeInv = ZVector3{0.01f, 0.005f, 0.01f};
+        }
+        ~SplatterVisibility()
+        {
+            ZUniMemory::Delete(Visible);
+            ZCheckVisible::m_pCheckVisible = Previous;
+            ZCheckVisible::m_CallbackWantedMask = PreviousMask;
+        }
+        ZCheckVisible* Previous;
+        uint16_t PreviousMask;
+        ZCheckVisible* Visible = nullptr;
+    };
 
     struct SplatterProbe : ZBloodSplatters
     {
@@ -173,8 +199,8 @@ namespace
         void ExchangeData(float& value) override { Floats.push_back(value); }
         void ExchangeData(uint8_t&) override {}
         void ExchangeData(int8_t&) override {}
-        void ExchangeData(uint16_t&) override {}
-        void ExchangeData(int16_t&) override {}
+        void ExchangeData(uint16_t& value) override { UShorts.push_back(value); }
+        void ExchangeData(int16_t& value) override { Shorts.push_back(value); }
         void ExchangeData(uint32_t& value) override { UInts.push_back(value); }
         void ExchangeData(int32_t&) override {}
         void ExchangeData(bool& value) override
@@ -188,6 +214,8 @@ namespace
         std::vector<unsigned> Arrays;
         std::vector<float> Floats;
         std::vector<uint32_t> UInts;
+        std::vector<uint16_t> UShorts;
+        std::vector<int16_t> Shorts;
         std::vector<bool> Bools;
     };
 
@@ -488,6 +516,64 @@ TEST_F(BloodSplattersTest, WallThresholdUsesAbsoluteNormalYOnBothSides)
         EXPECT_FLOAT_EQ(Draw->Width, std::fabs(y) < 0.3f ? 24.0f : 30.0f);
         EXPECT_FLOAT_EQ(Draw->Height, std::fabs(y) < 0.3f ? 60.0f : 30.0f);
     }
+}
+
+TEST_F(BloodSplattersTest, SeeableSerializationKeepsSignedTimerAndDecalTypeIndependent)
+{
+    ZSeeable seeable;
+    seeable.type = Vision::GROUNDDECAL;
+    seeable.wTime = -1;
+    seeable.wDecalType = 2;
+    seeable.pos = ZVector3(1, 2, 3);
+    SplatterStream stream;
+    seeable.LoadSave(stream, true);
+    EXPECT_EQ(stream.Names, (std::vector<std::string>{"type", "wTime", "wDecalType", "pos"}));
+    EXPECT_EQ(stream.UShorts, (std::vector<uint16_t>{Vision::GROUNDDECAL, 2}));
+    EXPECT_EQ(stream.Shorts, (std::vector<int16_t>{-1}));
+    EXPECT_EQ(stream.Arrays, (std::vector<unsigned>{3}));
+    EXPECT_EQ(stream.Floats, (std::vector<float>{1, 2, 3}));
+}
+
+TEST_F(BloodSplattersTest, BloodDecalsPreserveFiveMinuteLifetimeAndReuseOnlyAfterCellRemoval)
+{
+    SplatterVisibility visibility;
+    auto& check = *visibility.Visible;
+    Splatters->m_bMakeVisible = true;
+    Splatters->m_fFade = 300;
+    Splatters->m_fTimeBetweenVisibleMarks = 0;
+    Splatters->m_fMinDistBetweenSeeables = -1;
+    SysInterface().FrameTime.secs = 1024;
+    auto collision = Collision(false);
+    Splatters->CreateBloodSplatter(&collision, 7, 40, false, false, false);
+    ASSERT_EQ(check.m_iNumSeeables, 1);
+    auto& first = check.GetSeeable(0);
+    ASSERT_TRUE(first.locator.IsValid());
+    EXPECT_EQ(first.wTime, 18000);
+    EXPECT_EQ(first.wDecalType, 2);
+    const auto locator = first.locator;
+    SysInterface().DeltaFrameTime = 300;
+    check.PruneSeeableDecals();
+    EXPECT_EQ(first.wTime, 0);
+    ASSERT_TRUE(first.Exists());
+    EXPECT_EQ(first.wDecalType, 2);
+    ++SysInterface().FrameTime.secs;
+    Splatters->CreateBloodSplatter(&collision, 7, 40, false, false, false);
+    ASSERT_EQ(check.m_iNumSeeables, 2);
+    ASSERT_EQ(check.m_Space.GetCell(locator).GetNumSeeables(), 2);
+    EXPECT_EQ(check.GetSeeable(1).wTime, 18000);
+    SysInterface().DeltaFrameTime = 1;
+    check.PruneSeeableDecals();
+    EXPECT_FALSE(first.Exists());
+    EXPECT_EQ(check.GetSeeable(1).locator.GetCellIndex(), 0);
+    EXPECT_EQ(check.m_Space.GetCell(locator).GetSeeableID(0), 1);
+    ++SysInterface().FrameTime.secs;
+    Splatters->CreateBloodSplatter(&collision, 7, 40, false, false, false);
+    EXPECT_EQ(first.wTime, 18000);
+    EXPECT_EQ(first.wDecalType, 2);
+    const auto& cell = check.m_Space.GetCell(locator);
+    ASSERT_EQ(cell.GetNumSeeables(), 2);
+    EXPECT_EQ(cell.GetSeeableID(0), 1);
+    EXPECT_EQ(cell.GetSeeableID(1), 0);
 }
 
 TEST_F(BloodSplattersTest, VisibilitySuppressionDoesNotConsumeIntervalTimestamp)

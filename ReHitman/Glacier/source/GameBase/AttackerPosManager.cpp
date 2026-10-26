@@ -9,7 +9,7 @@ namespace Glacier
 {
     AttackerPosManager::AttackerPosManager()
     {
-        m_fDeltaSlice = 0.52359873f;
+        m_fDeltaSlice = 0.52359879f; // PC 0x6562D7: 0x3F060A92.
     }
 
     void AttackerPosManager::Reset()

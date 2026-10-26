@@ -1735,10 +1735,10 @@ namespace Glacier
 
         if (m_rSpeechSound)
         {
-            if (g_pEngineData->SRefToPtr(m_rSpeechSound))
+            if (auto* previousSpeech = g_pEngineData->SRefToPtr(m_rSpeechSound))
             {
                 StopPoseAnim(0, true);
-                pSoundDll->DeleteSnd(m_rSpeechSound);
+                ZSoundObject::DestroyAndRelease(previousSpeech);
             }
             m_rSpeechSound = 0;
         }

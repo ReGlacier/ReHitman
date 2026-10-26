@@ -12,7 +12,7 @@ namespace Glacier
     {
     public:
         // constants
-        static constexpr uint32_t kMaxStripsInsideBox = 204800; // stack buffer size for GetStripsInsideBox (XBOX: 0x32000)
+        static constexpr uint32_t kMaxStripsInsideBox = 204800; // PC 0x429790 stack buffer (0x32000)
 
         // methods
         ZFastBoxColi(float fExtraSpace, int lGeomConMask);

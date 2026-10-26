@@ -245,14 +245,21 @@ namespace Glacier
                         const float w2 = vWeights.y;
                         const float w3 = vWeights.z;
 
+                        ZVector3 vCrossPoint;
+                        vadd(vCrossPoint, p0.x, vCross12);
+
                         ZMat3x3 mSolve;
-                        vsub(mSolve.ZAxis(), p0.x, vCross12);
-                        vsub(mSolve.YAxis(), p1.x, vCross12);
-                        vsub(mSolve.XAxis(), p2.x, vCross12);
+                        vsub(mSolve.ZAxis(), p0.x, vCrossPoint);
+                        vsub(mSolve.YAxis(), p1.x, vCrossPoint);
+                        vsub(mSolve.XAxis(), p2.x, vCrossPoint);
 
                         ZVector3 vImpulse;
                         if (ZCommonAlgorithms::Solve3x3System(mSolve.data, vErrDir, vImpulse))
                         {
+                            vscalar(mSolve.ZAxis(), vImpulse.x);
+                            vscalar(mSolve.YAxis(), vImpulse.y);
+                            vscalar(mSolve.XAxis(), vImpulse.z);
+
                             ZVector3 vJ0, vJ1, vJ2;
 
                             // Compute impulse by particle mass
@@ -270,11 +277,19 @@ namespace Glacier
                             vmuls(vJ2, vErrDir, w2 * fInvMass2);
                             vaddscalar(vJ2, vJ2, mSolve.XAxis(), w3 * fInvMass2);
 
+                            ZVector3 vJ10, vJ20, vCrossDerivative, vCrossTerm;
+                            vsub(vJ10, vJ1, vJ0);
+                            vsub(vJ20, vJ2, vJ0);
+                            vcross(vCrossDerivative, vJ10, vRel2);
+                            vcross(vCrossTerm, vRel1, vJ20);
+                            vadd(vCrossDerivative, vCrossTerm);
+                            vadd(vCrossDerivative, vJ0);
+
                             ZVector3 vSum;
                             vmuls(vSum, vJ0, w0);
                             vaddscalar(vSum, vSum, vJ1, w1);
                             vaddscalar(vSum, vSum, vJ2, w2);
-                            vaddscalar(vSum, vSum, vCross12, w3);
+                            vaddscalar(vSum, vSum, vCrossDerivative, w3);
 
                             const float fDenom = vdot(vErrDir, vSum) + fInvMass3;
 
@@ -385,14 +400,21 @@ namespace Glacier
                         const float w2 = vWeights.y;
                         const float w3 = vWeights.z;
 
+                        ZVector3 vCrossPoint;
+                        vadd(vCrossPoint, p0.x, vCross12);
+
                         ZMat3x3 mSolve;
-                        vsub(mSolve.ZAxis(), p0.x, vCross12);
-                        vsub(mSolve.YAxis(), p1.x, vCross12);
-                        vsub(mSolve.XAxis(), p2.x, vCross12);
+                        vsub(mSolve.ZAxis(), p0.x, vCrossPoint);
+                        vsub(mSolve.YAxis(), p1.x, vCrossPoint);
+                        vsub(mSolve.XAxis(), p2.x, vCrossPoint);
 
                         ZVector3 vImpulse;
                         if (ZCommonAlgorithms::Solve3x3System(mSolve.data, vErrDir, vImpulse))
                         {
+                            vscalar(mSolve.ZAxis(), vImpulse.x);
+                            vscalar(mSolve.YAxis(), vImpulse.y);
+                            vscalar(mSolve.XAxis(), vImpulse.z);
+
                             if (p0.mass != 0.0f && p1.mass != 0.0f && p2.mass != 0.0f)
                             {
                                 const float fInvMass0 = 1.0f / p0.mass;
@@ -409,11 +431,19 @@ namespace Glacier
                                 vmuls(vJ2, vErrDir, w2 * fInvMass2);
                                 vaddscalar(vJ2, vJ2, mSolve.XAxis(), w3 * fInvMass2);
 
+                                ZVector3 vJ10, vJ20, vCrossDerivative, vCrossTerm;
+                                vsub(vJ10, vJ1, vJ0);
+                                vsub(vJ20, vJ2, vJ0);
+                                vcross(vCrossDerivative, vJ10, vRel2);
+                                vcross(vCrossTerm, vRel1, vJ20);
+                                vadd(vCrossDerivative, vCrossTerm);
+                                vadd(vCrossDerivative, vJ0);
+
                                 ZVector3 vSum;
                                 vmuls(vSum, vJ0, w0);
                                 vaddscalar(vSum, vSum, vJ1, w1);
                                 vaddscalar(vSum, vSum, vJ2, w2);
-                                vaddscalar(vSum, vSum, vCross12, w3);
+                                vaddscalar(vSum, vSum, vCrossDerivative, w3);
 
                                 if (p3.mass != 0.0f)
                                 {
@@ -524,14 +554,21 @@ namespace Glacier
                         const float w3 = vWeights.z;
                         const float w0 = 1.0f - (w1 + w2 + w3);
 
+                        ZVector3 vCrossPoint;
+                        vadd(vCrossPoint, p0.x, vCross12);
+
                         ZMat3x3 mSolve;
-                        vsub(mSolve.ZAxis(), p0.x, vCross12);
-                        vsub(mSolve.YAxis(), p1.x, vCross12);
-                        vsub(mSolve.XAxis(), p2.x, vCross12);
+                        vsub(mSolve.ZAxis(), p0.x, vCrossPoint);
+                        vsub(mSolve.YAxis(), p1.x, vCrossPoint);
+                        vsub(mSolve.XAxis(), p2.x, vCrossPoint);
 
                         ZVector3 vImpulse;
                         if (ZCommonAlgorithms::Solve3x3System(mSolve, vErrDir, vImpulse))
                         {
+                            vscalar(mSolve.ZAxis(), vImpulse.x);
+                            vscalar(mSolve.YAxis(), vImpulse.y);
+                            vscalar(mSolve.XAxis(), vImpulse.z);
+
                             if (p0.mass != 0.0f && p1.mass != 0.0f && p2.mass != 0.0f)
                             {
                                 const float fInvMass0 = 1.0f / p0.mass;
@@ -548,11 +585,19 @@ namespace Glacier
                                 vmuls(vJ2, vErrDir, w2 * fInvMass2);
                                 vaddscalar(vJ2, vJ2, mSolve.XAxis(), w3 * fInvMass2);
 
+                                ZVector3 vJ10, vJ20, vCrossDerivative, vCrossTerm;
+                                vsub(vJ10, vJ1, vJ0);
+                                vsub(vJ20, vJ2, vJ0);
+                                vcross(vCrossDerivative, vJ10, vRel2);
+                                vcross(vCrossTerm, vRel1, vJ20);
+                                vadd(vCrossDerivative, vCrossTerm);
+                                vadd(vCrossDerivative, vJ0);
+
                                 ZVector3 vSum;
                                 vmuls(vSum, vJ0, w0);
                                 vaddscalar(vSum, vSum, vJ1, w1);
                                 vaddscalar(vSum, vSum, vJ2, w2);
-                                vaddscalar(vSum, vSum, vCross12, w3);
+                                vaddscalar(vSum, vSum, vCrossDerivative, w3);
 
                                 if (p3.mass != 0.0f)
                                 {
@@ -606,6 +651,31 @@ namespace Glacier
     STATIC_GLOBAL_ARRAY(int, 15, g_lSausageA, 0x00781B14, { 5, 5, 5, 6, 6, 8, 9, 12, 13, 2, 3, 4, 7, 2, 3 });
     STATIC_GLOBAL_ARRAY(int, 15, g_lSausageB, 0x00781B50, { 6, 8, 2, 9, 3, 12, 13, 14, 15, 4, 7, 10, 11, 1, 1 });
     STATIC_GLOBAL_ARRAY(float, 15, g_lSausageRadius, 0x00781B8C, { 13.0f, 13.0f, 10.0f, 13.0f, 10.0f, 10.0f, 10.0f, 10.0f, 10.0f, 5.0f, 5.0f, 4.0f, 4.0f, 10.0f, 10.0f });
+
+#ifdef REHITMAN_TESTS
+    namespace RagdollConstraintTestAccess
+    {
+        // Keep anonymous solver helpers out of the production API and class vtables.
+        void AdjustCone(int variant, Particle* particles, const ZMat3x3& transform, float scaleX, float scaleY)
+        {
+            switch (variant)
+            {
+                case 4: AdjustCone4(0, 1, 2, 3, transform, scaleX, scaleY, particles); break;
+                case 5: AdjustCone5(0, 1, 2, 3, transform, scaleX, scaleY, particles); break;
+                case 6: AdjustCone6(0, 1, 2, 3, transform, scaleX, scaleY, particles); break;
+                default: ZASSERT(false); break;
+            }
+        }
+
+        void GetPreset(int index, ZMat3x3& basis, float& scaleX, float& scaleY)
+        {
+            for (int row = 0; row < 3; ++row)
+                basis.SetRow(row, g_aBaseTransformBasis[index][row]);
+            scaleX = g_aBaseProjScaleX[index];
+            scaleY = g_aBaseProjScaleY[index];
+        }
+    }
+#endif
 
     Particle::Particle()
     {
@@ -1003,7 +1073,7 @@ namespace Glacier
         ZVector3 vDir(dir);
 
         const float fDirLen = vlen(vDir);
-        if (fDirLen < 0.000001f)
+        if (fDirLen < 0.0001f)
         {
             BlowBomb(pos, fForce);
             return;
@@ -1018,12 +1088,15 @@ namespace Glacier
             fTotalWeight += 1.0f / (vdist(par.x, pos) + 1.0f);
         }
 
+        // PC 0x56C690 distributes a fixed impulse by inverse distance to the hit.
+        const float fForceScale = fForce * 500.0f;
+        const float fInverseTotalWeight = 1.0f / fTotalWeight;
         for (int i = 0; i < m_iNumParticles; ++i)
         {
             Particle& par = m_pParticles[i];
-
             const float fDist = vdist(par.x, pos);
-            vaddscalar(par.v, par.v, vDir, fForce * (fDist / fTotalWeight));
+            const float fImpulse = fForceScale / (fDist + 1.0f) * fInverseTotalWeight;
+            vaddscalar(par.v, par.v, vDir, fImpulse);
         }
     }
 
@@ -1191,8 +1264,8 @@ namespace Glacier
                 {-165.0f,  -5.0f, -20.0f,  2.0f },
                 {-165.0f,  -5.0f,  -2.0f, 20.0f },
                 { -90.0f,  90.0f, -80.0f, 40.0f },
-                { -90.0f,  90.0f, -40.0f, 80.0f },
                 {   0.0f, 100.0f, -90.0f, 10.0f },
+                { -90.0f,  90.0f, -40.0f, 80.0f },
                 {   0.0f, 100.0f, -90.0f, 10.0f },
             };
 
@@ -1280,7 +1353,7 @@ namespace Glacier
                 ZMat3x3 mTransform, mBasis;
 
                 // Spine
-                ZVector3 vMid89 = (m_pParticles[8].x + m_pParticles[9].x) * 0.5f;
+                ZVector3 vMid89 = m_pParticles[8].x + m_pParticles[9].x;
                 ZVector3 vSpineDir = vMid89 - m_pParticles[5].x - m_pParticles[6].x;
                 vnorm(vSpineDir);
 
@@ -1349,7 +1422,7 @@ namespace Glacier
                 vnorm(vShoulderDir);
                 mLimb.SetRow(0, vShoulderDir);
 
-                ZVector3 vChestMid = (m_pParticles[2].x + m_pParticles[3].x) * 0.5f;
+                ZVector3 vChestMid = m_pParticles[2].x + m_pParticles[3].x;
                 ZVector3 vChestUp = vChestMid - m_pParticles[5].x - m_pParticles[6].x;
                 vnorm(vChestUp);
 
@@ -1360,6 +1433,8 @@ namespace Glacier
                 ZVector3 vChestForward;
                 vcross(vChestForward, vShoulderDir, vChestCross);
                 mLimb.SetRow(1, vChestForward);
+                // PC 0x56D0A0 reflects the chest basis, not the subsequent forearm basis.
+                const ZMat3x3 mChestBasis = mLimb;
 
                 mmmul(mTransform.data, g_aBaseTransformBasis[4][0], mLimb.data);
                 AdjustPlane2(3, 7, mTransform.data, m_pParticles);
@@ -1391,11 +1466,11 @@ namespace Glacier
 
                 // Symmetric correction for R-arm
                 ZMat3x3 mLimbReflect;
-                vmuls((float*)&mLimbReflect.data[0], (const float*)&mLimb.data[0], -1.0f);
-                vmuls((float*)&mLimbReflect.data[3], (const float*)&mLimb.data[3], -1.0f);
-                mLimbReflect.data[6] = mLimb.data[6];
-                mLimbReflect.data[7] = mLimb.data[7];
-                mLimbReflect.data[8] = mLimb.data[8];
+                vmuls((float*)&mLimbReflect.data[0], (const float*)&mChestBasis.data[0], -1.0f);
+                vmuls((float*)&mLimbReflect.data[3], (const float*)&mChestBasis.data[3], -1.0f);
+                mLimbReflect.data[6] = mChestBasis.data[6];
+                mLimbReflect.data[7] = mChestBasis.data[7];
+                mLimbReflect.data[8] = mChestBasis.data[8];
 
                 mmmul(mTransform.data, g_aBaseTransformBasis[6][0], mLimbReflect.data);
                 AdjustPlane2(2, 4, mTransform.data, m_pParticles);
@@ -1907,7 +1982,7 @@ namespace Glacier
                                 fSurfaceFactor = 1.0f;
 
                             ZVector3 vCurrent(pFoundBox->m_vCurrent[0], pFoundBox->m_vCurrent[1], pFoundBox->m_vCurrent[2]);
-                            if (vlen2(vCurrent) > 0.0f)
+                            if (fSurfaceFactor <= 0.0f && vlen2(vCurrent) > 0.0f)
                             {
                                 pFoundBox->GetRootVect(vCurrent);
                                 vaddscalar(par.x, par.x, vCurrent, fTimeDt / fSubSteps);

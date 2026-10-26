@@ -169,6 +169,9 @@ namespace Glacier
         , m_field63EC(0)
         , m_lCurrentStreamSegment(0)
     {
+        // PC 0x4D1BA0 initializes these before any Stop/Init can visit the decoder.
+        m_VorbisStream.m_iDecodeState = 0;
+        m_VorbisStream.m_bInitialized = false;
     }
 
     bool ZSoundBufferWintel::Create(const SWaveHeader* _wave, uint32_t _bufferType, uint32_t _flags)

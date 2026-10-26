@@ -1,13 +1,20 @@
 #include <BloodMoney/Engine/ZHM3Camera.h>
+#include <BloodMoney/Engine/ZHM3CameraConsole.h>
 #include <BloodMoney/Game/LevelControls/ZHM3LevelControl.h>
 #include <BloodMoney/Game/OnLevel/ZFurniture.h>
 #include <BloodMoney/Game/ZHitman3.h>
 #include <BloodMoney/Game/ZHM3Actor.h>
 #include <BloodMoney/Game/ZHM3GameData.h>
 #include <BloodMoney/Game/ZHM3MovementPrimaryMove.h>
+#include <BloodMoney/Game/ZHM3MovementClimbWall.h>
+#include <BloodMoney/Game/ZHM3HitmanMovementGuide.h>
 #include <Glacier/Action/ZActionManager.h>
 #include <Glacier/Animation/Header.h>
+#include <Glacier/Animation/ActiveAnimation.h>
+#include <Glacier/Locomotion/ZMoveSets.h>
+#include <Glacier/Locomotion/ZSet.h>
 #include <Glacier/Animation/Model.h>
+#include <Glacier/Animation/Manager.h>
 #include <Glacier/EventBase/ZEventBuffer.h>
 #include <Glacier/GameBase/ZCheckVisible.h>
 #include <Glacier/Geom/ZGeomBuffer.h>
@@ -16,6 +23,7 @@
 #include <Glacier/Input/SysInput.h>
 #include <Glacier/Input/ZSysInput.h>
 #include <Glacier/Materials/BS_Runtime.h>
+#include <Glacier/Items/ZItem.h>
 #include <Glacier/PF4/ZData.h>
 #include <Glacier/Physics/COLI.h>
 #include <Glacier/Physics/ZCollisionWintel.h>
@@ -51,6 +59,28 @@ namespace
         ~MovementSaved() { value = previous; }
     };
 
+    template <typename T, size_t Count> struct MovementSavedArray
+    {
+        T (&Target)[Count];
+        T Previous[Count];
+        explicit MovementSavedArray(T (&target)[Count]) : Target(target)
+        { std::memcpy(Previous, Target, sizeof(Previous)); }
+        ~MovementSavedArray() { std::memcpy(Target, Previous, sizeof(Previous)); }
+    };
+
+    struct MovementAnimationStatics
+    {
+        MovementSaved<int> FirstRun{ZHumanState::firstRun};
+        MovementSavedArray<const char*, 9> StateNames{ZHumanState::m_StateName};
+        MovementSavedArray<const char*, 74> Names{ZHumanState::m_Names};
+        MovementSavedArray<int, 9> FloatCount{ZHumanState::m_FloatCount};
+        MovementSavedArray<int, 9> FloatStart{ZHumanState::m_FloatStart};
+        MovementSavedArray<int, 9> QuatCount{ZHumanState::m_QuatCount};
+        MovementSavedArray<int, 9> QuatStart{ZHumanState::m_QuatStart};
+        MovementSavedArray<DataInfo, 74> Data{ZHumanState::m_DataInfo};
+        MovementSavedArray<int16_t, 74> Positions{ZHumanState::m_StateId2Pos};
+    };
+
     struct MovementMaterials
     {
         BS_Runtime::SRoot root{};
@@ -76,6 +106,20 @@ namespace
         uint8_t SetTimeoutCallback(SysInput::TimeoutCallback, int) override { return 0; }
         void UnSetTimeoutCallback() override {}
         bool IsControllerConnected() override { return false; }
+    };
+
+    class ClimbLifecycleCamera final : public ZHM3CameraConsole
+    {
+    public:
+        using ZHM3CameraConsole::ZHM3CameraConsole;
+        void Activate() override {}
+        void Deactivate() override {}
+        void Update() override {}
+        void UpdateCameraPosition(ZMat3x3& matrix, ZVector3& position) override
+        {
+            matrix.Reset();
+            position.Reset();
+        }
     };
 
     class MovementHitman final : public ZHitman3
@@ -127,7 +171,147 @@ namespace
         ZGEOM* lastSender = nullptr;
     };
 
-    class MovementLevel final : public ZHM3LevelControl
+    class ActorAnimationSubmissionProbe final : public ZHM3Actor
+    {
+    public:
+        using ZHM3Actor::ZHM3Actor;
+        void GetActorRootTM(float* matrix, float* position) override
+        {
+            std::memcpy(matrix, Root.data, sizeof(Root));
+            std::memcpy(position, Position.Get(), sizeof(Position));
+        }
+        void SetActorRootTM(const float* matrix, const float* position) override
+        {
+            std::memcpy(Root.data, matrix, sizeof(Root));
+            Position = position;
+        }
+        void ShootIntoGroundRegularly(float*, bool, bool, float) override {}
+        bool UpdateAnimationsAndGroundLink(float) override { return false; }
+        void UpdatePosition() override {}
+        void UpdatePositionOffScreen() override {}
+        void UpdateCurrentLnkAction() override {}
+        void UpdateTargets() override {}
+        uint32_t CurrentLnkActionId() const override { return 0; }
+        Animation::Header* GetCurrentUBAnim(ZItem*, ZItem*, bool& mirror) override
+        {
+            mirror = MirrorUpper;
+            return Upper;
+        }
+        Animation::ActiveAnimation* SetBoneFrameBlend(Animation::Header* header, float frame,
+            float blend, bool absolute, unsigned int control) override
+        {
+            ++Submissions;
+            Submitted = header;
+            Phase = frame;
+            Blend = blend;
+            Absolute = absolute;
+            Control = control;
+            if (SubmitToModel)
+                return ZLNKOBJ::SetBoneFrameBlend(header, frame, blend, absolute, control);
+            return &Output;
+        }
+        ZMat3x3 Root;
+        ZVector3 Position{};
+        Animation::Header* Upper = nullptr;
+        Animation::Header* Submitted = nullptr;
+        Animation::ActiveAnimation Output;
+        unsigned Submissions = 0;
+        unsigned Control = 0;
+        float Phase = -1.0f, Blend = -1.0f;
+        bool Absolute = true, MirrorUpper = false, SubmitToModel = false;
+    };
+
+    // Real variation lookup, metadata and uncompressed ground decoding for SyncMoveSet.
+    struct ActorMoveSetClips
+    {
+        MovementAnimationStatics SavedStatics;
+        MovementSaved<Animation::Manager*> SavedManager{Animation::instance};
+        Animation::Manager Manager;
+        MovementSaved<Animation::Manager*> SavedGroundManager;
+        MovementSaved<ZAnimVariationBuffer> SavedVariations;
+        MovementSaved<Locomotion::ZSet*> SavedSet{Locomotion::ZMoveSets::m_pSets[14]};
+        MovementSaved<int> SavedSize{Locomotion::ZMoveSets::m_iSize};
+        MovementSaved<int32_t> SavedRebuildControl{g_ActorMoveSetRebuildControl};
+        struct VariationData
+        {
+            int List[3]{2, 12, 20};
+            SFlagOffsetPair Pairs[2];
+        } Variations;
+        struct GroundData
+        {
+            uint32_t Count{1};
+            uint32_t State{56};
+            Animation::ZAngelBone Frames[11];
+        } Ground;
+        struct MetaData
+        {
+            uint32_t Empty[4]{};
+            uint32_t Count{};
+            uint32_t Padding[3]{};
+            Animation::ZMetaKey Keys[5]{};
+        } Meta;
+        Animation::Header Headers[2]{};
+        Locomotion::ZSet Set;
+        Locomotion::ZSubTransition Subs[3];
+        ZActor& Actor;
+
+        ActorMoveSetClips(ZEngineDataBase& engine, ZActor& actor)
+            : SavedGroundManager(engine.m_AnimationManager), SavedVariations(actor.m_AnimVariations), Actor(actor)
+        {
+            engine.m_AnimationManager = &Manager;
+            g_ActorMoveSetRebuildControl = -1;
+            Manager.m_Headers = Headers;
+            Manager.m_Animcount = 2;
+            Manager.m_Data = reinterpret_cast<uint8_t*>(&Ground);
+            Manager.m_pMetaKeyData = reinterpret_cast<char*>(&Meta);
+            Headers[0].m_Frames = 20;
+            Headers[0].m_BlendFrames = 6.0f;
+            Headers[0].m_CycleDist[2] = 80.0f;
+            Headers[1].m_Frames = 11;
+            Headers[1].m_Mask = Animation::Header::ZHM_UNCOMPRESSED;
+            Headers[1].m_QuatOffset = offsetof(GroundData, Frames);
+            Headers[1].m_MetaDataOffset = offsetof(MetaData, Count);
+            for (int f = 0; f < 11; ++f)
+            {
+                const float yaw = f * (40.0f * 3.1415927f / 180.0f);
+                Ground.Frames[f].m_Quat = {0.0f, std::sin(yaw * 0.5f), 0.0f, std::cos(yaw * 0.5f)};
+                Ground.Frames[f].m_Pos = {f * 6.0f, f * 2.0f, f * 8.0f};
+            }
+            Variations.Pairs[0].iOffset = 0;
+            Variations.Pairs[1].iOffset = 1;
+            actor.m_AnimVariations.m_pBuffer = reinterpret_cast<const char*>(&Variations);
+            actor.m_AnimVariations.m_AnimList = Variations.List;
+            actor.m_MoveSetBindings.m_VariationSeed = 0.25f;
+            actor.m_MoveSetBindings.m_VariationMask = 0;
+            Set.m_iEntries = 2;
+            Set.m_DefaultState = 1;
+            Set.m_Entries[0].m_AnimHandle.iIndex = Set.m_Entries[1].m_AnimHandle.iIndex = 0;
+            Set.m_iTransitions = 1;
+            for (int i = 0; i < 3; ++i)
+            {
+                auto& transition = Set.m_Transitions[i];
+                transition.m_Transition[0] = 0;
+                transition.m_Transition[1] = 1;
+                transition.m_SubCount = 1;
+                transition.m_Sub[0] = &Subs[i];
+                transition.m_Direction = {1.0f, 0.0f}; // Deliberately not the sampled direction.
+                transition.m_BlendInFromPhase = 0.17f;
+                transition.m_BlendOutToPhase = 0.23f;
+                transition.m_QuickStartFramePct = 0.31f;
+                Subs[i].m_AnimHandle.iIndex = 1;
+                Subs[i].m_StartFramePct = 0.2f;
+                Subs[i].m_EndFramePct = 0.8f;
+            }
+            Locomotion::ZMoveSets::Set(14, &Set);
+        }
+        void Bind()
+        {
+            Actor.m_Locomotion.m_MoveSetNr = -1;
+            Actor.SyncMoveSet(14, 1, true);
+        }
+    };
+
+    class MovementLevel : public ZHM3LevelControl
     {
     public:
         void HitmanDragBody(ZGEOM* body) override
@@ -267,6 +451,65 @@ namespace
         ZREF hatch = 0;
         int boundsQueries = 0;
         int hatchQueries = 0;
+    };
+
+    class AnimationLifecycleProbe final : public ZLNKOBJ
+    {
+    public:
+        using ZLNKOBJ::ZLNKOBJ;
+        using ZLNKOBJ::SendCommand;
+
+        void EnableClassCall(uint32_t cases) override { Enabled |= cases; }
+        void DisableClassCall(uint32_t cases) override { Disabled |= cases; }
+        void SendCommand(ZMSGID message, void* data, ZGEOM* sender) override
+        {
+            EXPECT_EQ(message, 0x803u);
+            EXPECT_EQ(sender, nullptr);
+            Record(1, *static_cast<int*>(data));
+            if (MutateNotification)
+                *static_cast<int*>(data) = -999;
+        }
+        void AnimEnd(Animation::ActiveAnimation* animation, int control) override
+        {
+            EXPECT_EQ(control, Control());
+            if (RequireInactiveAtEnd)
+            {
+                EXPECT_EQ(animation->mode, 0);
+                EXPECT_EQ(animation->m_prtCallBacks, nullptr);
+            }
+            Record(3, animation->sequenceId);
+        }
+        bool OnCancelled(Animation::ActiveAnimation* animation, float frame, float delta, unsigned int ref)
+        {
+            EXPECT_FLOAT_EQ(frame, 9.0f);
+            EXPECT_FLOAT_EQ(delta, -1.0f);
+            EXPECT_EQ(ref, 0u);
+            EXPECT_NE(animation->mode & 7, 0);
+            Record(2, animation->sequenceId);
+            return true;
+        }
+        void OnMetaKey(Animation::ActiveAnimation* animation, Animation::ZMetaKey* key,
+            const char* value) override
+        {
+            MetaAnimation = animation;
+            MetaKey = key;
+            MetaValue = value;
+            ++MetaCalls;
+        }
+        void Record(int stage, int sequence)
+        {
+            ASSERT_LT(Stages, 8);
+            Order[Stages] = stage;
+            Sequences[Stages++] = sequence;
+        }
+
+        bool MutateNotification = false, RequireInactiveAtEnd = true;
+        uint32_t Enabled = 0, Disabled = 0;
+        int Stages = 0, Order[8]{}, Sequences[8]{};
+        int MetaCalls = 0;
+        Animation::ActiveAnimation* MetaAnimation = nullptr;
+        Animation::ZMetaKey* MetaKey = nullptr;
+        const char* MetaValue = nullptr;
     };
 
     class RH4MovementIntegration : public Tests::EngineFixture
@@ -444,6 +687,1109 @@ namespace
         ZVector3 Position{1.0f, 2.0f, 3.0f};
         ZVector3 NewPosition{-1.0f, -2.0f, -3.0f};
     };
+
+    TEST_F(RH4MovementIntegration, ClimbWallLocksCollisionWithoutDisablingT1)
+    {
+        // The fixture creates only the camera owner; wall entry needs its console subcamera.
+        ClimbLifecycleCamera console(camera);
+        MovementSaved<ZHM3CameraConsole*> savedConsole(camera->m_pCameraConsole);
+        camera->m_pCameraConsole = &console;
+        MovementSaved<ZHM3HitmanMovementGuide*> active(ZHM3MovementGuideTools::m_pActiveGuide);
+        MovementSaved<ZHM3HitmanMovementGuide*> previous(ZHM3MovementGuideTools::m_pPreviousGuide);
+        ZHM3MovementClimbWall wall(hero, 10);
+        for (const int existingLocks : {0, 1, 3})
+        {
+            SCOPED_TRACE(existingLocks);
+            hero->m_bT1Disabled = false;
+            hero->m_lCollisionLockCount = existingLocks;
+            hero->m_bCollisionEnabled = existingLocks == 0;
+            wall.m_eClimbStatus = ZHM3MovementClimbWall::eAttached;
+            wall.GotControl();
+            EXPECT_FALSE(hero->m_bT1Disabled);
+            EXPECT_EQ(hero->m_lCollisionLockCount, existingLocks + 1);
+            EXPECT_FALSE(hero->m_bCollisionEnabled);
+            EXPECT_NE(hero->m_CurrentStatus & 0x400000u, 0u);
+            EXPECT_TRUE(hero->m_bStrafeModeActive);
+            EXPECT_TRUE(wall.TerminateControl(false));
+            EXPECT_FALSE(hero->m_bT1Disabled);
+            EXPECT_EQ(hero->m_lCollisionLockCount, existingLocks);
+            EXPECT_EQ(hero->m_bCollisionEnabled, existingLocks == 0);
+            EXPECT_EQ(hero->m_CurrentStatus & 0x400000u, 0u);
+            EXPECT_FALSE(hero->m_bStrafeModeActive);
+            EXPECT_EQ(wall.m_eClimbStatus, ZHM3MovementClimbWall::eInactive);
+        }
+    }
+
+    TEST_F(RH4MovementIntegration, ClimbWallDoesNotReleaseAnIndependentT1Disable)
+    {
+        ClimbLifecycleCamera console(camera);
+        MovementSaved<ZHM3CameraConsole*> savedConsole(camera->m_pCameraConsole);
+        camera->m_pCameraConsole = &console;
+        MovementSaved<ZHM3HitmanMovementGuide*> active(ZHM3MovementGuideTools::m_pActiveGuide);
+        MovementSaved<ZHM3HitmanMovementGuide*> previous(ZHM3MovementGuideTools::m_pPreviousGuide);
+        ZHM3MovementClimbWall wall(hero, 10);
+        hero->m_bT1Disabled = true;
+        hero->m_lCollisionLockCount = 0;
+        hero->m_bCollisionEnabled = true;
+        wall.GotControl();
+        EXPECT_TRUE(hero->m_bT1Disabled);
+        EXPECT_EQ(hero->m_lCollisionLockCount, 1);
+        EXPECT_TRUE(wall.TerminateControl(true));
+        EXPECT_TRUE(hero->m_bT1Disabled);
+        EXPECT_EQ(hero->m_lCollisionLockCount, 0);
+        EXPECT_TRUE(hero->m_bCollisionEnabled);
+    }
+
+    TEST_F(RH4MovementIntegration, ClimbWallRemainsUpdateableAcrossConsecutiveUpwardMoves)
+    {
+        ClimbLifecycleCamera console(camera);
+        MovementSaved<ZHM3CameraConsole*> savedConsole(camera->m_pCameraConsole);
+        camera->m_pCameraConsole = &console;
+        MovementSaved<ZHM3HitmanMovementGuide*> active(ZHM3MovementGuideTools::m_pActiveGuide);
+        MovementSaved<ZHM3HitmanMovementGuide*> previous(ZHM3MovementGuideTools::m_pPreviousGuide);
+        ZHM3MovementClimbWall wall(hero, 10);
+        auto* fence = Make<ZHM3HitmanMovementGuide>("climb_wall");
+        fence->BaseGeom()->m_vCen.Reset();
+        fence->BaseGeom()->m_vSize = ZVector3(1000.0f, 1000.0f, 0.0f);
+        fence->m_eGuideType = ZHM3HitmanMovementGuide::eClimbWall;
+        fence->m_mGuide.Reset();
+        fence->m_vGuideOrigin.Reset();
+        fence->m_vGuideMin = {0.0f, 0.0f};
+        fence->m_vGuideMax = {150.0f, 480.0f};
+        fence->m_vUsableMin = {30.0f, 30.0f};
+        fence->m_vUsableMax = {120.0f, 290.0f};
+        ZHM3MovementGuideTools::m_pActiveGuide = fence;
+        wall.m_eClimbStatus = ZHM3MovementClimbWall::eAttached;
+        wall.m_FenceUp.m_fSpeed = 1.0f;
+        hero->m_CurrentStatus = 0x41u;
+        hero->m_fCenterHeight = 100.0f;
+        hero->m_bT1Disabled = false;
+        hero->m_lCollisionLockCount = 0;
+        hero->m_bCollisionEnabled = true;
+        wall.m_fDeltaFrameTime = 0.02f;
+        wall.GotControl();
+        Position = ZVector3(60.0f, 150.0f, 31.0f);
+        ZVector3 speed;
+        for (int frame = 0; frame < 3; ++frame)
+        {
+            SCOPED_TRACE(frame);
+            // This is the gate used by ZPlayer::ClassFrameUpdate before movement dispatch.
+            EXPECT_FALSE(hero->m_bT1Disabled);
+            wall.Move(Matrix, Position, NewMatrix, NewPosition, speed);
+            EXPECT_NEAR(NewPosition.y, Position.y + 1.2f, 0.0001f);
+            EXPECT_NEAR(NewPosition.x, Position.x, 0.0001f);
+            EXPECT_NEAR(NewPosition.z, Position.z, 0.0001f);
+            EXPECT_NEAR(speed.y, 2.4f, 0.0001f);
+            EXPECT_EQ(wall.m_eClimbStatus, ZHM3MovementClimbWall::eAttached);
+            EXPECT_EQ(wall.m_eMovementStatus, ZHM3MovementClimbWall::eUp);
+            EXPECT_EQ(hero->m_lCollisionLockCount, 1);
+            Position = NewPosition;
+        }
+        EXPECT_TRUE(wall.TerminateControl(false));
+        EXPECT_FALSE(hero->m_bT1Disabled);
+        EXPECT_TRUE(hero->m_bCollisionEnabled);
+        EXPECT_EQ(hero->m_lCollisionLockCount, 0);
+    }
+
+    TEST_F(RH4MovementIntegration, HugWallBalancesCollisionLocksAndPreservesT1State)
+    {
+        MovementSaved<ZHM3HitmanMovementGuide*> active(ZHM3MovementGuideTools::m_pActiveGuide);
+        MovementSaved<ZHM3HitmanMovementGuide*> previous(ZHM3MovementGuideTools::m_pPreviousGuide);
+        // Keep the real mode/zoom stack operations without invoking camera world queries.
+        ClimbLifecycleCamera console(camera);
+        MovementSaved<ZHM3CameraConsole*> savedConsole(camera->m_pCameraConsole);
+        MovementSaved<ZHM3CameraBase*> savedSubCamera(camera->m_pActiveSubCamera);
+        camera->m_pCameraConsole = &console;
+        camera->m_pActiveSubCamera = nullptr;
+        camera->m_eActiveMode = eCameraMode_None;
+        ZHM3MovementHugWall ledge(hero, 11);
+        for (const bool t1Disabled : {false, true})
+        {
+            for (const int existingLocks : {0, 2})
+            {
+                SCOPED_TRACE(t1Disabled);
+                SCOPED_TRACE(existingLocks);
+                hero->m_bT1Disabled = t1Disabled;
+                hero->m_lCollisionLockCount = existingLocks;
+                hero->m_bCollisionEnabled = existingLocks == 0;
+                const auto zoomCount = camera->m_pCameraConsole->m_nZoomStackCount;
+                ledge.GotControl();
+                EXPECT_EQ(hero->m_bT1Disabled, t1Disabled);
+                EXPECT_EQ(hero->m_lCollisionLockCount, existingLocks + 1);
+                EXPECT_FALSE(hero->m_bCollisionEnabled);
+                EXPECT_TRUE(hero->m_bNoTurnStrafeMode);
+                EXPECT_TRUE(ledge.TerminateControl(false));
+                EXPECT_EQ(hero->m_bT1Disabled, t1Disabled);
+                EXPECT_EQ(hero->m_lCollisionLockCount, existingLocks);
+                EXPECT_EQ(hero->m_bCollisionEnabled, existingLocks == 0);
+                EXPECT_FALSE(hero->m_bNoTurnStrafeMode);
+                ledge.RemoveControl();
+                EXPECT_EQ(camera->m_pCameraConsole->m_nZoomStackCount, zoomCount);
+            }
+        }
+    }
+
+    TEST_F(RH4MovementIntegration, ItemAnimationReenablesFrameCallAfterIdle)
+    {
+        MovementAnimationStatics savedStatics;
+        MovementSaved<Animation::Manager*> savedManager(Animation::instance);
+        Animation::Manager manager;
+        Animation::Header header{};
+        manager.m_Headers = &header;
+        manager.m_Animcount = 1;
+        header.m_Frames = 11;
+        header.m_GroundOffset = -1;
+        auto* item = Make<ZItem>("animation_item");
+        auto* link = Make<AnimationLifecycleProbe>("animation_item_link");
+        link->BaseGeom()->SetParent(item->BaseGeom());
+        link->ClassFrameUpdate();
+        EXPECT_EQ(link->Disabled, 16u);
+        EXPECT_EQ(link->Enabled, 0u);
+
+        EXPECT_NE(link->ActivateAnimSegment(&header, 0, 0.0f, -1.0f, 1.0f), nullptr);
+        EXPECT_EQ(link->Enabled, 16u);
+        link->Enabled = 0;
+        // Native scheduling is restored even when subsequent range validation fails.
+        EXPECT_EQ(link->ActivateAnimSegment(&header, 0, -1.0f, 5.0f, 1.0f), nullptr);
+        EXPECT_EQ(link->Enabled, 16u);
+        link->Enabled = 0;
+        EXPECT_EQ(link->ActivateAnimSegment(static_cast<Animation::Header*>(nullptr),
+            0, 0.0f, -1.0f, 1.0f), nullptr);
+        EXPECT_EQ(link->Enabled, 0u);
+        link->BaseGeom()->SetParent(root->BaseGeom());
+        EXPECT_NE(link->ActivateAnimSegment(&header, 0, 0.0f, -1.0f, 1.0f), nullptr);
+        EXPECT_EQ(link->Enabled, 0u);
+    }
+
+    TEST_F(RH4MovementIntegration, ReplacingAnimationNotifiesThenRunsAlwaysCallbacksThenAnimEnd)
+    {
+        MovementAnimationStatics savedStatics;
+        MovementSaved<Animation::Manager*> savedManager(Animation::instance);
+        Animation::Manager manager;
+        Animation::Header header{};
+        manager.m_Headers = &header;
+        manager.m_Animcount = 1;
+        header.m_Frames = 11;
+        header.m_GroundOffset = -1;
+        auto* link = Make<AnimationLifecycleProbe>("animation_replacement");
+        link->m_eStatus = ZGEOM::STATUS_PostInit2;
+        link->MutateNotification = true;
+        auto& active = link->m_Model->m_ActiveAnims;
+        const int modes[] = {0x8001, 0x8003, 1, 2};
+        for (int i = 0; i < 4; ++i)
+        {
+            active[i].header = &header;
+            active[i].mode = modes[i];
+            active[i].sequenceId = 100 + i;
+        }
+        for (int i = 0; i < 2; ++i)
+            active[i].AddCallBackAlways(9.0f,
+                static_cast<Animation::ActiveAnimation::CallBack_t>(&AnimationLifecycleProbe::OnCancelled), 0x5678);
+
+        EXPECT_EQ(link->ActivateAnimSegment(&header, 1, 0.0f, -1.0f, 1.0f), &active[0]);
+        ASSERT_EQ(link->Stages, 6);
+        for (int i = 0; i < 6; ++i)
+        {
+            EXPECT_EQ(link->Order[i], i % 3 + 1);
+            EXPECT_EQ(link->Sequences[i], 100 + i / 3);
+        }
+        EXPECT_EQ(active[1].mode, 0);
+        EXPECT_EQ(active[2].mode, 1); // Other body category is not cancelled.
+        EXPECT_EQ(active[2].sequenceId, 102);
+        EXPECT_EQ(active[3].mode, 2); // Frame submissions are not cancelled.
+        EXPECT_EQ(active[3].sequenceId, 103);
+    }
+
+    TEST_F(RH4MovementIntegration, ReplacingUpperAnimationBeforeInitStillCallsAnimEndWithoutNotification)
+    {
+        MovementAnimationStatics savedStatics;
+        MovementSaved<Animation::Manager*> savedManager(Animation::instance);
+        Animation::Manager manager;
+        Animation::Header header{};
+        manager.m_Headers = &header;
+        manager.m_Animcount = 1;
+        header.m_Frames = 11;
+        header.m_GroundOffset = -1;
+        header.m_OldControl = 0x10;
+        auto* link = Make<AnimationLifecycleProbe>("animation_upper_replacement");
+        link->m_eStatus = ZGEOM::STATUS_Init;
+        auto& active = link->m_Model->m_ActiveAnims;
+        active[0].header = active[1].header = &header;
+        active[0].mode = 0x8003;
+        active[1].mode = 3;
+        active[1].sequenceId = 111;
+        EXPECT_EQ(link->ActivateAnimSegment(&header, 1, 0.0f, -1.0f, 1.0f), &active[1]);
+        ASSERT_EQ(link->Stages, 1);
+        EXPECT_EQ(link->Order[0], 3);
+        EXPECT_EQ(link->Sequences[0], 111);
+        EXPECT_EQ(active[0].mode, 0x8003);
+    }
+
+    TEST_F(RH4MovementIntegration, StopAllAnimationsNotifiesBetweenAnimEndAndAlwaysCallbacks)
+    {
+        Animation::Header header{};
+        auto* link = Make<AnimationLifecycleProbe>("animation_stop_all");
+        link->m_eStatus = ZGEOM::STATUS_PostInit2;
+        link->RequireInactiveAtEnd = false;
+        link->MutateNotification = true;
+        auto& active = link->m_Model->m_ActiveAnims[0];
+        active.header = &header;
+        active.mode = 0x8003;
+        active.sequenceId = 123;
+        active.AddCallBackAlways(9.0f,
+            static_cast<Animation::ActiveAnimation::CallBack_t>(&AnimationLifecycleProbe::OnCancelled), 0x5678);
+        link->StopAllAnims(false);
+        ASSERT_EQ(link->Stages, 3);
+        EXPECT_EQ(link->Order[0], 3);
+        EXPECT_EQ(link->Order[1], 1);
+        EXPECT_EQ(link->Order[2], 2);
+        for (int i = 0; i < 3; ++i)
+            EXPECT_EQ(link->Sequences[i], 123);
+        EXPECT_EQ(active.sequenceId, 123);
+        EXPECT_EQ(active.mode, 0);
+        EXPECT_EQ(active.m_prtCallBacks, nullptr);
+    }
+
+    TEST_F(RH4MovementIntegration, NaturalAnimationCompletionNotificationCannotOverwriteSequence)
+    {
+        Animation::Header header{};
+        header.m_Frames = 11;
+        auto* link = Make<AnimationLifecycleProbe>("animation_natural_end");
+        link->m_eStatus = ZGEOM::STATUS_PostInit2;
+        link->MutateNotification = true;
+        auto& active = link->m_Model->m_ActiveAnims[0];
+        active.header = &header;
+        active.mode = 3;
+        active.sequenceId = 456;
+        active.frame = active.endFrame = 10.0f;
+        active.deltaframe = 25.0f;
+        link->UpdateAnimationsAndGroundLink(0.1f);
+        ASSERT_EQ(link->Stages, 2);
+        EXPECT_EQ(link->Order[0], 1);
+        EXPECT_EQ(link->Order[1], 3);
+        EXPECT_EQ(link->Sequences[0], 456);
+        EXPECT_EQ(link->Sequences[1], 456);
+        EXPECT_EQ(active.sequenceId, 456);
+        EXPECT_EQ(active.mode, 0);
+    }
+
+    TEST_F(RH4MovementIntegration, MetaKeyCallbackPassesEmptyStringForNumericKeysAndKeepsByteOffset)
+    {
+        MovementAnimationStatics savedStatics;
+        MovementSaved<Animation::Manager*> savedManager(Animation::instance);
+        Animation::Manager manager;
+        struct
+        {
+            uint32_t Count = 2;
+            uint32_t Padding[3]{};
+            Animation::ZMetaKey Keys[2]{{1, 7, 0, 0xFFFFFFFFu}, {2, 1024, 0, 1}};
+        } metadata;
+        char strings[] = {'\0', 'e', 'v', 'e', 'n', 't', '\0'};
+        manager.m_pMetaKeyData = reinterpret_cast<char*>(&metadata);
+        manager.m_pMetaKeyDataStrings = strings;
+        auto* link = Make<AnimationLifecycleProbe>("animation_metakey");
+        Animation::Header header{};
+        header.m_MetaDataOffset = 0;
+        auto& active = link->m_Model->m_ActiveAnims[0];
+        active.header = &header;
+        EXPECT_TRUE(link->MetaKeyCallBack(&active, 0.0f, 0.0f, 0));
+        ASSERT_NE(link->MetaValue, nullptr);
+        EXPECT_STREQ(link->MetaValue, "");
+        EXPECT_EQ(link->MetaKey, &metadata.Keys[0]);
+        EXPECT_EQ(link->MetaAnimation, &active);
+        EXPECT_TRUE(link->MetaKeyCallBack(&active, 0.0f, 0.0f, sizeof(Animation::ZMetaKey)));
+        EXPECT_STREQ(link->MetaValue, "event");
+        EXPECT_EQ(link->MetaKey, &metadata.Keys[1]);
+        EXPECT_EQ(link->MetaCalls, 2);
+        manager.m_pMetaKeyData = nullptr;
+        manager.m_pMetaKeyDataStrings = nullptr;
+    }
+
+    TEST_F(RH4MovementIntegration, ActivateAnimSegmentWritesNativeLowWordHistoryAndKeepsHighWord)
+    {
+        // PC 0x519610, history block 0x5197B4..0x519870.
+        MovementAnimationStatics savedStatics;
+        MovementSaved<Animation::Manager*> savedManager(Animation::instance);
+        Animation::Manager manager;
+        Animation::Header headers[3]{};
+        manager.m_Headers = headers;
+        manager.m_Animcount = 3;
+        auto& header = headers[2];
+        header.m_Frames = 51;
+        header.m_RealFPS = 25;
+        header.m_GroundOffset = -1; // Real GetGround returns identity; no packed-data substitute.
+        header.m_BlendFrames = 3.0f;
+        actor->m_bMetaKeyCallBacks = false;
+        auto& model = *actor->m_Model;
+        for (bool upper : {false, true})
+            for (bool mirrored : {false, true})
+                for (uint32_t upperSeed : {0x5A5A1234u, 0x5A5A9234u})
+                {
+                    SCOPED_TRACE(testing::Message() << upper << "/" << mirrored << "/" << upperSeed);
+                    for (auto& active : model.m_ActiveAnims) active.mode = 0;
+                    model.m_LastFullBody.m_Raw = 0xA5A51234u;
+                    model.m_LastUpperBody.m_Raw = upperSeed;
+                    header.m_OldControl = upper ? 0x10 : 0;
+                    auto* result = actor->ZLNKOBJ::ActivateAnimSegment(&header,
+                        4 | (mirrored ? 0x8000 : 0), 2.0f, 12.0f, 0.5f);
+                    ASSERT_EQ(result, &model.m_ActiveAnims[0]);
+                    EXPECT_EQ(result->header, &header);
+                    EXPECT_FLOAT_EQ(result->frame, 2.0f);
+                    EXPECT_FLOAT_EQ(result->startFrame, 2.0f);
+                    EXPECT_FLOAT_EQ(result->endFrame, 12.0f);
+                    EXPECT_FLOAT_EQ(result->deltaframe, 12.5f);
+                    EXPECT_EQ(result->mode, 1 | (upper ? 0 : 0x8000) | (mirrored ? 0x100 : 0));
+                    const uint32_t low = 2u | (mirrored ? 0x8000u : 0u);
+                    EXPECT_EQ(model.m_LastFullBody.m_Raw,
+                        upper ? 0xA5A51234u : (0xA5A50000u | low));
+                    EXPECT_EQ(model.m_LastUpperBody.m_Raw,
+                        upper ? (0x5A5A0000u | low) : (upperSeed | 0x7FFFu));
+                }
+        for (auto& active : model.m_ActiveAnims) active.mode = 0;
+    }
+
+    TEST_F(RH4MovementIntegration, ActivateAnimSegmentRejectedRequestsDoNotChangeHistory)
+    {
+        MovementAnimationStatics savedStatics;
+        MovementSaved<Animation::Manager*> savedManager(Animation::instance);
+        Animation::Manager manager;
+        Animation::Header header{};
+        manager.m_Headers = &header;
+        manager.m_Animcount = 1;
+        header.m_Frames = 11;
+        header.m_RealFPS = 25;
+        header.m_GroundOffset = -1;
+        header.m_OldControl = 0x10;
+        actor->m_bMetaKeyCallBacks = false;
+        auto& model = *actor->m_Model;
+        model.m_LastFullBody.m_Raw = 0x12345678u;
+        model.m_LastUpperBody.m_Raw = 0x87654321u;
+        EXPECT_EQ(actor->ZLNKOBJ::ActivateAnimSegment(static_cast<Animation::Header*>(nullptr),
+            4, 0.0f, -1.0f, 1.0f), nullptr);
+        EXPECT_EQ(actor->ZLNKOBJ::ActivateAnimSegment(&header, 4, -1.0f, 10.0f, 1.0f), nullptr);
+        EXPECT_EQ(actor->ZLNKOBJ::ActivateAnimSegment(&header, 4, 5.0f, 4.0f, 1.0f), nullptr);
+        EXPECT_EQ(actor->ZLNKOBJ::ActivateAnimSegment(&header, 4, 0.0f, 11.0f, 1.0f), nullptr);
+        for (auto& active : model.m_ActiveAnims) active.mode = 1;
+        EXPECT_EQ(actor->ZLNKOBJ::ActivateAnimSegment(&header, 4, 0.0f, -1.0f, 1.0f), nullptr);
+        EXPECT_EQ(model.m_LastFullBody.m_Raw, 0x12345678u);
+        EXPECT_EQ(model.m_LastUpperBody.m_Raw, 0x87654321u);
+        for (auto& active : model.m_ActiveAnims) active.mode = 0;
+    }
+
+    TEST_F(RH4MovementIntegration, BoneFrameBlendWritesNativeLowWordHistoryAndKeepsHighWord)
+    {
+        EXPECT_EQ(offsetof(Animation::Model, m_LastFullBody), 0xDCu);
+        EXPECT_EQ(offsetof(Animation::Model, m_LastUpperBody), 0xE0u);
+        MovementAnimationStatics savedStatics;
+        MovementSaved<Animation::Manager*> savedManager(Animation::instance);
+        Animation::Manager manager;
+        Animation::Header headers[3]{};
+        manager.m_Headers = headers;
+        manager.m_Animcount = 3;
+        auto& header = headers[2];
+        header.m_Frames = 51;
+        header.m_RealFPS = 25;
+        header.m_BlendFrames = 3.0f;
+        auto& model = *actor->m_Model;
+        for (bool upper : {false, true})
+            for (bool mirrored : {false, true})
+            {
+                for (auto& active : model.m_ActiveAnims) active.mode = 0;
+                model.m_LastFullBody.m_Raw = 0xA5A51234u;
+                model.m_LastUpperBody.m_Raw = 0x5A5A9234u;
+                model.m_Animated = false;
+                header.m_OldControl = upper ? 0x10 : 0;
+                auto* result = actor->ZLNKOBJ::SetBoneFrameBlend(&header, 1.25f, 0.4f,
+                    false, mirrored ? 0x8000u : 0u);
+                ASSERT_EQ(result, &model.m_ActiveAnims[0]);
+                EXPECT_TRUE(model.m_Animated);
+                EXPECT_EQ(result->header, &header);
+                EXPECT_FLOAT_EQ(result->frame, 12.5f);
+                EXPECT_FLOAT_EQ(result->startFrame, 0.0f);
+                EXPECT_FLOAT_EQ(result->endFrame, 50.0f);
+                EXPECT_FLOAT_EQ(result->deltaframe, 25.0f);
+                EXPECT_FLOAT_EQ(result->blend, 8.0f);
+                EXPECT_EQ(result->sequenceId, -1);
+                EXPECT_EQ(static_cast<unsigned>(result->mode),
+                    2u | (upper ? 0u : 0x8000u) | (mirrored ? 0x100u : 0u));
+                const uint32_t low = 2u | (mirrored ? 0x8000u : 0u);
+                EXPECT_EQ(model.m_LastFullBody.m_Raw, upper ? 0xA5A51234u : (0xA5A50000u | low));
+                EXPECT_EQ(model.m_LastUpperBody.m_Raw, upper ? (0x5A5A0000u | low) : 0x5A5AFFFFu);
+            }
+        // An unmirrored full-body submission must preserve an unmirrored UB sentinel too.
+        model.m_LastUpperBody.m_Raw = 0x87650012u;
+        header.m_OldControl = 0;
+        actor->ZLNKOBJ::SetBoneFrameBlend(&header, 1.0f, 0.0f, false, 0);
+        EXPECT_EQ(model.m_LastUpperBody.m_Raw, 0x87657FFFu);
+        EXPECT_FLOAT_EQ(model.m_ActiveAnims[0].frame, 50.0f);
+        model.PostAnim(0.0f);
+    }
+
+    TEST_F(RH4MovementIntegration, BoneFrameBlendPreservesNativeControlAndFrameConversions)
+    {
+        MovementAnimationStatics savedStatics;
+        MovementSaved<Animation::Manager*> savedManager(Animation::instance);
+        Animation::Manager manager;
+        Animation::Header header{};
+        manager.m_Headers = &header;
+        manager.m_Animcount = 1;
+        header.m_Frames = 51;
+        header.m_RealFPS = 25;
+        header.m_BlendFrames = 3.0f;
+        struct Case { unsigned control; float blend; unsigned mode; };
+        const Case cases[] = {
+            {0, 8.0f, 0x8002}, {0x80, 3.0f, 0xA002},
+            {0x100, 8.0f, 0x28002}, {0x8000, 8.0f, 0x8102},
+            {0x4000, 10.0f, 0x8002}, {0xC180, 10.0f, 0x2A102},
+            {0xC182, 0.0f, 0x2A102}, {0x10000, 8.0f, 0x8002},
+        };
+        for (const auto& test : cases)
+        {
+            SCOPED_TRACE(test.control);
+            auto* result = actor->ZLNKOBJ::SetBoneFrameBlend(&header, 1.0f, 0.4f, false, test.control);
+            ASSERT_NE(result, nullptr);
+            EXPECT_FLOAT_EQ(result->frame, 50.0f);
+            EXPECT_FLOAT_EQ(result->blend, test.blend);
+            EXPECT_EQ(static_cast<unsigned>(result->mode), test.mode);
+        }
+        header.m_RealFPS = 50;
+        auto* result = actor->ZLNKOBJ::SetBoneFrameBlend(&header, 0.5f, 0.0f, false, 0);
+        ASSERT_NE(result, nullptr);
+        EXPECT_FLOAT_EQ(result->frame, 12.5f);
+        result = actor->ZLNKOBJ::SetBoneFrameBlend(&header, 80.0f, 0.0f, true, 0);
+        EXPECT_FLOAT_EQ(result->frame, 40.0f);
+        result = actor->ZLNKOBJ::SetBoneFrameBlend(&header, 120.0f, 0.0f, true, 0);
+        EXPECT_FLOAT_EQ(result->frame, 50.0f);
+        header.m_RealFPS = 25;
+        header.m_BlendFrames = 12.0f;
+        result = actor->ZLNKOBJ::SetBoneFrameBlend(&header, 17.0f, 0.0f, true, 0);
+        EXPECT_FLOAT_EQ(result->frame, 17.0f);
+        EXPECT_FLOAT_EQ(result->blend, 12.0f);
+        actor->m_Model->PostAnim(0.0f);
+    }
+
+    TEST_F(RH4MovementIntegration, BoneFrameBlendMarksAnimatedOnExhaustionWithoutChangingHistory)
+    {
+        MovementAnimationStatics savedStatics;
+        MovementSaved<Animation::Manager*> savedManager(Animation::instance);
+        Animation::Manager manager;
+        Animation::Header header{};
+        manager.m_Headers = &header;
+        manager.m_Animcount = 1;
+        header.m_Frames = 2;
+        header.m_RealFPS = 25;
+        auto& model = *actor->m_Model;
+        for (auto& active : model.m_ActiveAnims)
+        {
+            active.mode = 1;
+            active.header = nullptr;
+            active.frame = 7.0f;
+        }
+        model.m_Animated = false;
+        model.m_LastFullBody.m_Raw = 0x12345678u;
+        model.m_LastUpperBody.m_Raw = 0x87654321u;
+        EXPECT_EQ(actor->ZLNKOBJ::SetBoneFrameBlend(&header, 0.5f, 0.0f, false, 0), nullptr);
+        EXPECT_TRUE(model.m_Animated);
+        EXPECT_EQ(model.m_LastFullBody.m_Raw, 0x12345678u);
+        EXPECT_EQ(model.m_LastUpperBody.m_Raw, 0x87654321u);
+        for (const auto& active : model.m_ActiveAnims)
+        {
+            EXPECT_EQ(active.mode, 1);
+            EXPECT_EQ(active.header, nullptr);
+            EXPECT_FLOAT_EQ(active.frame, 7.0f);
+        }
+        model.m_ActiveAnims[1].mode = 2;
+        model.m_ActiveAnims[1].header = &header;
+        model.m_ActiveAnims[2].mode = 0;
+        EXPECT_EQ(actor->ZLNKOBJ::SetBoneFrameBlend(&header, 0.5f, 0.0f, false, 0), &model.m_ActiveAnims[1]);
+        model.m_ActiveAnims[0].mode = 0;
+        EXPECT_EQ(actor->ZLNKOBJ::SetBoneFrameBlend(&header, 0.5f, 0.0f, false, 0), &model.m_ActiveAnims[0]);
+        model.m_Animated = false;
+        EXPECT_EQ(actor->ZLNKOBJ::SetBoneFrameBlend(nullptr, 0.0f, 0.0f, false, 0), nullptr);
+        EXPECT_FALSE(model.m_Animated);
+        header.m_Frames = 0;
+        EXPECT_EQ(actor->ZLNKOBJ::SetBoneFrameBlend(&header, 0.0f, 0.0f, false, 0), nullptr);
+        EXPECT_FALSE(model.m_Animated);
+        // Do not leave synthetic active headers for fixture destruction.
+        for (auto& active : model.m_ActiveAnims) active.mode = 0;
+    }
+
+    TEST_F(RH4MovementIntegration, ActorLocomotionAndHoldReachRealModelSlotsAndHistory)
+    {
+        MovementAnimationStatics savedStatics;
+        MovementSaved<Animation::Manager*> savedManager(Animation::instance);
+        Animation::Manager manager;
+        Animation::Header headers[3]{};
+        manager.m_Headers = headers;
+        manager.m_Animcount = 3;
+        headers[1].m_Frames = headers[2].m_Frames = 25;
+        headers[1].m_RealFPS = headers[2].m_RealFPS = 25;
+        headers[1].m_BlendFrames = headers[2].m_BlendFrames = 6.0f;
+        headers[2].m_OldControl = 0x10;
+        Locomotion::ZSet set;
+        set.m_iEntries = set.m_iTransitions = 0;
+        MovementSaved<Locomotion::ZSet*> savedSet(Locomotion::ZMoveSets::m_pSets[14]);
+        MovementSaved<int> savedSize(Locomotion::ZMoveSets::m_iSize);
+        Locomotion::ZMoveSets::Set(14, &set);
+        auto* probe = Make<ActorAnimationSubmissionProbe>("actor_real_pose_submission");
+        probe->SubmitToModel = true;
+        probe->m_eActorSpecies = eRat;
+        probe->Root.Reset();
+        probe->m_ActorState = ZActor::ACTORSTATE_AWAKE;
+        probe->m_bCutSequence = probe->m_bForceOnScreen = probe->m_bInMotion = false;
+        probe->m_rHeadTarget = 0;
+        probe->m_pScriptUBAnimToPlay = nullptr;
+        probe->m_Locomotion.m_State = LOCOSTATE_STAND;
+        probe->m_Locomotion.m_MoveSetNr = 14;
+        probe->m_Locomotion.m_LocomotionSetEntry = -1;
+        probe->m_Locomotion.m_CurrentAnim = &headers[1];
+        probe->m_Locomotion.m_ActiveAnim = nullptr;
+        probe->m_Locomotion.m_BlendFrames = 6.0f;
+        probe->m_MoveSetBindings.m_PreferredSpeed = 0.0f;
+        probe->m_fMoveSpeedMultiplier = 1.0f;
+        probe->m_fCurrentBaseMoveFramePrc = 0.2f;
+        probe->m_pkBoid->m_Tracker.Reset();
+        probe->m_pkBoid->m_kPosition.Reset();
+        probe->m_pkBoid->SetMode(eInActive);
+        probe->m_pkBoid->SetSpeed(0.0f);
+        probe->BaseGeom()->m_lControl |= 0x1000u;
+        probe->Upper = &headers[2];
+        probe->MirrorUpper = true;
+        auto& model = *probe->m_Model;
+        ZVector3 position{}, direction{0, 0, -1};
+        for (int tick = 0; tick < 2; ++tick)
+        {
+            probe->LocoFromMotion(position, direction, position, direction, false, 0.1f);
+            probe->ZActor::ClassFrameUpdate();
+            EXPECT_EQ(model.m_ActiveAnims[0].header, &headers[1]);
+            EXPECT_EQ(model.m_ActiveAnims[0].mode, 0xA002);
+            EXPECT_NEAR(model.m_ActiveAnims[0].frame, (0.3f + tick * 0.1f) * 24.0f, 0.00001f);
+            EXPECT_FLOAT_EQ(model.m_ActiveAnims[0].deltaframe, 25.0f);
+            EXPECT_EQ(model.m_ActiveAnims[1].header, &headers[2]);
+            EXPECT_EQ(model.m_ActiveAnims[1].mode, 0x102);
+            EXPECT_EQ(model.m_LastFullBody.m_Raw & 0xFFFFu, 1u);
+            EXPECT_EQ(model.m_LastUpperBody.m_Raw & 0xFFFFu, 0x8002u);
+            model.PrepareAnim();
+            EXPECT_EQ(model.m_OrderSize, 2);
+            model.PostAnim(0.1f);
+            EXPECT_EQ(model.m_ActiveAnims[0].mode & 7, 0);
+            EXPECT_EQ(model.m_ActiveAnims[1].mode & 7, 0);
+        }
+        EXPECT_EQ(probe->Submissions, 4u);
+        probe->m_Locomotion.m_CurrentAnim = nullptr;
+        probe->Upper = nullptr;
+    }
+
+    TEST_F(RH4MovementIntegration, ActorLocomotionSubmitsCyclicPoseAndNativeFrameRate)
+    {
+        Locomotion::ZSet set;
+        set.m_iEntries = 0; // Keep the supplied current animation; isolate submission from lookup.
+        set.m_iTransitions = 0;
+        MovementSaved<Locomotion::ZSet*> savedSet(Locomotion::ZMoveSets::m_pSets[14]);
+        MovementSaved<int> savedSize(Locomotion::ZMoveSets::m_iSize);
+        Locomotion::ZMoveSets::Set(14, &set);
+        auto* probe = Make<ActorAnimationSubmissionProbe>("actor_locomotion_submission");
+        probe->m_eActorSpecies = eRat;
+        probe->m_bPositionLock = false;
+        probe->Root.Reset();
+        Animation::Header header{};
+        header.m_Frames = 25;
+        probe->m_Locomotion.m_State = LOCOSTATE_STAND;
+        probe->m_Locomotion.m_MoveSetNr = 14;
+        probe->m_Locomotion.m_LocomotionSetEntry = -1;
+        probe->m_Locomotion.m_CurrentAnim = &header;
+        probe->m_Locomotion.m_ActiveAnim = nullptr;
+        probe->m_Locomotion.m_BlendFrames = 6.0f;
+        probe->m_MoveSetBindings.m_PreferredSpeed = 0.0f;
+        probe->m_fMoveSpeedMultiplier = 1.0f;
+        probe->m_pkBoid->m_Tracker.Reset();
+        probe->m_pkBoid->m_kPosition.Reset();
+        probe->m_pkBoid->SetMode(eInActive);
+        probe->m_pkBoid->SetSpeed(0.0f);
+        ZVector3 position{}, direction{0, 0, -1};
+        for (bool mirrored : {false, true})
+        {
+            probe->m_Locomotion.m_CurrentAnimMirrored = mirrored;
+            probe->m_fCurrentBaseMoveFramePrc = 0.95f;
+            probe->LocoFromMotion(position, direction, position, direction, false, 0.1f);
+            EXPECT_EQ(probe->Submitted, &header);
+            EXPECT_NEAR(probe->Phase, 0.05f, 0.00001f);
+            EXPECT_FLOAT_EQ(probe->Blend, 6.0f * Animation::Header::TIME_SCALE);
+            EXPECT_FALSE(probe->Absolute);
+            EXPECT_EQ(probe->Control, mirrored ? 0x8080u : 0x80u);
+            EXPECT_FLOAT_EQ(probe->Output.deltaframe, 25.0f);
+        }
+        EXPECT_EQ(probe->Submissions, 2u);
+        probe->m_Locomotion.m_CurrentAnim = nullptr;
+    }
+
+    TEST_F(RH4MovementIntegration, ActorMoveSetRefreshesVariationMaskAndClearsStaleMaxSpeed)
+    {
+        Locomotion::ZSet set;
+        set.m_iEntries = 1;
+        set.m_iTransitions = 0;
+        set.m_DefaultState = 0;
+        MovementSaved<Locomotion::ZSet*> savedSet(Locomotion::ZMoveSets::m_pSets[14]);
+        MovementSaved<int> savedSize(Locomotion::ZMoveSets::m_iSize);
+        Locomotion::ZMoveSets::Set(14, &set);
+        auto* probe = Make<ActorAnimationSubmissionProbe>("actor_moveset_bindings");
+        probe->m_Locomotion.m_MoveSetNr = -1;
+        probe->m_iAnimVariationFlags = 0x1234u;
+        probe->m_lVariantId = 0x56u; // Not the variation-mask source (PC reads actor+0x80).
+        probe->m_MoveSetBindings.m_VariationMask = 0x77;
+        probe->m_MoveSetBindings.m_MaxSpeed = 9999.0f;
+        probe->SyncMoveSet(14, 0, false);
+        EXPECT_EQ(probe->m_MoveSetBindings.m_VariationMask, 0x34);
+        EXPECT_FLOAT_EQ(probe->m_MoveSetBindings.m_MaxSpeed, 0.0f);
+        EXPECT_FLOAT_EQ(probe->m_MoveSetBindings.m_LongestStoppingDistance, 30.0f);
+        EXPECT_FLOAT_EQ(probe->m_MoveSetBindings.m_Speed[0], -1.0f);
+        EXPECT_FLOAT_EQ(probe->m_MoveSetBindings.m_MoveSpeed, 170.0f);
+        probe->m_Locomotion.m_MoveSetNr = -1;
+        probe->m_MoveSetBindings.m_VariationMask = 0x66;
+        probe->m_MoveSetBindings.m_VariationSeed = 0.25f;
+        probe->SyncMoveSet(14, 0, true);
+        EXPECT_EQ(probe->m_MoveSetBindings.m_VariationMask, 0x66);
+        EXPECT_FLOAT_EQ(probe->m_MoveSetBindings.m_VariationSeed, 0.25f);
+    }
+
+    TEST_F(RH4MovementIntegration, ActorMoveSetSameSetZeroControlOnlyRefreshesPreferredSpeedAndCachedStop)
+    {
+        ActorMoveSetClips clips(EngineData(), *actor);
+        g_ActorMoveSetRebuildControl = 0;
+        clips.Set.m_iTransitions = 3;
+        for (int i = 0; i < 3; ++i)
+        {
+            clips.Set.m_Transitions[i].m_Transition[0] = 1;
+            clips.Set.m_Transitions[i].m_Transition[1] = 0;
+            actor->m_MoveSetBindings.m_BlendOutToPhase[i] = 0.0f;
+            actor->m_MoveSetBindings.m_TransitionRotation[i] = 0.0f;
+        }
+        actor->m_MoveSetBindings.m_BlendOutToPhase[0] = 0.3f;
+        clips.Set.m_Transitions[1].m_UseGroundAnimFully = true;
+        actor->m_MoveSetBindings.m_Distance[0] = 5.0f;
+        actor->m_MoveSetBindings.m_Distance[1] = 1.0f;
+        actor->m_MoveSetBindings.m_Distance[2] = 35.0f;
+        actor->m_MoveSetBindings.m_Speed[1] = 100.0f;
+        actor->m_MoveSetBindings.m_MoveSpeed = 7.0f;
+        actor->m_MoveSetBindings.m_PreferredSpeed = 8.0f;
+        actor->m_MoveSetBindings.m_MaxSpeed = 999.0f;
+        actor->m_MoveSetBindings.m_LongestStoppingDistance = 888.0f;
+        const ZSetBindings before = actor->m_MoveSetBindings;
+        actor->m_Locomotion.m_MoveSetNr = 14;
+        actor->m_Locomotion.m_State = LOCOSTATE_ACTIVEANIM;
+        actor->m_Locomotion.m_CurrentAnim = &clips.Headers[1];
+        actor->m_Locomotion.m_LocomotionSetEntry = 7;
+        actor->m_Locomotion.m_LocomotionSetTransition = 2;
+        actor->m_fCurrentBaseMoveFramePrc = 0.42f;
+        actor->m_fMoveSpeedMultiplier = 2.0f;
+        actor->m_pkBoid->SetMaxSpeed(44.0f);
+        actor->m_pkBoid->SetSpeed(13.0f);
+        for (bool force : {false, true})
+        {
+            actor->m_Locomotion.m_ShortestMoveStopDist = 777.0f;
+            actor->SyncMoveSet(14, 1, force);
+            auto expected = before;
+            EXPECT_NEAR(actor->m_MoveSetBindings.m_MoveSpeed, 100.0f, 0.0001f);
+            EXPECT_NEAR(actor->m_MoveSetBindings.m_PreferredSpeed, 100.0f, 0.0001f);
+            expected.m_MoveSpeed = actor->m_MoveSetBindings.m_MoveSpeed;
+            expected.m_PreferredSpeed = actor->m_MoveSetBindings.m_PreferredSpeed;
+            EXPECT_EQ(std::memcmp(&expected, &actor->m_MoveSetBindings, sizeof(expected)), 0);
+            EXPECT_FLOAT_EQ(actor->m_Locomotion.m_ShortestMoveStopDist, 35.0f); // Best-fit, not minimum distance.
+            EXPECT_EQ(actor->m_Locomotion.m_State, LOCOSTATE_ACTIVEANIM);
+            EXPECT_EQ(actor->m_Locomotion.m_CurrentAnim, &clips.Headers[1]);
+            EXPECT_EQ(actor->m_Locomotion.m_LocomotionSetEntry, 7);
+            EXPECT_EQ(actor->m_Locomotion.m_LocomotionSetTransition, 2);
+            EXPECT_FLOAT_EQ(actor->m_fCurrentBaseMoveFramePrc, 0.42f);
+            EXPECT_FLOAT_EQ(actor->m_pkBoid->GetMaxSpeed(), 44.0f);
+            EXPECT_FLOAT_EQ(actor->m_pkBoid->GetSpeed(), 13.0f);
+        }
+        clips.Set.m_iTransitions = 0;
+        actor->SyncMoveSet(14, 1, true);
+        EXPECT_FLOAT_EQ(actor->m_Locomotion.m_ShortestMoveStopDist, 0.0f);
+        actor->m_Locomotion.m_CurrentAnim = nullptr;
+    }
+
+    TEST_F(RH4MovementIntegration, ActorMoveSetSameSetNonzeroControlRebuildsRegardlessOfForce)
+    {
+        ActorMoveSetClips clips(EngineData(), *actor);
+        clips.Set.m_Entries[0].m_AnimHandle.iIndex = 1;
+        clips.Headers[1].m_CycleDist[0] = 880.0f; // Entry max speed 2000, preferred entry stays 100.
+        for (int32_t control : {-1, 1})
+        {
+            g_ActorMoveSetRebuildControl = control;
+            for (bool force : {false, true})
+            {
+                actor->m_Locomotion.m_MoveSetNr = 14;
+                actor->m_Locomotion.m_CurrentAnim = &clips.Headers[0];
+                actor->m_MoveSetBindings.m_Speed[1] = 100.0f;
+                actor->m_MoveSetBindings.m_MaxSpeed = 9999.0f;
+                actor->m_fCurrentBaseMoveFramePrc = 0.42f;
+                actor->m_fMoveSpeedMultiplier = 1.5f;
+                actor->m_pkBoid->SetMaxSpeed(44.0f);
+                actor->m_pkBoid->SetSpeed(13.0f);
+                actor->SyncMoveSet(14, 1, force);
+                EXPECT_EQ(actor->m_Locomotion.m_CurrentAnim, nullptr);
+                EXPECT_FLOAT_EQ(actor->m_fCurrentBaseMoveFramePrc, 0.0f);
+                EXPECT_NEAR(actor->m_pkBoid->GetMaxSpeed(), 150.0f, 0.0001f);
+                EXPECT_FLOAT_EQ(actor->m_pkBoid->GetSpeed(), 13.0f);
+                EXPECT_NEAR(actor->m_MoveSetBindings.m_MaxSpeed, 2000.0f, 0.001f);
+                EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_VariationSeed, 0.25f);
+                EXPECT_EQ(actor->m_MoveSetBindings.m_VariationMask, 0);
+            }
+        }
+    }
+
+    TEST_F(RH4MovementIntegration, ActorMoveSetPreferredStateHandlesInvalidNegativeZeroAndUnorderedCache)
+    {
+        ActorMoveSetClips clips(EngineData(), *actor);
+        g_ActorMoveSetRebuildControl = 0;
+        clips.Set.m_iTransitions = 0;
+        clips.Set.m_Entries[0].m_AnimHandle.iIndex = 1;
+        clips.Headers[1].m_CycleDist[0] = 22.0f; // Requested entry 50, default entry 100.
+        struct Case { int8_t Requested; float CachedSpeed; int8_t Expected; };
+        const Case cases[] = {
+            {-1, 50.0f, 1}, {2, 50.0f, 1}, {127, 50.0f, 1},
+            {0, -1.0f, 1}, {0, 0.0f, 1}, {0, -0.0f, 1}, {0, 50.0f, 0},
+            {0, std::numeric_limits<float>::quiet_NaN(), 0},
+            {0, std::numeric_limits<float>::infinity(), 0}
+        };
+        for (const auto& sample : cases)
+        {
+            for (float defaultSpeed : {-1.0f, 0.0f, 100.0f})
+            {
+                actor->m_Locomotion.m_MoveSetNr = 14;
+                actor->m_MoveSetBindings.m_Speed[0] = sample.CachedSpeed;
+                actor->m_MoveSetBindings.m_Speed[1] = defaultSpeed;
+                actor->SyncMoveSet(14, sample.Requested, true);
+                EXPECT_EQ(actor->m_Locomotion.m_PreferredState, sample.Expected);
+                EXPECT_NEAR(actor->m_MoveSetBindings.m_MoveSpeed, sample.Expected == 0 ? 50.0f : 100.0f, 0.0001f);
+                EXPECT_NEAR(actor->m_MoveSetBindings.m_PreferredSpeed, sample.Expected == 0 ? 50.0f : 100.0f, 0.0001f);
+            }
+        }
+        clips.Variations.List[1] = -1;
+        actor->m_MoveSetBindings.m_Speed[1] = 0.0f;
+        actor->SyncMoveSet(14, -1, true);
+        EXPECT_EQ(actor->m_Locomotion.m_PreferredState, 1);
+        EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_MoveSpeed, 170.0f);
+    }
+
+    TEST_F(RH4MovementIntegration, ActorMoveSetChangedSetIgnoresOldSpeedCacheAndZeroRebuildControl)
+    {
+        ActorMoveSetClips clips(EngineData(), *actor);
+        g_ActorMoveSetRebuildControl = 0;
+        clips.Set.m_iTransitions = 0;
+        clips.Set.m_Entries[0].m_AnimHandle.iIndex = 1;
+        clips.Headers[1].m_CycleDist[0] = 22.0f;
+        for (float cachedSpeed : {-1.0f, 0.0f})
+        {
+            for (bool force : {false, true})
+            {
+                actor->m_Locomotion.m_MoveSetNr = -1;
+                actor->m_MoveSetBindings.m_Speed[0] = cachedSpeed;
+                actor->m_fMoveSpeedMultiplier = 2.0f;
+                actor->m_pkBoid->SetMaxSpeed(44.0f);
+                actor->SyncMoveSet(14, 0, force);
+                EXPECT_EQ(actor->m_Locomotion.m_PreferredState, 0);
+                EXPECT_NEAR(actor->m_MoveSetBindings.m_MoveSpeed, 50.0f, 0.0001f);
+                EXPECT_NEAR(actor->m_MoveSetBindings.m_Speed[0], 50.0f, 0.0001f);
+                EXPECT_NEAR(actor->m_pkBoid->GetMaxSpeed(), 100.0f, 0.0001f);
+            }
+        }
+        actor->m_Locomotion.m_MoveSetNr = -1;
+        actor->SyncMoveSet(14, -1, true);
+        EXPECT_EQ(actor->m_Locomotion.m_PreferredState, 1);
+        EXPECT_NEAR(actor->m_pkBoid->GetMaxSpeed(), 200.0f, 0.0001f);
+    }
+
+    TEST_F(RH4MovementIntegration, ActorMoveSetDesiredSpeedUsesPreferredFloorFallbackAndUnclampedMultiplier)
+    {
+        ActorMoveSetClips clips(EngineData(), *actor);
+        clips.Set.m_iTransitions = 0;
+        actor->m_pkBoid->SetSpeed(7.0f);
+        for (float multiplier : {0.0f, -2.0f, 2.5f})
+        {
+            actor->m_fMoveSpeedMultiplier = multiplier;
+            for (int mode = 0; mode < 4; ++mode)
+            {
+                clips.Headers[0].m_Frames = mode == 1 ? 0 : 20;
+                clips.Headers[0].m_CycleDist[0] = 0.0f;
+                clips.Headers[0].m_CycleDist[1] = 999999.0f; // Height does not set horizontal walk speed.
+                clips.Headers[0].m_CycleDist[2] = mode == 2 ? 0.0f : 80.0f;
+                clips.Variations.List[1] = mode == 3 ? -1 : 12;
+                clips.Bind();
+                const float expected = mode == 0 ? 100.0f : mode == 3 ? 170.0f : 5.0f;
+                EXPECT_NEAR(actor->m_MoveSetBindings.m_MoveSpeed, expected, 0.0001f);
+                EXPECT_NEAR(actor->m_MoveSetBindings.m_PreferredSpeed, expected, 0.0001f);
+                EXPECT_NEAR(actor->m_pkBoid->GetMaxSpeed(), expected * multiplier, 0.0001f);
+                EXPECT_FLOAT_EQ(actor->m_pkBoid->GetSpeed(), 7.0f);
+            }
+        }
+    }
+
+    TEST_F(RH4MovementIntegration, ActorMoveSetSamplesTrimmedMirroredGroundAndLongRotation)
+    {
+        ActorMoveSetClips clips(EngineData(), *actor);
+        for (bool mirrored : {false, true})
+        {
+            clips.Subs[0].m_Mirrored = mirrored;
+            clips.Bind();
+            const float turn = (mirrored ? -1.0f : 1.0f) * 240.0f * 3.1415927f / 180.0f;
+            const auto& bindings = actor->m_MoveSetBindings;
+            EXPECT_NEAR(bindings.m_Distance[0], std::sqrt(3744.0f), 0.0001f);
+            EXPECT_NEAR(bindings.m_TransitionRotation[0], turn, 0.0001f);
+            EXPECT_NEAR(bindings.m_TransitionEndDirection[0].x, std::sin(turn), 0.0001f);
+            EXPECT_NEAR(bindings.m_TransitionEndDirection[0].y, std::cos(turn), 0.0001f);
+        }
+        // A short segment clamps the +2 frame probe to its end, including zero rotation.
+        clips.Subs[0].m_Mirrored = false;
+        clips.Subs[0].m_EndFramePct = 0.3f;
+        clips.Bind();
+        EXPECT_NEAR(actor->m_MoveSetBindings.m_TransitionRotation[0], 40.0f * 3.1415927f / 180.0f, 0.0001f);
+        clips.Subs[0].m_EndFramePct = clips.Subs[0].m_StartFramePct;
+        clips.Bind();
+        EXPECT_NEAR(actor->m_MoveSetBindings.m_TransitionRotation[0], 0.0f, 0.001f);
+        EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_Distance[0], 0.0f);
+    }
+
+    TEST_F(RH4MovementIntegration, ActorMoveSetAggregatesOnlyStoppingDistancesAndKeepsShortest)
+    {
+        ActorMoveSetClips clips(EngineData(), *actor);
+        clips.Set.m_iTransitions = 3;
+        clips.Set.m_Transitions[0].m_Transition[0] = clips.Set.m_Transitions[1].m_Transition[0] = 1;
+        clips.Set.m_Transitions[0].m_Transition[1] = clips.Set.m_Transitions[1].m_Transition[1] = 0;
+        clips.Subs[1].m_StartFramePct = 0.5f;
+        clips.Subs[2].m_StartFramePct = 0.0f;
+        clips.Subs[2].m_EndFramePct = 1.0f;
+        clips.Bind();
+        EXPECT_NEAR(actor->m_MoveSetBindings.m_LongestStoppingDistance, std::sqrt(3744.0f), 0.0001f);
+        EXPECT_NEAR(actor->m_Locomotion.m_ShortestMoveStopDist, std::sqrt(936.0f), 0.0001f);
+        EXPECT_NEAR(actor->m_MoveSetBindings.m_Distance[2], std::sqrt(10400.0f), 0.0001f);
+        clips.Set.m_iTransitions = 1;
+        clips.Subs[0].m_EndFramePct = 0.3f;
+        clips.Bind();
+        EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_LongestStoppingDistance, 30.0f);
+        EXPECT_NEAR(actor->m_Locomotion.m_ShortestMoveStopDist, std::sqrt(104.0f), 0.0001f);
+    }
+
+    TEST_F(RH4MovementIntegration, ActorMoveSetBindsFirstContactAndQuickStartMetadataWithMirroring)
+    {
+        ActorMoveSetClips clips(EngineData(), *actor);
+        clips.Meta.Count = 5;
+        for (bool mirrored : {false, true})
+        {
+            for (uint32_t contact : {2000u, 2001u})
+            {
+                clips.Subs[0].m_Mirrored = mirrored;
+                clips.Meta.Keys[0] = {0, 2001, 0, 0};
+                clips.Meta.Keys[1] = {7, contact, 0, 0};
+                clips.Meta.Keys[2] = {9, contact == 2000 ? 2001u : 2000u, 0, 0};
+                clips.Meta.Keys[3] = {3, 2002, 0, 0};
+                clips.Meta.Keys[4] = {5, 2002, 0, 0};
+                clips.Bind();
+                const bool zero = (!mirrored && contact == 2001) || (mirrored && contact == 2000);
+                EXPECT_NEAR(actor->m_MoveSetBindings.m_BlendOutToPhase[0], zero ? 0.7f : 0.2f, 0.00001f);
+                EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_EndFramePct[0], 0.1f);
+                EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_QuickStartFramePct[0], 0.3f);
+                EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_BlendInFromPhase[0], 0.17f);
+            }
+        }
+        // Blend frames are capped at the contact frame before either phase division.
+        clips.Meta.Keys[1].lFrame = 2;
+        clips.Bind();
+        EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_EndFramePct[0], 0.0f);
+        EXPECT_NEAR(actor->m_MoveSetBindings.m_BlendOutToPhase[0], 0.4f, 0.00001f);
+        EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_PhaseShift[1], 0.0f); // Entry has no contact keys.
+    }
+
+    TEST_F(RH4MovementIntegration, ActorMoveSetContactWithoutFrameZeroKeepsNativePhasePrecedence)
+    {
+        ActorMoveSetClips clips(EngineData(), *actor);
+        clips.Subs[0].m_Mirrored = true;
+        clips.Meta.Count = 1;
+        for (uint32_t contact : {2000u, 2001u})
+        {
+            clips.Meta.Keys[0] = {7, contact, 0, 0};
+            clips.Bind();
+            // No initial contact: firstMirrored stays false. Both mirrored end-key
+            // cases select zeroPhase (2000 also matches halfPhase, but zero wins).
+            EXPECT_NEAR(actor->m_MoveSetBindings.m_BlendOutToPhase[0], 0.7f, 0.00001f);
+            EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_EndFramePct[0], 0.1f);
+        }
+    }
+
+    TEST_F(RH4MovementIntegration, ActorMoveSetEntryPhaseUsesFirst2001AndEntryFrameCount)
+    {
+        ActorMoveSetClips clips(EngineData(), *actor);
+        clips.Headers[0].m_MetaDataOffset = clips.Headers[1].m_MetaDataOffset;
+        clips.Meta.Count = 3;
+        clips.Meta.Keys[0] = {3, 2000, 0, 0};
+        clips.Meta.Keys[1] = {5, 2001, 0, 0};
+        clips.Meta.Keys[2] = {8, 2001, 0, 0};
+        clips.Bind();
+        EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_PhaseShift[0], 5.0f / 19.0f);
+        EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_PhaseShift[1], 5.0f / 19.0f);
+    }
+
+    TEST_F(RH4MovementIntegration, ActorMoveSetStoppingContactOnlyChangesBlendInPhase)
+    {
+        ActorMoveSetClips clips(EngineData(), *actor);
+        clips.Set.m_Transitions[0].m_Transition[0] = 1;
+        clips.Set.m_Transitions[0].m_Transition[1] = 0;
+        clips.Meta.Count = 1;
+        for (bool mirrored : {false, true})
+        {
+            for (uint32_t contact : {2000u, 2001u})
+            {
+                clips.Subs[0].m_Mirrored = mirrored;
+                clips.Meta.Keys[0] = {0, contact, 0, 0};
+                clips.Bind();
+                const bool half = (!mirrored && contact == 2000) || (mirrored && contact == 2001);
+                EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_BlendInFromPhase[0], half ? 0.5f : 0.0f);
+                EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_BlendOutToPhase[0], 0.23f);
+                EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_EndFramePct[0], 0.8f);
+                EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_QuickStartFramePct[0], 0.31f);
+            }
+        }
+        clips.Meta.Count = 0;
+        clips.Bind();
+        EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_BlendInFromPhase[0], 0.17f);
+    }
+
+    TEST_F(RH4MovementIntegration, ActorMoveSetMovingContactUsesHalfBlendAndNoStartFallback)
+    {
+        ActorMoveSetClips clips(EngineData(), *actor);
+        clips.Set.m_Transitions[0].m_Transition[0] = 1;
+        clips.Meta.Count = 3;
+        clips.Meta.Keys[0] = {0, 2001, 0, 0};
+        clips.Meta.Keys[1] = {7, 2001, 0, 0};
+        clips.Meta.Keys[2] = {3, 2002, 0, 0};
+        clips.Bind();
+        EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_BlendInFromPhase[0], 0.0f);
+        EXPECT_NEAR(actor->m_MoveSetBindings.m_BlendOutToPhase[0], 0.85f, 0.00001f);
+        EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_EndFramePct[0], 0.4f);
+        EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_QuickStartFramePct[0], 0.31f);
+        clips.Meta.Count = 0;
+        clips.Bind();
+        EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_BlendOutToPhase[0], 0.23f);
+        EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_EndFramePct[0], 0.8f);
+    }
+
+    TEST_F(RH4MovementIntegration, ActorMoveSetStartFallbackUsesLastClipFrameAndNativeMirrorCondition)
+    {
+        ActorMoveSetClips clips(EngineData(), *actor);
+        clips.Bind();
+        EXPECT_NEAR(actor->m_MoveSetBindings.m_BlendOutToPhase[0], 0.7f, 0.00001f);
+        EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_EndFramePct[0], 0.4f); // (10 - 6) / 10, not (8 - 6) / 10.
+        EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_QuickStartFramePct[0], 0.31f);
+        // PC fallback is unmirrored, but phase selection still reads the first contact's mirror.
+        clips.Subs[0].m_Mirrored = true;
+        clips.Meta.Count = 1;
+        clips.Meta.Keys[0] = {0, 2001, 0, 0};
+        clips.Bind();
+        EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_BlendOutToPhase[0], 0.23f);
+        EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_EndFramePct[0], 0.8f);
+        clips.Set.m_Entries[1].m_AnimHandle.iIndex = -1;
+        clips.Meta.Count = 2;
+        clips.Meta.Keys[1] = {3, 2002, 0, 0};
+        clips.Bind();
+        EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_BlendOutToPhase[0], 0.23f);
+        EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_EndFramePct[0], 0.8f);
+        EXPECT_FLOAT_EQ(actor->m_MoveSetBindings.m_QuickStartFramePct[0], 0.3f);
+    }
+
+    TEST_F(RH4MovementIntegration, ActorMoveSetMissingTransitionVariationClearsOnlyDistance)
+    {
+        ActorMoveSetClips clips(EngineData(), *actor);
+        clips.Subs[0].m_AnimHandle.iIndex = -1;
+        auto& bindings = actor->m_MoveSetBindings;
+        bindings.m_Distance[0] = 999.0f;
+        bindings.m_TransitionRotation[0] = 1.2f;
+        bindings.m_TransitionEndDirection[0] = {0.4f, 0.6f};
+        bindings.m_BlendInFromPhase[0] = 0.1f;
+        bindings.m_BlendOutToPhase[0] = 0.2f;
+        bindings.m_QuickStartFramePct[0] = 0.3f;
+        bindings.m_EndFramePct[0] = 0.4f;
+        clips.Bind();
+        EXPECT_FLOAT_EQ(bindings.m_Distance[0], 0.0f);
+        EXPECT_FLOAT_EQ(bindings.m_TransitionRotation[0], 1.2f);
+        EXPECT_FLOAT_EQ(bindings.m_TransitionEndDirection[0].x, 0.4f);
+        EXPECT_FLOAT_EQ(bindings.m_TransitionEndDirection[0].y, 0.6f);
+        EXPECT_FLOAT_EQ(bindings.m_BlendInFromPhase[0], 0.1f);
+        EXPECT_FLOAT_EQ(bindings.m_BlendOutToPhase[0], 0.2f);
+        EXPECT_FLOAT_EQ(bindings.m_QuickStartFramePct[0], 0.3f);
+        EXPECT_FLOAT_EQ(bindings.m_EndFramePct[0], 0.4f);
+        EXPECT_FLOAT_EQ(bindings.m_LongestStoppingDistance, 30.0f);
+        EXPECT_FLOAT_EQ(actor->m_Locomotion.m_ShortestMoveStopDist, 0.0f);
+    }
+
+    TEST_F(RH4MovementIntegration, ActorActiveAnimationOwnsPhaseAndIsNotResubmittedAsCyclic)
+    {
+        Locomotion::ZSet set;
+        set.m_iEntries = 0;
+        set.m_iTransitions = 0;
+        MovementSaved<Locomotion::ZSet*> savedSet(Locomotion::ZMoveSets::m_pSets[14]);
+        MovementSaved<int> savedSize(Locomotion::ZMoveSets::m_iSize);
+        Locomotion::ZMoveSets::Set(14, &set);
+        auto* probe = Make<ActorAnimationSubmissionProbe>("actor_active_phase");
+        probe->m_eActorSpecies = eRat;
+        probe->Root.Reset();
+        Animation::Header header{};
+        header.m_Frames = 26;
+        Animation::ActiveAnimation active;
+        active.header = &header;
+        active.frame = 12.5f;
+        active.mode = 1;
+        probe->m_Locomotion.m_State = LOCOSTATE_STAND;
+        probe->m_Locomotion.m_MoveSetNr = 14;
+        probe->m_Locomotion.m_CurrentAnim = &header;
+        probe->m_Locomotion.m_ActiveAnim = &active;
+        probe->m_Locomotion.m_BlendFrames = 7.0f;
+        probe->m_MoveSetBindings.m_PreferredSpeed = 0.0f;
+        probe->m_fCurrentBaseMoveFramePrc = 0.1f;
+        probe->m_pkBoid->m_Tracker.Reset();
+        probe->m_pkBoid->m_kPosition.Reset();
+        probe->m_pkBoid->SetMode(eInActive);
+        probe->m_pkBoid->SetSpeed(0.0f);
+        ZVector3 position{}, direction{0, 0, -1};
+        probe->LocoFromMotion(position, direction, position, direction, false, 0.1f);
+        EXPECT_FLOAT_EQ(probe->m_fCurrentBaseMoveFramePrc, 0.5f);
+        EXPECT_FLOAT_EQ(active.frame, 12.5f);
+        EXPECT_FLOAT_EQ(active.blend, 7.0f);
+        EXPECT_EQ(probe->Submissions, 0u);
+        active.mode = 0;
+        probe->LocoFromMotion(position, direction, position, direction, false, 0.1f);
+        EXPECT_FLOAT_EQ(probe->m_fCurrentBaseMoveFramePrc, 1.0f);
+        EXPECT_EQ(probe->Submissions, 0u);
+        probe->m_Locomotion.m_CurrentAnim = nullptr;
+        probe->m_Locomotion.m_ActiveAnim = nullptr;
+    }
+
+    TEST_F(RH4MovementIntegration, ActorHoldOverlayForwardsNativeControlAndMirroring)
+    {
+        auto* probe = Make<ActorAnimationSubmissionProbe>("actor_upper_submission");
+        Animation::Header header{};
+        probe->Upper = &header;
+        probe->m_ActorState = ZActor::ACTORSTATE_AWAKE;
+        probe->m_bCutSequence = false;
+        probe->m_bForceOnScreen = false;
+        probe->m_bInMotion = false;
+        probe->m_rHeadTarget = 0;
+        probe->m_pScriptUBAnimToPlay = nullptr;
+        probe->m_fCurrentBaseMoveFramePrc = 1.25f;
+        probe->BaseGeom()->m_lControl |= 0x1000u;
+        for (bool mirrored : {false, true})
+        {
+            probe->MirrorUpper = mirrored;
+            probe->ZActor::ClassFrameUpdate();
+            EXPECT_EQ(probe->Submitted, &header);
+            EXPECT_FLOAT_EQ(probe->Phase, 0.25f);
+            EXPECT_FLOAT_EQ(probe->Blend, 1.0f);
+            EXPECT_FALSE(probe->Absolute);
+            EXPECT_EQ(probe->Control, mirrored ? 0x18000u : 0x10000u);
+        }
+        EXPECT_EQ(probe->Submissions, 2u);
+        probe->Upper = nullptr;
+    }
 
     TEST(RH4MovementIntegrationLayout, NativeForcedTransformAndElevatorFlagsAreDistinct)
     {

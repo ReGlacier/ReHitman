@@ -18,9 +18,9 @@ namespace Glacier
         void Initialize();
         ZSpaceCell& GetSection(uint32_t x, uint32_t y, uint32_t z);
         ZVector3& GetCellSize();
-        Locator UpdateSeeable(uint8_t id, Locator locator, float* pos);
+        Locator UpdateSeeable(uint8_t id, Locator locator, float* pos, bool isPlayer = false);
         void RemoveSeeable(Locator locator);
-        Locator AddSeeable(const float* pos, uint8_t id);
+        Locator AddSeeable(const float* pos, uint8_t id, bool isPlayer = false);
         ZSpaceCell& GetCell(const ZCellCoordinate& coord);
         void DumpSeeables();
         void ShowSeeablePositions(ZDrawDebugRender* pRender);

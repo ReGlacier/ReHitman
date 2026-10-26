@@ -5,6 +5,7 @@
 #include <Glacier/Audio/ZUpdaterRegistry.h>
 #include <Glacier/Audio/ZWintelRoomReverb.h>
 #include <Glacier/Geom/ZGEOM.h>
+#include <Glacier/Geom/ZCAMERA.h>
 #include <Glacier/Geom/ZROOM.h>
 #include <Glacier/Render/Debug/ZDrawDebugRender.h>
 #include <Glacier/System/ZSysInterface.h>
@@ -494,9 +495,11 @@ namespace Glacier
     { /* TODO: Finish me */
         return false;
     }
-    bool ZDllSound::IsListenerFreeCam(ZGEOM*)
-    { /* TODO: Finish me */
-        return false;
+    bool ZDllSound::IsListenerFreeCam(ZGEOM* listener)
+    {
+        // VERIFIED WITH PC AT 0x4C85F0
+        return listener && (listener->GetObjectId() & ZCAMERA::m_Mask) == ZCAMERA::m_Id
+            && (static_cast<ZCAMERA*>(listener)->CameraCon & 0x2000000) != 0;
     }
     void ZDllSound::InitSoundPack()
     {

@@ -1037,12 +1037,13 @@ namespace Glacier
      */
     inline bool Invert3x3System(float* inv, const float* m)
     {
-        const float det = m[7] * m[5] * m[0]
-            - m[3] * m[8] * m[1]
+        // PC 0x429250: all three odd permutations subtract from the determinant.
+        const float det = m[8] * m[4] * m[0]
+            + m[7] * m[3] * m[2]
+            + m[6] * m[1] * m[5]
             - m[6] * m[4] * m[2]
-            + m[8] * m[4] * m[0]
-            + m[3] * m[7] * m[2]
-            + m[6] * m[5] * m[1];
+            - m[8] * m[3] * m[1]
+            - m[7] * m[0] * m[5];
 
         if (std::fabs(det) < 0.000001f)
         {
@@ -1066,7 +1067,7 @@ namespace Glacier
 
     /**
      * @brief Computes the normalized face normal of a triangle (PS2: CalcNormal).
-     *        Falls back to the +X axis for degenerate triangles.
+     *        Falls back to the +Y axis for degenerate triangles (PC 0x4291E0).
      */
     inline void CalcNormal(float* pOutNormal, const float* pVert0, const float* pVert1, const float* pVert2)
     {
@@ -1079,7 +1080,7 @@ namespace Glacier
 
         if (vnorm(pOutNormal) < 0.99998999f)
         {
-            vset(pOutNormal, 1.0f, 0.0f, 0.0f);
+            vset(pOutNormal, 0.0f, 1.0f, 0.0f);
         }
     }
 

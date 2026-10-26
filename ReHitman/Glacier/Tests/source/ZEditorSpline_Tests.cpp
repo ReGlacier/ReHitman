@@ -1,6 +1,8 @@
 #include <Tests/EngineFixture.h>
 
 #include <Glacier/EventBase/ZEventBuffer.h>
+#include <Glacier/Audio/ZSoundSplineFollow.h>
+#include <Glacier/Audio/ZSoundSpline.h>
 #include <Glacier/Geom/ZEditorSpline.h>
 #include <Glacier/Geom/ZEngineGeomControl.h>
 #include <Glacier/Geom/ZGeomBuffer.h>
@@ -83,6 +85,18 @@ namespace
         spline.SetPointData(raw);
     }
 
+    struct SoundSplineSampleAccess
+    {
+        using Method = void (ZSoundSpline::*)();
+        friend Method SampleMethod(SoundSplineSampleAccess);
+    };
+    template <SoundSplineSampleAccess::Method Method>
+    struct SoundSplineSampleMember
+    {
+        friend SoundSplineSampleAccess::Method SampleMethod(SoundSplineSampleAccess) { return Method; }
+    };
+    template struct SoundSplineSampleMember<&ZSoundSpline::SampleSplines>;
+
     class ZEditorSplineTest : public Tests::EngineFixture
     {
     protected:
@@ -105,6 +119,11 @@ namespace
 
         void TearDown() override
         {
+            if (FollowEvent)
+            {
+                FollowEvent->m_pBaseGeom = nullptr;
+                FollowEvent->Delete();
+            }
             auto* memory = Buffer().m_BaseGeomMemoryManager;
             while (memory->Count())
             {
@@ -151,7 +170,14 @@ namespace
             return spline;
         }
 
+        ZSoundSplineFollow* CreateFollower(const char* alias = "SoundSplineFollow")
+        {
+            FollowEvent = dynamic_cast<ZSoundSplineFollow*>(ZBaseConRout::GetFactory().Create(alias));
+            return FollowEvent;
+        }
+
     private:
+        ZSoundSplineFollow* FollowEvent = nullptr;
         ZGeomBuffer* PreviousBuffer = nullptr;
         ZEventBuffer* PreviousEvents = nullptr;
         ZGeomEventListBuffers* PreviousEventLists = nullptr;
@@ -161,6 +187,113 @@ namespace
         bool PreviousChangeDetection = false;
         ZGEOM::EStatus PreviousStatus{};
     };
+
+    TEST_F(ZEditorSplineTest, SoundSplineSamplesAfterHalfStepAndTransformsToRoot)
+    {
+        auto* spline = Create();
+        ASSERT_NE(spline, nullptr);
+        const SWayPoint points[]{WayPoint(0), WayPoint(300)};
+        Load(*spline, points, smLines);
+        spline->BaseGeom()->m_mMat.Reset();
+        spline->BaseGeom()->m_vPos = {10.0f, 20.0f, 30.0f};
+        auto* event = dynamic_cast<ZSoundSpline*>(ZBaseConRout::GetFactory().Create("SoundSpline"));
+        ASSERT_NE(event, nullptr);
+        event->m_fSampleSpacing = 1.0f;
+        event->m_Splines.Add(spline->GetRef());
+        (event->*SampleMethod(SoundSplineSampleAccess{}))();
+        EXPECT_EQ(event->m_lSampleCount, 3u);
+        if (event->m_lSampleCount == 3 && event->m_pSamples)
+        {
+            // Arc-length inversion is approximate even for a linear segment.
+            SSplineMover mover;
+            spline->ResetMover(&mover);
+            spline->MoveForward(&mover, 50.0f);
+            for (unsigned i = 0; i < 3; ++i)
+            {
+                EXPECT_GT(spline->MoveForward(&mover, 100.0f), 0.0f);
+                ZVector3 position;
+                spline->GetPos(&mover, position);
+                spline->GetRootPoint(position);
+                ExpectVector(event->m_pSamples[i], position);
+            }
+            ExpectVector(event->m_pSamples[2], {310.0f, 20.0f, 30.0f}, 0.1f);
+        }
+        event->Delete();
+    }
+
+    TEST_F(ZEditorSplineTest, SoundSplineFollowFactoryAndSchemaMatchPc)
+    {
+        const auto* full = ZBaseConRout::GetFactory().Find("ZSNDOBJ_SoundSplineFollow");
+        ASSERT_NE(full, nullptr);
+        EXPECT_EQ(full->Size(), 152u);
+        EXPECT_EQ(full->RoutCases(), 16u);
+        EXPECT_EQ(full->m_lPrio, 0);
+        EXPECT_STREQ(full->m_szGeomName, "ZSNDOBJ");
+        auto* event = CreateFollower();
+        ASSERT_NE(event, nullptr);
+        EXPECT_EQ(sizeof(*event), 0x98u);
+        EXPECT_STREQ(event->EventName(), "SoundSplineFollow");
+        EXPECT_FLOAT_EQ(event->m_Mover.Curve.m_fLen, -1.0f);
+        const auto& info = event->GetProperties();
+        EXPECT_EQ(info.Name, nullptr);
+        EXPECT_EQ(info.Super, &ZEventBase::Info);
+        const uintptr_t offsets[]{0x84, 0x88, 0x8C, 0x90, 0x94};
+        const void* tables[]{&RTP::VirtualTables::Data_ZGEOMREF, &RTP::VirtualTables::Enum,
+            &RTP::VirtualTables::Data_float, &RTP::VirtualTables::Data_int, &RTP::VirtualTables::Data_bool};
+        auto* node = info.First;
+        for (unsigned i = 0; i < 5; ++i)
+        {
+            ASSERT_NE(node, nullptr);
+            EXPECT_EQ(node->m_Name, nullptr);
+            EXPECT_EQ(node->m_Filter, 3u);
+            const auto* property = reinterpret_cast<RTP::ZDataProperty<uint8_t>*>(node);
+            EXPECT_EQ(static_cast<const void*>(property->m_VirtualTable), tables[i]);
+            const auto* field = reinterpret_cast<const uint8_t*>(static_cast<ZSerializableBase*>(event))
+                + reinterpret_cast<uintptr_t>(property->m_Offset);
+            EXPECT_EQ(field, reinterpret_cast<const uint8_t*>(event) + offsets[i]);
+            node = node->m_Next;
+        }
+        EXPECT_EQ(node, nullptr);
+    }
+
+    TEST_F(ZEditorSplineTest, SoundSplineFollowSamplesAndMovesRealSplineButPingpongIsInert)
+    {
+        auto* spline = Create();
+        auto* host = Create();
+        ASSERT_NE(spline, nullptr);
+        ASSERT_NE(host, nullptr);
+        const SWayPoint points[]{WayPoint(0), WayPoint(500)};
+        Load(*spline, points, smLines);
+        spline->BaseGeom()->m_mMat.Reset();
+        spline->BaseGeom()->m_vPos = {};
+        host->BaseGeom()->m_mMat.Reset();
+        host->BaseGeom()->m_vPos = {};
+        auto* event = CreateFollower("ZSNDOBJ_SoundSplineFollow");
+        ASSERT_NE(event, nullptr);
+        event->m_pBaseGeom = host;
+        event->m_rSpline = spline->GetRef();
+        event->m_eType = ZSoundSplineFollow::LOOPING;
+        event->m_fSpeed = -1.0f;
+        event->m_iPositions = 4;
+        event->m_bWhilePlaying = false;
+        event->PostInit();
+        EXPECT_EQ(event->m_lLengthSteps, 5u);
+        EXPECT_FLOAT_EQ(event->m_fPositionSpacing, 125.0f);
+        EXPECT_FLOAT_EQ(event->m_fSpeed, 1.0f);
+        EXPECT_TRUE(event->m_bRandomizePosition);
+        g_pSysInterface = &SysInterface();
+        SysInterface().DeltaFrameTime = 0.1f;
+        event->FrameUpdate();
+        ZVector3 position;
+        host->ZGEOM::GetPos(position);
+        // The native mover uses approximate inverse arc-length evaluation.
+        EXPECT_NEAR(position.x, 10.0f, 0.05f);
+        event->m_eType = ZSoundSplineFollow::PINGPONG;
+        event->FrameUpdate();
+        ZVector3 after;
+        host->ZGEOM::GetPos(after);
+        ExpectVector(after, position);
+    }
 
     void ExpectMoverState(const SSplineMover& mover, const SSplineMover& expected)
     {

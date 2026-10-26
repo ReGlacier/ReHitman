@@ -9,6 +9,8 @@ file(GLOB_RECURSE GLACIER_TEST_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/source/*.cpp 
 add_executable(GlacierTests ${GLACIER_TEST_SOURCES})
 target_include_directories(GlacierTests PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_sources(GlacierTests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../ScriptInterface/source/SI_Audio.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../ScriptInterface/source/SI_ZHM3Actor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../ScriptInterface/source/SI_Guardquartercontroller.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../ScriptInterface/source/SI_Common.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../ScriptInterface/source/SI_ZLink.cpp

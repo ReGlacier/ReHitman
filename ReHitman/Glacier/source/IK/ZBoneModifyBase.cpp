@@ -1085,7 +1085,7 @@ namespace Glacier
         {
             m_pRagdoll->EnableTimeOut(bEnableTimeout);
 
-            const float fDamp = bUseDamping ? 0.15f : 0.009f;
+            const float fDamp = bUseDamping ? 0.15f : 0.01f;
             m_pRagdoll->SetDamping(fDamp);
             if (!m_pRagdoll->IsActive())
             {
@@ -1123,7 +1123,7 @@ namespace Glacier
             m_pRagdoll->EnableTimeOut(bEnableTimeout);
             m_bPassive = false;
 
-            const float fDamp = bUseDamping ? 0.15f : 0.009f;
+            const float fDamp = bUseDamping ? 0.15f : 0.01f;
             m_pRagdoll->SetDamping(fDamp);
             return true;
         }

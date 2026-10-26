@@ -363,7 +363,13 @@ namespace Glacier
             const auto* result = reinterpret_cast<const SBufferId*>(_command + 8);
             ZSoundObject* object = m_ObjectManager.ConvRefToPtr(result->m_lGeomRef);
             if (object && m_pMetaMemory)
+            {
+                const bool firstPose = object->GetPoseData() == nullptr;
                 object->SetPoseData(m_pMetaMemory + (result->m_lBufferId << 12));
+                // PC 0x4C7510 acknowledges the first pose so the synth can start speech.
+                if (firstPose)
+                    object->m_lSoundFlags |= 0x10000000u;
+            }
             return true;
         }
         default:

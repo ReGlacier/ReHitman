@@ -1,5 +1,7 @@
 #include <Glacier/GameBase/Action/ZActionDropItem.h>
 #include <Glacier/Animation/Header.h>
+#include <Glacier/Animation/ActiveAnimation.h>
+#include <Glacier/Items/ZItem.h>
 #include <Glacier/IK/ZIKHAND.h>
 #include <Glacier/IK/ZLNKWHANDS.h>
 #include <Glacier/Serializer/ISerializerStream.h>
@@ -22,15 +24,28 @@ namespace Glacier
 
     bool ZActionDropItem::Execute()
     {
-        if (!m_pHand->GetItem() || !m_pAnimDropItem)
-            return false;
+        // VERIFIED WITH PC AT 0x520E50
+        auto* item = m_pHand->GetItem();
+        ZASSERT(item && item->IsDerivedFrom<ZItem>());
+        if (!m_pAnimDropItem)
+            return CallBack();
 
-        return m_pActor->ActivateAnim(m_pAnimDropItem, 1) != nullptr;
+        auto* animation = m_pActor->ActivateAnim(m_pAnimDropItem, 1);
+        const auto callback = static_cast<Animation::ActiveAnimation::CallBack_t>(
+            &ZIKLNKOBJ::CallBackLnkActionBone);
+        animation->AddCallBackAlways(10.0f, callback, 0);
+        return true;
     }
 
     bool ZActionDropItem::CallBack()
     {
-        m_pHand->SlipItem(m_pActor);
+        // VERIFIED WITH PC AT 0x520EC0
+        auto* item = m_pHand->GetItem();
+        ZASSERT(item && item->IsDerivedFrom<ZItem>());
+        m_pHand->Remove(m_pActor, 0.0f, ZIKCALLBACK{});
+        m_pActor->AttachItemToHand(m_pHand, 0);
+        item->SetState(eIS_NORMAL, nullptr);
+        m_pActor->PerformDrop(item, true, false);
         return false;
     }
 

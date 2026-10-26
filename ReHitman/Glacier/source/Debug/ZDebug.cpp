@@ -14,6 +14,7 @@ namespace Glacier
         "chGUI",
         "chIPC",
         "chNet",
+        "chPathFinder",
         "chRender",
         "chRobot",
         "chScene",

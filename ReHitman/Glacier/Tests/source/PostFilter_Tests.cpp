@@ -605,6 +605,37 @@ TEST(PostFilterProperties, SetMatchesPcPropertyChain)
     EXPECT_EQ(node, nullptr);
 }
 
+TEST(PostFilterProperties, BoxMatchesPcPropertyChain)
+{
+    using namespace Glacier;
+    const auto& info = ZPostFilterBoxEvent::Info;
+    EXPECT_EQ(info.Super, &ZEventBase::Info);
+    EXPECT_STREQ(info.Name, "PostFilterBox");
+
+    // PC 0x80D96C -> 0x80D828, relative to ZSerializableBase at +4.
+    const uintptr_t offsets[]{0xF4, 0xF8, 0xFC, 0x108, 0x10C,
+        0x110, 0x111, 0x112, 0x113, 0x114, 0x115, 0x116, 0x117, 0x118};
+    const void* tables[]{&RTP::VirtualTables::Data_ZGEOMREF, &RTP::VirtualTables::Data_ZGEOMREF,
+        &RTP::VirtualTables::Data_float_3, &RTP::VirtualTables::Data_ZRTString,
+        &RTP::VirtualTables::Enum, &RTP::VirtualTables::Data_bool, &RTP::VirtualTables::Data_bool,
+        &RTP::VirtualTables::Data_bool, &RTP::VirtualTables::Data_bool, &RTP::VirtualTables::Data_bool,
+        &RTP::VirtualTables::Data_bool, &RTP::VirtualTables::Data_bool, &RTP::VirtualTables::Data_bool,
+        &RTP::VirtualTables::Data_int};
+    const auto* node = info.First;
+    for (unsigned i = 0; i < 14; ++i)
+    {
+        ASSERT_NE(node, nullptr);
+        EXPECT_EQ(node->m_Name, nullptr);
+        EXPECT_EQ(node->m_Filter, 1u);
+        const auto* property = reinterpret_cast<const RTP::ZDataProperty<int>*>(node);
+        EXPECT_EQ(static_cast<const void*>(property->m_VirtualTable), tables[i]);
+        EXPECT_EQ(reinterpret_cast<uintptr_t>(property->m_Offset),
+            offsets[i] + 4 - RTP::SerializableSubobjectDelta<ZPostFilterBoxEvent>());
+        node = node->m_Next;
+    }
+    EXPECT_EQ(node, nullptr);
+}
+
 TEST(PostFilterProperties, RemainingPcChainsHaveExpectedLengths)
 {
     EXPECT_EQ(CountProperties(Glacier::ZPostFilterBoxEvent::Info), 14u);

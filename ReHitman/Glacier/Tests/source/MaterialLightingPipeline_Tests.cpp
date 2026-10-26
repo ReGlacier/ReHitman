@@ -7,13 +7,21 @@
 #include <Glacier/Render/SRMaterialProperties.h>
 #include <Glacier/Render/Object/ZRenderObject.h>
 #include <Glacier/Render/Object/ZRenderObjectInstance.h>
+#include <Glacier/Render/Object/ZRenderObjectWaterPatchD3D.h>
+#include <Glacier/Render/Object/ZRenderObjectInstanceWaterPatchD3D.h>
+#include <Glacier/Render/Light/SUpdateLightData.h>
+#include <Glacier/Render/Light/ZRenderSoftwareLight.h>
 #include <Glacier/Render/Material/ZRenderBinderContextD3DFX.h>
 #include <Glacier/Render/Prim/SPrimLightOmni.h>
 #include <Glacier/Render/Prim/SPrimLightSpot.h>
+#include <Glacier/Render/Prim/SPrimObjectWaterPatch.h>
 #include <Glacier/Render/ZDirect3DDevice.h>
 #include <Glacier/Render/ZRenderBaseDll.h>
 #include <Glacier/Render/ZRenderContext.h>
 #include <Glacier/Render/ZSharedResourcesD3D.h>
+#include <Glacier/Render/ZWaterManager.h>
+#include <Glacier/Render/ZRD3DStaticVB.h>
+#include <Glacier/Render/ZRD3DStaticIB.h>
 #include <Glacier/ZUniMemory.h>
 #include <gtest/gtest.h>
 #include <cmath>
@@ -21,6 +29,11 @@
 #include <cstring>
 #include <initializer_list>
 #include <stdexcept>
+
+namespace Glacier::WaterPatchRenderTestAccess
+{
+    void FillGeometry(float* destination, const void* source, const SWaterPatchInst& patch, const ZMatrix& objectToWorld);
+}
 
 namespace
 {
@@ -586,6 +599,471 @@ TEST_F(MaterialLightingPipelineTest, ProjectionGettersAndExecutePreservePcCountA
             EXPECT_EQ(binder.TextureUploads, 0u);
         }
     }
+}
+
+namespace
+{
+    struct WaterPatchVertexSnapshot
+    {
+        float Pos[3];
+        uint32_t Col;
+        float Tex[2];
+        float Tan[3];
+        float Bin[3];
+    };
+    static_assert(sizeof(WaterPatchVertexSnapshot) == 0x30);
+    static_assert(offsetof(WaterPatchVertexSnapshot, Col) == 0x0C);
+    static_assert(offsetof(WaterPatchVertexSnapshot, Tex) == 0x10);
+    static_assert(offsetof(WaterPatchVertexSnapshot, Tan) == 0x18);
+    static_assert(offsetof(WaterPatchVertexSnapshot, Bin) == 0x24);
+
+    template <typename T>
+    void StoreWaterPatchField(SPrimObjectWaterPatch& prim, size_t offset, T value)
+    {
+        std::memcpy(reinterpret_cast<uint8_t*>(&prim) + offset, &value, sizeof(value));
+    }
+
+    float WaterPatchFloatFromBits(uint32_t bits)
+    {
+        float value;
+        std::memcpy(&value, &bits, sizeof(value));
+        return value;
+    }
+
+    struct WaterPatchManagerScope
+    {
+        WaterPatchManagerScope() : Previous(g_pWaterManager) { g_pWaterManager = &Manager; }
+        ~WaterPatchManagerScope()
+        {
+            g_pWaterManager = Previous;
+            ZUniMemory::Free(Manager.m_pPatches);
+            ZUniMemory::Free(Manager.m_pPatchLinearMem);
+        }
+        ZWaterManager Manager;
+        ZWaterManager* Previous;
+    };
+
+    struct WaterPatchIndexScope
+    {
+        ~WaterPatchIndexScope() { Container.Release(); }
+        ZRIndexContainer Container;
+    };
+
+    // Only these four fresh Shared fields are borrowed; no full renderer allocation is needed.
+    struct WaterPatchBufferScope
+    {
+        WaterPatchBufferScope(ZSharedResourcesD3D* shared, ZDirect3DDevice* device,
+            uint32_t vertexBytes, uint32_t indexCount)
+            : Shared(shared), Vertices(vertexBytes), Indices(indexCount)
+        {
+            Vertices.m_Allocator.Reset(0x100, 0x100 + vertexBytes);
+            Indices.m_Allocator.Reset(0x40, 0x40 + indexCount);
+            Shared->m_pVertexAllocator = &Vertices;
+            Shared->m_pIndexAllocator = &Indices;
+            Shared->m_pSVB = ZUniMemory::New<ZRD3DStaticVB>(device,
+                0x100 + vertexBytes + 16, 0, D3DPOOL_SYSTEMMEM);
+            Shared->m_pSIB = ZUniMemory::New<ZRD3DStaticIB>(device,
+                (0x40 + indexCount) * sizeof(uint16_t) + 16, 0, D3DPOOL_SYSTEMMEM);
+        }
+        ~WaterPatchBufferScope()
+        {
+            ZUniMemory::Delete(Shared->m_pSVB);
+            ZUniMemory::Delete(Shared->m_pSIB);
+            Shared->m_pSVB = nullptr;
+            Shared->m_pSIB = nullptr;
+            Shared->m_pVertexAllocator = nullptr;
+            Shared->m_pIndexAllocator = nullptr;
+        }
+        ZSharedResourcesD3D* Shared;
+        ZRX86AllocIf Vertices;
+        ZRX86AllocIf Indices;
+    };
+
+    void ExpectWaterPatchGrid(ZSharedResourcesD3D* shared, SPrimObjectWaterPatch& prim,
+        int xSegments, int zSegments, float xSize, float zSize, const ZVector3& origin,
+        float uOffset, float vOffset, float uScale, float vScale)
+    {
+        // PC 0x4A16F0 reads these raw UV offsets. The local type's named tail disagrees;
+        // do not make this regression depend on that unresolved type-database layout.
+        StoreWaterPatchField(prim, 0x9C, uOffset);
+        StoreWaterPatchField(prim, 0xA0, vOffset);
+        StoreWaterPatchField(prim, 0xA4, uScale);
+        StoreWaterPatchField(prim, 0xA8, vScale);
+
+        NullReferenceDevice native;
+        const HRESULT created = native.Create();
+        if (FAILED(created))
+            GTEST_SKIP() << "D3D9 NULLREF unavailable: " << static_cast<unsigned long>(created);
+        ScopedRenderGlobal deviceGlobal(g_pd3dDevice);
+        ScopedRenderGlobal primGlobal(g_apPrimHandleToPointerTable[0]);
+        ZDirect3DDevice device(native.Device);
+        g_pd3dDevice = &device;
+        g_apPrimHandleToPointerTable[0] = &prim;
+
+        const uint32_t vertexCount = (xSegments + 1) * (zSegments + 1);
+        const uint32_t indexCount = xSegments * zSegments * 6;
+        const uint32_t vertexBytes = vertexCount * sizeof(WaterPatchVertexSnapshot);
+        WaterPatchBufferScope buffers(shared, &device, vertexBytes, indexCount);
+        auto* vertexData = static_cast<uint8_t*>(shared->m_pSVB->LockedData());
+        auto* indexData = static_cast<uint8_t*>(shared->m_pSIB->LockedData());
+        ASSERT_NE(vertexData, nullptr);
+        ASSERT_NE(indexData, nullptr);
+        std::memset(vertexData, 0xCD, shared->m_pSVB->m_lLength);
+        std::memset(indexData, 0xCD, shared->m_pSIB->m_lLength);
+        ProjectionMaterial material;
+        {
+            ZRenderObjectWaterPatchD3D object(ZPrimHandle{0}, &material);
+            ASSERT_NE(object.m_pSourceVertices, nullptr);
+
+            ASSERT_EQ(object.m_VertexContainer.m_lNumVertices, vertexCount);
+            EXPECT_EQ(object.m_VertexContainer.m_lVertexSize, 48u);
+            EXPECT_EQ(object.m_VertexContainer.m_lVertexOffset, 0x100u);
+            ASSERT_EQ(object.m_IndexContainer.m_lTotalIndexCount, indexCount);
+            ASSERT_EQ(object.m_IndexContainer.m_lSubRangeCount, 1u);
+            ASSERT_EQ(object.m_IndexContainer.m_pSubRanges, &object.m_IndexContainer.m_InlineSubRange);
+            EXPECT_EQ(object.m_IndexContainer.m_pSubRanges[0].m_lIndexCount, indexCount);
+            EXPECT_EQ(object.m_IndexContainer.m_pSubRanges[0].m_lIndexOffset, 0x40u);
+            EXPECT_EQ(buffers.Vertices.m_Allocator.GetFreeTotal(), 0);
+            EXPECT_EQ(buffers.Indices.m_Allocator.GetFreeTotal(), 0);
+
+            const auto* source = reinterpret_cast<const uint8_t*>(object.m_pSourceVertices);
+            EXPECT_NE(source, vertexData + 0x100);
+            EXPECT_EQ(std::memcmp(vertexData + 0x100, source, vertexBytes), 0);
+            const float xStep = xSize / xSegments;
+            const float zStep = zSize / zSegments;
+            const float uStep = uScale / xSegments;
+            const float vStep = vScale / zSegments;
+            float expectedZ = origin.z;
+            float expectedV = vOffset;
+            for (int z = 0; z <= zSegments; ++z)
+            {
+                float expectedX = origin.x;
+                float expectedU = uOffset;
+                for (int x = 0; x <= xSegments; ++x)
+                {
+                    SCOPED_TRACE(::testing::Message() << "vertex x=" << x << " z=" << z);
+                    WaterPatchVertexSnapshot vertex;
+                    std::memcpy(&vertex, source + (z * (xSegments + 1) + x) * sizeof(vertex), sizeof(vertex));
+                    EXPECT_FLOAT_EQ(vertex.Pos[0], expectedX);
+                    EXPECT_FLOAT_EQ(vertex.Pos[1], origin.y);
+                    EXPECT_FLOAT_EQ(vertex.Pos[2], expectedZ);
+                    EXPECT_EQ(vertex.Col, 0xFFFFFFFFu);
+                    EXPECT_FLOAT_EQ(vertex.Tex[0], expectedU);
+                    EXPECT_FLOAT_EQ(vertex.Tex[1], expectedV);
+                    EXPECT_FLOAT_EQ(vertex.Tan[0], 1.0f);
+                    EXPECT_FLOAT_EQ(vertex.Tan[1], 0.0f);
+                    EXPECT_FLOAT_EQ(vertex.Tan[2], 0.0f);
+                    EXPECT_FLOAT_EQ(vertex.Bin[0], 0.0f);
+                    EXPECT_FLOAT_EQ(vertex.Bin[1], 0.0f);
+                    EXPECT_FLOAT_EQ(vertex.Bin[2], 1.0f);
+                    expectedX += xStep;
+                    expectedU += uStep;
+                }
+                expectedZ += zStep;
+                expectedV += vStep;
+            }
+            const auto* indices = reinterpret_cast<const uint16_t*>(indexData) + 0x40;
+            uint32_t cursor = 0;
+            for (int z = 0; z < zSegments; ++z)
+            {
+                for (int x = 0; x < xSegments; ++x)
+                {
+                    SCOPED_TRACE(::testing::Message() << "cell x=" << x << " z=" << z);
+                    const uint16_t a = static_cast<uint16_t>(z * (xSegments + 1) + x);
+                    const uint16_t b = a + 1;
+                    const uint16_t c = a + xSegments + 1;
+                    const uint16_t d = c + 1;
+                    for (uint16_t expected : {a, b, c, c, b, d})
+                        EXPECT_EQ(indices[cursor++], expected);
+                }
+            }
+            EXPECT_EQ(cursor, indexCount);
+            for (uint32_t i = 0; i < 0x100; ++i)
+                EXPECT_EQ(vertexData[i], 0xCD);
+            for (uint32_t i = 0; i < 0x40 * sizeof(uint16_t); ++i)
+                EXPECT_EQ(indexData[i], 0xCD);
+            for (uint32_t i = 0; i < 16; ++i)
+            {
+                EXPECT_EQ(vertexData[0x100 + vertexBytes + i], 0xCD);
+                EXPECT_EQ(indexData[(0x40 + indexCount) * sizeof(uint16_t) + i], 0xCD);
+            }
+        }
+        EXPECT_EQ(buffers.Vertices.m_Allocator.GetFreeTotal(), static_cast<int>(vertexBytes));
+        EXPECT_EQ(buffers.Indices.m_Allocator.GetFreeTotal(), static_cast<int>(indexCount));
+    }
+}
+
+namespace
+{
+    void ExpectWaterPatchLighting(ZSharedResourcesD3D* shared, bool highQuality)
+    {
+        NullReferenceDevice native;
+        const HRESULT created = native.Create();
+        if (FAILED(created))
+            GTEST_SKIP() << "D3D9 NULLREF unavailable: " << static_cast<unsigned long>(created);
+        ScopedRenderGlobal deviceGlobal(g_pd3dDevice);
+        ScopedRenderGlobal primGlobal(g_apPrimHandleToPointerTable[0]);
+        ScopedRenderGlobal scratch(ZRenderSoftwareLight::m_SSEArrays);
+        ZDirect3DDevice device(native.Device);
+        g_pd3dDevice = &device;
+        SPrimObjectWaterPatch prim {};
+        prim.m_iXSegs = 6;
+        prim.m_iZSegs = 4;
+        prim.m_fXSize = 12;
+        prim.m_fZSize = 8;
+        // Even an authored unlit primitive is forced through software lighting.
+        prim.lDrawMode = 0x2000u;
+        g_apPrimHandleToPointerTable[0] = &prim;
+        constexpr uint32_t count = 35;
+        const uint32_t colorStride = highQuality ? 12u : 4u;
+        WaterPatchBufferScope buffers(shared, &device, count * (48u + colorStride), 6 * 4 * 6);
+        auto* memory = static_cast<uint8_t*>(shared->m_pSVB->LockedData());
+        ASSERT_NE(memory, nullptr);
+        std::memset(memory, 0xCD, shared->m_pSVB->m_lLength);
+        ProjectionMaterial material;
+        ZRenderObjectWaterPatchD3D object(ZPrimHandle{0}, &material);
+        auto* source = static_cast<WaterPatchVertexSnapshot*>(object.m_pSourceVertices);
+        for (uint32_t i = 0; i < count; ++i)
+            source[i].Col = (uint32_t(100 + i) << 24) | (uint32_t(120 + i) << 16)
+                | (uint32_t(80 + i) << 8) | uint32_t(40 + i);
+        WaterPatchManagerScope waterManager;
+        ZRenderObjectInstanceWaterPatchD3D instance(&object, nullptr, highQuality);
+        EXPECT_EQ(waterManager.Manager.m_iNumPatches, 1);
+        ASSERT_NE(instance.m_pWaterPatch, nullptr);
+        EXPECT_EQ(instance.m_pWaterPatch->pKey, &instance);
+        ASSERT_EQ(instance.m_VertexContainer.m_lNumVertices, count);
+        EXPECT_EQ(instance.m_VertexContainer.m_lVertexSize, colorStride);
+        SUpdateLightData light {};
+        light.lType = 3;
+        light.lLightControl = 4; // Ambient-only HQ path, no direction contribution.
+        for (int lane = 0; lane < 4; ++lane)
+        {
+            light.SSE.cRed1[lane] = 0.4f;
+            light.SSE.cGreen1[lane] = 0.6f;
+            light.SSE.cBlue1[lane] = 0.8f;
+        }
+        instance.UpdateLight(&light, 1);
+        const auto* colors = reinterpret_cast<const uint32_t*>(memory + instance.m_VertexContainer.m_lVertexOffset);
+        const auto expectChannel = [](uint32_t color, int shift, double expected)
+        {
+            EXPECT_NEAR((color >> shift) & 0xFFu, expected, 1.0);
+        };
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            SCOPED_TRACE(i);
+            const uint32_t diffuse = colors[i * (highQuality ? 3 : 1)];
+            expectChannel(diffuse, 24, (100 + i) * 0.5);
+            const uint32_t litColor = highQuality ? colors[3 * i + 2] : diffuse;
+            expectChannel(litColor, 16, (120 + i) * 0.5 * 0.4);
+            expectChannel(litColor, 8, (80 + i) * 0.5 * 0.6);
+            expectChannel(litColor, 0, (40 + i) * 0.5 * 0.8);
+            if (highQuality)
+            {
+                EXPECT_EQ(diffuse & 0xFFFFFFu, 0u);
+                EXPECT_EQ(colors[3 * i + 1], 0x007F7F7Fu);
+                expectChannel(litColor, 24, (100 + i) * 0.5);
+            }
+        }
+        instance.UpdateLight(nullptr, 0);
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            EXPECT_EQ(colors[i * (highQuality ? 3 : 1)] & 0xFFFFFFu, 0u);
+            if (highQuality)
+                EXPECT_EQ(colors[3 * i + 2] & 0xFFFFFFu, 0u);
+        }
+        const uint32_t end = instance.m_VertexContainer.m_lVertexOffset + count * colorStride;
+        for (uint32_t i = 0; i < 16; ++i)
+            EXPECT_EQ(memory[end + i], 0xCD);
+    }
+}
+
+TEST_F(MaterialLightingPipelineTest, WaterPatchSoftwareLightUsesAuthoredColorAcross32VertexChunks)
+{
+    ExpectWaterPatchLighting(Shared, false);
+}
+
+TEST_F(MaterialLightingPipelineTest, WaterPatchHQLightAllocatesAndWritesDiffuseDirectionAmbient)
+{
+    ExpectWaterPatchLighting(Shared, true);
+}
+
+TEST_F(MaterialLightingPipelineTest, WaterPatchGeometryWithoutRipplesWritesFlatNormalAndZeroHeightOnly)
+{
+    SWaterPatchInst patch {};
+    patch.iXsegs = 2;
+    patch.iZsegs = 1;
+    patch.fSegSizeX = 2;
+    patch.fSegSizeZ = 3;
+    patch.fYPos = 100;
+    patch.pSineWaves[0].fAmplitude = 1000; // Not consumed by PC 0x4A1DA0.
+    WaterPatchVertexSnapshot source[6] {};
+    for (auto& vertex : source)
+    {
+        vertex.Pos[1] = 37;
+        vertex.Col = 0x12345678u;
+        vertex.Tex[0] = 0.25f;
+    }
+    WaterPatchVertexSnapshot before[6];
+    std::memcpy(before, source, sizeof(source));
+    ZMatrix transform;
+    transform.m0.Reset();
+    transform.p0 = ZVector3(100, 20, 200);
+    float output[6 * 4 + 4];
+    for (float& value : output)
+        value = -999.0f;
+    WaterPatchRenderTestAccess::FillGeometry(output, source, patch, transform);
+    for (int i = 0; i < 6; ++i)
+    {
+        EXPECT_FLOAT_EQ(output[4 * i], 0);
+        EXPECT_FLOAT_EQ(output[4 * i + 1], 1);
+        EXPECT_FLOAT_EQ(output[4 * i + 2], 0);
+        EXPECT_FLOAT_EQ(output[4 * i + 3], 0);
+    }
+    EXPECT_EQ(std::memcmp(source, before, sizeof(source)), 0);
+    for (int i = 24; i < 28; ++i)
+        EXPECT_FLOAT_EQ(output[i], -999);
+}
+
+TEST_F(MaterialLightingPipelineTest, WaterPatchGeometryUsesWorldRippleFrequencyPhaseAndPCDerivative)
+{
+    SWaterPatchInst patch {};
+    patch.iXsegs = 2;
+    patch.iZsegs = 1;
+    patch.fSegSizeX = 2;
+    patch.fSegSizeZ = 3;
+    patch.fXPos = 100;
+    patch.fZPos = 200;
+    SWaterRippleInst ripple {};
+    ripple.fXCenter = 101;
+    ripple.fZCenter = 201;
+    ripple.fRadius = 2.5f;
+    ripple.fOneOverRadius = 1.0f / ripple.fRadius;
+    ripple.fAmplitude = 2;
+    ripple.fFrequency = 0.7f;
+    ripple.fPhase = 0.4f;
+    ripple.fWaveLength = 100; // PC consumes the already-computed frequency.
+    patch.iRipples = 1;
+    patch.ripples[0] = &ripple;
+    WaterPatchVertexSnapshot source[6] {};
+    for (int z = 0; z < 2; ++z)
+        for (int x = 0; x < 3; ++x)
+        {
+            source[z * 3 + x].Pos[0] = 2.0f * x;
+            source[z * 3 + x].Pos[1] = 37;
+            source[z * 3 + x].Pos[2] = 3.0f * z;
+        }
+    ZMatrix transform;
+    transform.m0.Reset();
+    transform.p0 = ZVector3(100, 20, 200);
+    float output[24] {};
+    WaterPatchRenderTestAccess::FillGeometry(output, source, patch, transform);
+    for (int z = 0; z < 2; ++z)
+        for (int x = 0; x < 3; ++x)
+        {
+            SCOPED_TRACE(::testing::Message() << x << "," << z);
+            const int i = z * 3 + x;
+            const double dx = 2 * x - 1;
+            const double dz = 3 * z - 1;
+            const double distance = std::sqrt(dx * dx + dz * dz);
+            const bool inside = distance < 2.5;
+            const double amplitude = (1.0 - distance * ripple.fOneOverRadius) * 2.0;
+            const double phase = distance * ripple.fFrequency + ripple.fPhase;
+            const double slope = amplitude * ripple.fFrequency * std::cos(phase);
+            EXPECT_NEAR(output[4 * i], inside ? dx / distance * slope : 0.0, 0.00001);
+            EXPECT_FLOAT_EQ(output[4 * i + 1], 1);
+            EXPECT_NEAR(output[4 * i + 2], inside ? dz / distance * slope : 0.0, 0.00001);
+            EXPECT_NEAR(output[4 * i + 3], inside ? amplitude * std::sin(phase) : 0.0, 0.00001);
+            EXPECT_FLOAT_EQ(source[i].Pos[1], 37);
+        }
+}
+
+TEST_F(MaterialLightingPipelineTest, WaterPatchObjectPrefixMatchesM00RawOffsets)
+{
+    EXPECT_EQ(sizeof(SPrimObject), 0x28u);
+    EXPECT_EQ(offsetof(SPrimObjectWaterPatch, m_iXSegs), 0x28u);
+    EXPECT_EQ(offsetof(SPrimObjectWaterPatch, m_iZSegs), 0x2Cu);
+    EXPECT_EQ(offsetof(SPrimObjectWaterPatch, m_fXSize), 0x30u);
+    EXPECT_EQ(offsetof(SPrimObjectWaterPatch, m_fZSize), 0x34u);
+    EXPECT_EQ(offsetof(SPrimObjectWaterPatch, m_vPos), 0x38u);
+    EXPECT_EQ(offsetof(ZRenderObjectWaterPatchD3D, m_pSourceVertices), 0x10u);
+}
+
+TEST_F(MaterialLightingPipelineTest, WaterPatchM00RawRecordBuilds64RetainedVerticesAnd294Indices)
+{
+    SPrimObjectWaterPatch prim{};
+    StoreWaterPatchField(prim, 0x28, int32_t{7});
+    StoreWaterPatchField(prim, 0x2C, int32_t{7});
+    StoreWaterPatchField(prim, 0x30, 15000.0f);
+    StoreWaterPatchField(prim, 0x34, 15000.0f);
+    StoreWaterPatchField(prim, 0x38, uint32_t{0xC5BF95C4});
+    StoreWaterPatchField(prim, 0x3C, uint32_t{0});
+    StoreWaterPatchField(prim, 0x40, uint32_t{0xC4264BF0});
+    const ZVector3 origin(WaterPatchFloatFromBits(0xC5BF95C4), 0.0f,
+        WaterPatchFloatFromBits(0xC4264BF0));
+    ExpectWaterPatchGrid(Shared, prim, 7, 7, 15000.0f, 15000.0f, origin,
+        0.0f, 0.0f, 1.0f, 1.0f);
+}
+
+TEST_F(MaterialLightingPipelineTest, WaterPatchAsymmetricGridPreservesOriginUVColorAndTriangleWinding)
+{
+    SPrimObjectWaterPatch prim{};
+    StoreWaterPatchField(prim, 0x28, int32_t{3});
+    StoreWaterPatchField(prim, 0x2C, int32_t{2});
+    StoreWaterPatchField(prim, 0x30, 10.0f);
+    StoreWaterPatchField(prim, 0x34, 13.0f);
+    StoreWaterPatchField(prim, 0x38, -12.25f);
+    StoreWaterPatchField(prim, 0x3C, 8.5f);
+    StoreWaterPatchField(prim, 0x40, -31.0f);
+    ExpectWaterPatchGrid(Shared, prim, 3, 2, 10.0f, 13.0f, ZVector3(-12.25f, 8.5f, -31.0f),
+        1.25f, -2.5f, 3.5f, -7.0f);
+}
+
+TEST_F(MaterialLightingPipelineTest, WaterPatchGridDoesNotTruncateIndexCountTo16Bits)
+{
+    // 12513 vertices still fit 16-bit indices; their 73728 index entries do not.
+    SPrimObjectWaterPatch prim{};
+    StoreWaterPatchField(prim, 0x28, int32_t{128});
+    StoreWaterPatchField(prim, 0x2C, int32_t{96});
+    StoreWaterPatchField(prim, 0x30, 256.0f);
+    StoreWaterPatchField(prim, 0x34, 384.0f);
+    ExpectWaterPatchGrid(Shared, prim, 128, 96, 256.0f, 384.0f, ZVector3(0, 0, 0),
+        0.5f, -0.25f, 4.0f, 3.0f);
+}
+
+TEST_F(MaterialLightingPipelineTest, WaterPatchCountOnlyIndexCreateKeeps32BitCountAndReleasesAllocation)
+{
+    constexpr uint32_t count = 0x10003;
+    ZRX86AllocIf allocator(count);
+    allocator.m_Allocator.Reset(0x100, 0x100 + count);
+    {
+        WaterPatchIndexScope indices;
+        indices.Container.Create(count, &allocator, 0x42u);
+        ASSERT_EQ(indices.Container.m_pSubRanges, &indices.Container.m_InlineSubRange);
+        EXPECT_EQ(indices.Container.m_lSubRangeCount, 1u);
+        EXPECT_EQ(indices.Container.m_lTotalIndexCount, count);
+        EXPECT_EQ(indices.Container.m_lFlags, 0x42u);
+        EXPECT_EQ(indices.Container.m_pAllocator, &allocator);
+        EXPECT_EQ(indices.Container.m_InlineSubRange.m_lIndexCount, count);
+        EXPECT_EQ(indices.Container.m_InlineSubRange.m_lIndexOffset, 0x100u);
+        EXPECT_EQ(allocator.m_Allocator.GetFreeTotal(), 0);
+    }
+    EXPECT_EQ(allocator.m_Allocator.GetFreeTotal(), static_cast<int>(count));
+}
+
+TEST_F(MaterialLightingPipelineTest, WaterPatchCountOnlyIndexCreateExhaustionLeavesAllocatorUnchanged)
+{
+    ZRX86AllocIf allocator(8);
+    allocator.m_Allocator.Reset(0x100, 0x108);
+    WaterPatchIndexScope indices;
+    indices.Container.Create(uint32_t{9}, &allocator, 0x21u);
+    EXPECT_EQ(indices.Container.m_pSubRanges, nullptr);
+    EXPECT_EQ(indices.Container.m_lSubRangeCount, 1u);
+    EXPECT_EQ(indices.Container.m_lTotalIndexCount, 9u);
+    EXPECT_EQ(indices.Container.m_lFlags, 0x21u);
+    EXPECT_EQ(indices.Container.m_pAllocator, &allocator);
+    EXPECT_EQ(indices.Container.m_InlineSubRange.m_lIndexOffset, 0u);
+    indices.Container.Release();
+    EXPECT_EQ(allocator.m_Allocator.GetFreeTotal(), 8);
 }
 
 TEST_F(MaterialLightingPipelineTest, ProceduralAliasesFollowAllocateFreeAndReallocateWithoutExtraOwnership)

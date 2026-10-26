@@ -261,11 +261,15 @@ namespace Glacier
 
     bool ZCollisionBox::CalcLineCollision(SExtendedImpactInfo* pImpactInfo, const float* pfFrom, const float* pfDir, bool bBothSides) const
     {
+        // VERIFIED WITH PC AT 0x4BF520
         ZVector3 from;
         ZVector3 direction;
         GetLocalPoint(from, pfFrom);
         GetLocalVect(direction, pfDir);
-        return CalcLineCollisionLocal(pImpactInfo, from, direction, bBothSides);
+        const bool hit = CalcLineCollisionLocal(pImpactInfo, from, direction, bBothSides);
+        if (hit)
+            vaddscalar(pImpactInfo->vPosition, pfFrom, pfDir, pImpactInfo->fPercent);
+        return hit;
     }
 
     bool ZCollisionBox::CalcLineCollisionLocal(SExtendedImpactInfo* pImpactInfo, const float* pfFrom, const float* pfDir, bool bBothSides) const

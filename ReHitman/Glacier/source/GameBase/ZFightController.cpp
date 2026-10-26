@@ -103,7 +103,7 @@ namespace Glacier
         if (iNrOfEngagedActors)
         {
             BalanceCombatStrength(aAttackers[0].rActor,
-                static_cast<int8_t>(aAttackers[0].iChannel), aAttackers[0].rTarget);
+                reinterpret_cast<const int8_t&>(aAttackers[0].iChannel), aAttackers[0].rTarget);
 
             const int32_t nextUpdateTicks = static_cast<int32_t>(
                 static_cast<int64_t>(static_cast<double>(m_fNextDisguiseTensionUpdateTime) * 1024.0));
@@ -172,7 +172,7 @@ namespace Glacier
 
         auto& attacker = aAttackers[iNrOfEngagedActors];
         attacker.rActor = rActor;
-        attacker.iChannel = (attacker.iChannel & ~0xFFu) | static_cast<uint8_t>(channel);
+        reinterpret_cast<uint8_t&>(attacker.iChannel) = static_cast<uint8_t>(channel);
         attacker.status = status;
         attacker.rTarget = rTarget;
         attacker.style = eAttackStyle_NORMAL;
@@ -246,7 +246,7 @@ namespace Glacier
             const auto& last = aAttackers[iNrOfEngagedActors - 1];
             auto& destination = aAttackers[index];
             destination.rActor = last.rActor;
-            destination.iChannel = (destination.iChannel & ~0xFFu) | (last.iChannel & 0xFFu);
+            reinterpret_cast<uint8_t&>(destination.iChannel) = reinterpret_cast<const uint8_t&>(last.iChannel);
             destination.status = last.status;
             // 0x655691/0x65569E leave this + 24*index in EAX. This is the
             // native integer result, not pointer arithmetic used to access fields.
@@ -290,7 +290,7 @@ namespace Glacier
 
         for (int i = 0; i < iNrOfEngagedActors; ++i)
         {
-            if (aAttackers[i].rActor == rActor && (static_cast<int8_t>(aAttackers[i].iChannel) == channel || channel == -999))
+            if (aAttackers[i].rActor == rActor && (reinterpret_cast<const int8_t&>(aAttackers[i].iChannel) == channel || channel == -999))
             {
                 return aAttackers[i].rTarget;
             }
@@ -463,11 +463,15 @@ namespace Glacier
         const float attackerStrength = GetAttackerStrength(rTarget);
         if (targetStrength == 0.0f)
             targetStrength = 1.0f;
-        const float reciprocal = static_cast<float>(1.0 / targetStrength);
-        const float attackerRatio = static_cast<float>(static_cast<double>(reciprocal) * attackerStrength);
+        // PC retains the reciprocal for the first product, but spills a float
+        // copy used after GetTotalStrength. Rounding it early changes style ties.
+        const double reciprocal = 1.0 / static_cast<double>(targetStrength);
+        const float storedReciprocal = static_cast<float>(reciprocal);
+        const float attackerRatio = static_cast<float>(reciprocal * attackerStrength);
         const float totalStrength = GetTotalStrength(rTarget);
-        const float totalRatio = static_cast<float>(static_cast<double>(reciprocal) * totalStrength);
-        ZASSERT(targetStrength >= 0.0f && attackerStrength >= 0.0f && totalStrength >= 0.0f);
+        const float totalRatio = static_cast<float>(static_cast<double>(storedReciprocal) * totalStrength);
+        // PC 0x655CD0 rejects negative values, not unordered comparisons.
+                ZASSERT(!(targetStrength < 0.0f || attackerStrength < 0.0f || totalStrength < 0.0f));
         const int32_t previousTicks = static_cast<int32_t>(
             static_cast<int64_t>(static_cast<double>(m_fLastRequestAssistanceTime) * 1024.0));
         const int32_t elapsed = static_cast<int32_t>(static_cast<uint32_t>(g_pSysInterface->FrameTime.secs) -

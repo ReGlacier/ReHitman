@@ -528,21 +528,16 @@ namespace Hitman
         Glacier::TIMETYPE m_tFriskBoxIntrusionStartTime; //+0x9A4
         Glacier::TIMETYPE m_tBeganSeeingHitmanStealthy; //+0x9A8
         UseDoorInfo m_UseDoorInfo; //+0x9AC + internal padding up 4 bytes (+3 actually)
-        // PC door helpers use bit 0 of this word. Retain the existing observation
-        // view for its callers; the alias does not move either storage location.
-        union
-        {
-            struct
-            {
-                HitmanInfo m_HitmanInfo;
-                RE_ADD_PADDING(2);
-            };
-            uint32_t m_DoorDirectionFlags; // +0x9CC, bit 0: door side
-        };
+        uint32_t m_DoorDirectionFlags; // +0x9CC, bit 0: door side
         uint32_t m_DoorMovementFlags; // +0x9D0, bit 0: moving through door
         uint32_t m_DoorOpenStateFlags; // +0x9D4, bits 0..1: cached open state
 
-        uint16_t m_LoadSaveMask; //+0x9D8
+        // PC script death (0x6A5010) and frame update (0x63E1C0) share this word.
+        union
+        {
+            uint16_t m_LoadSaveMask; // +0x9D8
+            HitmanInfo m_HitmanInfo;
+        };
         RE_ADD_PADDING(2);
         Glacier::ZREF m_rActorProperties; // +0x9DC
         float m_HumanShieldWeight; // +0x9E0 Approved by in-game code
@@ -642,7 +637,8 @@ namespace Hitman
     RE_VERIFY_OFFSET(ZHM3Actor, m_vLastHitDir, 0x98C); // Verified by ZHM3Actor::OnProjectileDamage
     RE_VERIFY_OFFSET(ZHM3Actor, m_fLastHitForce, 0x998); // Verified by ZHM3Actor::Initialize
     RE_VERIFY_OFFSET(ZHM3Actor, m_UseDoorInfo, 0x9AC); // Verified by ZHM3Actor::LoadSave
-    RE_VERIFY_OFFSET(ZHM3Actor, m_HitmanInfo, 0x9CC); // runtime flags
+    RE_VERIFY_OFFSET(ZHM3Actor, m_DoorDirectionFlags, 0x9CC); // PC door helpers
+    RE_VERIFY_OFFSET(ZHM3Actor, m_HitmanInfo, 0x9D8); // PC script death / frame update
     RE_VERIFY_OFFSET(ZHM3Actor, m_rActorProperties, 0x9DC); // Verified by ZHM3Actor::ClassFrameUpdate
     RE_VERIFY_OFFSET(ZHM3Actor, m_HumanShieldWeight, 0x9E0); // Verified by ZHM3Actor::sub_63BCC0 code logic
     RE_VERIFY_OFFSET(ZHM3Actor, m_pScriptUbAnim, 0x9E4); // Verified by ZHM3Actor::SetScriptUBAnim

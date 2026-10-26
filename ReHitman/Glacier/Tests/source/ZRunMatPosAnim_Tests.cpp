@@ -200,15 +200,133 @@ TEST(ZRunMatPosAnim, RunWithoutChunkReturnsIdentityAndZeroPosition)
     EXPECT_EQ(position[2], 0.0f);
 }
 
-TEST(ZRunMatPosAnim, GetAnimEndTimeAssertsWithoutChunk)
+TEST(ZRunMatPosAnim, GetAnimEndTimeWithoutChunkReturnsZeroOnPC)
 {
     ZRunMatPosAnim animation;
-    EXPECT_THROW(animation.GetAnimEndTime(), std::exception);
+    EXPECT_FLOAT_EQ(animation.GetAnimEndTime(), 0.0f);
 }
 
 class ZRunMatPosAnimEngineTest : public Tests::EngineFixture
 {
+protected:
+    CHUNKFILE* PrepareClip()
+    {
+        // Three frames (0..2), two keys. The key/time tables are independent
+        // MSB-first 8-bit wire data rather than output from the production packer.
+        auto* buffer = static_cast<uint8_t*>(ZUniMemory::Allocate(96));
+        std::memset(buffer, 0, 96);
+        for (int offsets : {0, 32})
+        {
+            buffer[offsets] = 8;
+            buffer[offsets + 1] = 0;
+            buffer[offsets + 2] = 1;
+        }
+        for (int times : {8, 40})
+        {
+            buffer[times] = 8;
+            buffer[times + 1] = 2;
+        }
+        const int16_t quaternions[8] = {32512, 0, 0, 0, 32512, 0, 0, 0};
+        const float positions[6] = {0, 0, 0, 20, 4, -8};
+        std::memcpy(buffer + 16, quaternions, sizeof(quaternions));
+        std::memcpy(buffer + 48, positions, sizeof(positions));
+        EngineData().m_pStaticBuffer = buffer;
+        EngineData().m_lStaticBufferLength = 96;
+
+        Clip.Chunk.m_lTotalSize = 8 + 40;
+        int* data = reinterpret_cast<int*>(&Clip.Chunk.type);
+        const int wire[10] = {3, 10, 14, 2, 0, 8, 16, 32, 40, 48};
+        std::memcpy(data, wire, sizeof(wire));
+        return &Clip.Chunk;
+    }
+
+private:
+    struct
+    {
+        CHUNKFILE Chunk;
+        int ExtraData[7];
+    } Clip{};
 };
+
+TEST_F(ZRunMatPosAnimEngineTest, RunTruncatesFPSBeforeMultiplyingRawElapsedTicks)
+{
+    ZRunMatPosAnim animation;
+    TIMETYPE start;
+    start.secs = 100;
+    animation.Create(PrepareClip(), start, false, 2.75f);
+    TIMETYPE now;
+    now.secs = 229;
+    float matrix[9];
+    float position[3];
+
+    // PC: int(2.75) * 129 ticks / 1024, then divide by the frame divisor 2.
+    EXPECT_FLOAT_EQ(animation.Run(now, matrix, position, -1.0f), 0.1259765625f);
+    EXPECT_FLOAT_EQ(position[0], 1.259765625f);
+    EXPECT_FLOAT_EQ(position[1], 0.251953125f);
+    EXPECT_FLOAT_EQ(position[2], -0.50390625f);
+    now.secs = 99;
+    EXPECT_FLOAT_EQ(animation.Run(now, matrix, position, -1.0f), 0.0f);
+    EXPECT_FLOAT_EQ(position[0], 0.0f);
+}
+
+TEST_F(ZRunMatPosAnimEngineTest, RunEndsAtTheExactFinalTickAndKeepsTheLastPose)
+{
+    ZRunMatPosAnim animation;
+    animation.Create(PrepareClip(), TIMETYPE(0), false, 2.0f);
+    TIMETYPE now;
+    now.secs = 2047;
+    float matrix[9];
+    float position[3];
+    EXPECT_FLOAT_EQ(animation.Run(now, matrix, position, -1.0f), 1.9990234375f);
+    for (int ticks : {2048, 2049, 4096})
+    {
+        now.secs = ticks;
+        EXPECT_FLOAT_EQ(animation.Run(now, matrix, position, -1.0f), -1.0f);
+        EXPECT_FLOAT_EQ(position[0], 20.0f);
+        EXPECT_FLOAT_EQ(position[1], 4.0f);
+        EXPECT_FLOAT_EQ(position[2], -8.0f);
+    }
+}
+
+TEST_F(ZRunMatPosAnimEngineTest, ReversePlaybackReturnsKeyPositionAndEndsAtTheExactFinalTick)
+{
+    ZRunMatPosAnim animation;
+    animation.Create(PrepareClip(), TIMETYPE(0), false, 2.0f);
+    animation.SetFrameStart(14);
+    animation.SetFrameEnd(10);
+    float matrix[9];
+    float position[3];
+    EXPECT_FLOAT_EQ(animation.Run(TIMETYPE(1), matrix, position, -1.0f), 1.0f);
+    EXPECT_FLOAT_EQ(position[0], 10.0f);
+    EXPECT_FLOAT_EQ(animation.Run(TIMETYPE(2), matrix, position, -1.0f), -1.0f);
+    EXPECT_FLOAT_EQ(position[0], 0.0f);
+}
+
+TEST_F(ZRunMatPosAnimEngineTest, LoopingReturnsTheWrappedKeyPositionInBothDirections)
+{
+    ZRunMatPosAnim animation;
+    animation.Create(PrepareClip(), TIMETYPE(0), true, 2.0f);
+    float matrix[9];
+    float position[3];
+    EXPECT_FLOAT_EQ(animation.Run(TIMETYPE(2.5f), matrix, position, -1.0f), 0.5f);
+    EXPECT_FLOAT_EQ(position[0], 5.0f);
+    animation.SetFrameStart(14);
+    animation.SetFrameEnd(10);
+    EXPECT_FLOAT_EQ(animation.Run(TIMETYPE(2.5f), matrix, position, -1.0f), 1.5f);
+    EXPECT_FLOAT_EQ(position[0], 15.0f);
+}
+
+TEST_F(ZRunMatPosAnimEngineTest, LoopRangeTruncatesFrameSpanBeforeConvertingToTicks)
+{
+    ZRunMatPosAnim animation;
+    animation.Create(PrepareClip(), TIMETYPE(0), true, 2.0f);
+    animation.m_fFrameStart = 10.25f;
+    animation.m_fFrameEnd = 14.75f;
+    float matrix[9];
+    float position[3];
+    EXPECT_FLOAT_EQ(animation.Run(TIMETYPE(2.25f), matrix, position, -1.0f), 0.375f);
+    EXPECT_FLOAT_EQ(position[0], 3.75f);
+}
 
 TEST_F(ZRunMatPosAnimEngineTest, RunDepacksSingleMatPosKeyFromStaticBuffer)
 {
@@ -262,7 +380,8 @@ TEST_F(ZRunMatPosAnimEngineTest, RunDepacksSingleMatPosKeyFromStaticBuffer)
     float outputPosition[3] = {};
     const float result = animation.Run(TIMETYPE(0), matrix, outputPosition, 0.0f);
 
-    EXPECT_FLOAT_EQ(result, 0.0f);
+    // A non-looping zero-length clip is already at its endpoint on PC.
+    EXPECT_FLOAT_EQ(result, -1.0f);
     EXPECT_NEAR(outputPosition[0], 4.0f, 1e-5f);
     EXPECT_NEAR(outputPosition[1], 5.0f, 1e-5f);
     EXPECT_NEAR(outputPosition[2], 6.0f, 1e-5f);

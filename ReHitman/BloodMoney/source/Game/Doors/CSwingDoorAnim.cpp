@@ -21,10 +21,10 @@ namespace Hitman
         , m_mStart()
         , m_bReverse(false)
     {
-        m_pBase->GetLocalMat(m_mStart);
+        m_mStart = m_pBase->m_mMat;
 
         Glacier::ZVector3 side;
-        Glacier::vcross(side, m_pBase->m_vPos, direction);
+        Glacier::vcross(side, m_pBase->m_vCen, direction);
         m_pBase->GetRootVect(side);
         m_bReverse = side.y < 0.0f;
     }

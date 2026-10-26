@@ -1,6 +1,6 @@
 #include <Glacier/Render/Object/ZRenderObjectWaterPatchD3D.h>
 #include <Glacier/Render/Object/ZRenderObjectInstanceWaterPatchD3D.h>
-#include <Glacier/Render/Prim/SPrimHeaderStripWaterPatch.h>
+#include <Glacier/Render/Prim/SPrimObjectWaterPatch.h>
 #include <Glacier/Render/ZSharedResourcesD3D.h>
 #include <Glacier/Render/ZRD3DStaticVB.h>
 #include <Glacier/Render/ZRD3DStaticIB.h>
@@ -29,38 +29,60 @@ namespace Glacier
 
     ZRenderObjectWaterPatchD3D::ZRenderObjectWaterPatchD3D(const ZPrimHandle& hPrim, ZRenderMaterialInstance* pMaterialInstance)
         : ZRenderObjectD3D(hPrim, pMaterialInstance)
-        , m_pUnknown(nullptr)
-        , m_pTempVertices(nullptr)
-        , m_lUnknown(0)
-        , m_lMode(0)
+        , m_pSourceVertices(nullptr)
+        , m_bHighQualityLighting(0)
     {
-        const auto* pHeader = static_cast<const SPrimHeaderStripWaterPatch*>(hPrim);
+        const auto* pHeader = static_cast<const SPrimObjectWaterPatch*>(hPrim);
         const uint32_t lXVerts = static_cast<uint32_t>(pHeader->m_iXSegs + 1);
         const uint32_t lZVerts = static_cast<uint32_t>(pHeader->m_iZSegs + 1);
         const uint32_t lVertices = lXVerts * lZVerts;
         const uint32_t lIndices = static_cast<uint32_t>(pHeader->m_iXSegs * pHeader->m_iZSegs * 6);
 
         auto* pVertices = static_cast<SVertexWaterPatchXenon*>(ZUniMemory::Allocate(sizeof(SVertexWaterPatchXenon) * lVertices));
-        m_pTempVertices = pVertices;
+        m_pSourceVertices = pVertices;
+        const float xStep = pHeader->m_fXSize / pHeader->m_iXSegs;
+        const float zStep = pHeader->m_fZSize / pHeader->m_iZSegs;
+        const float uStep = pHeader->m_fUScale / pHeader->m_iXSegs;
+        const float vStep = pHeader->m_fVScale / pHeader->m_iZSegs;
+        float zPos = pHeader->m_vPos.z;
+        float v = pHeader->m_fVOffset;
         for (uint32_t z = 0; z < lZVerts; ++z)
         {
+            float xPos = pHeader->m_vPos.x;
+            float u = pHeader->m_fUOffset;
             for (uint32_t x = 0; x < lXVerts; ++x)
             {
-                SVertexWaterPatchXenon& vertex = pVertices[z * lXVerts + x] = {};
-                vertex.Pos[0] = pHeader->m_vPos.x + pHeader->m_fXSize * x / pHeader->m_iXSegs;
+                SVertexWaterPatchXenon& vertex = pVertices[z * lXVerts + x];
+                vertex = {};
+                vertex.Pos[0] = xPos;
                 vertex.Pos[1] = pHeader->m_vPos.y;
-                vertex.Pos[2] = pHeader->m_vPos.z + pHeader->m_fZSize * z / pHeader->m_iZSegs;
-                vertex.Tex[0] = static_cast<float>(x) / pHeader->m_iXSegs;
-                vertex.Tex[1] = static_cast<float>(z) / pHeader->m_iZSegs;
+                vertex.Pos[2] = zPos;
+                vertex.Col = 0xFFFFFFFFu;
+                vertex.Tex[0] = u;
+                vertex.Tex[1] = v;
                 vertex.Tan[0] = 1.0f;
                 vertex.Bin[2] = 1.0f;
+                xPos += xStep;
+                u += uStep;
             }
+            zPos += zStep;
+            v += vStep;
         }
 
         m_VertexContainer.Create(lVertices, sizeof(SVertexWaterPatchXenon), ZSharedResourcesD3D::g_pInstance->m_pVertexAllocator, 0u);
-        auto* pPacked = static_cast<uint16_t*>(ZUniMemory::Allocate(sizeof(uint16_t) * (2u + lIndices)));
-        pPacked[0] = 1;
-        pPacked[1] = static_cast<uint16_t>(lIndices);
+        if (m_VertexContainer.m_lNumVertices)
+        {
+            auto* pVertexBuffer = static_cast<uint8_t*>(ZSharedResourcesD3D::g_pInstance->m_pSVB->LockedData());
+            memcpy(pVertexBuffer + m_VertexContainer.m_lVertexOffset, pVertices, sizeof(SVertexWaterPatchXenon) * lVertices);
+        }
+
+        m_IndexContainer.Create(lIndices, ZSharedResourcesD3D::g_pInstance->m_pIndexAllocator, 0u);
+        if (!m_IndexContainer.m_pSubRanges)
+            return;
+
+        auto* pIndexBuffer = static_cast<uint16_t*>(ZSharedResourcesD3D::g_pInstance->m_pSIB->LockedData());
+        ZASSERT(m_IndexContainer.m_lSubRangeCount);
+        auto* pIndices = pIndexBuffer + m_IndexContainer.m_pSubRanges[0].m_lIndexOffset;
         uint32_t i = 0;
         for (int z = 0; z < pHeader->m_iZSegs; ++z)
         {
@@ -70,35 +92,24 @@ namespace Glacier
                 const uint16_t b = static_cast<uint16_t>(a + 1);
                 const uint16_t c = static_cast<uint16_t>(a + lXVerts);
                 const uint16_t d = static_cast<uint16_t>(c + 1);
-                pPacked[2 + i++] = a; pPacked[2 + i++] = c; pPacked[2 + i++] = b;
-                pPacked[2 + i++] = b; pPacked[2 + i++] = c; pPacked[2 + i++] = d;
+                pIndices[i++] = a; pIndices[i++] = b; pIndices[i++] = c;
+                pIndices[i++] = c; pIndices[i++] = b; pIndices[i++] = d;
             }
         }
-        m_IndexContainer.Create(pPacked, ZSharedResourcesD3D::g_pInstance->m_pIndexAllocator, 0u);
-        auto* pIndexBuffer = static_cast<uint8_t*>(ZSharedResourcesD3D::g_pInstance->m_pSIB->LockedData());
-        if (pIndexBuffer && m_IndexContainer.m_pSubRanges)
-        {
-            memcpy(pIndexBuffer + m_IndexContainer.m_pSubRanges[0].m_lIndexOffset * sizeof(uint16_t), pPacked + 2, sizeof(uint16_t) * lIndices);
-        }
-        ZUniMemory::Free(pPacked);
-        auto* pVertexBuffer = static_cast<uint8_t*>(ZSharedResourcesD3D::g_pInstance->m_pSVB->LockedData());
-        if (pVertexBuffer && m_VertexContainer.m_lNumVertices)
-        {
-            memcpy(pVertexBuffer + m_VertexContainer.m_lVertexOffset, pVertices, sizeof(SVertexWaterPatchXenon) * lVertices);
-        }
-        ZUniMemory::Free(pVertices);
-        m_pTempVertices = nullptr;
+        ZASSERT(i == lIndices);
     }
 
     ZRenderObjectWaterPatchD3D::~ZRenderObjectWaterPatchD3D()
     {
-        if (m_pTempVertices) ZUniMemory::Free(m_pTempVertices);
+        // VERIFIED WITH PC AT 0x4A12E0
+        ZUniMemory::Free(m_pSourceVertices);
+        m_pSourceVertices = nullptr;
         m_VertexContainer.Release();
         m_IndexContainer.Release();
     }
 
     ZRenderObjectInstance* ZRenderObjectWaterPatchD3D::CreateInstance(ZBaseGeom* pBaseGeom)
     {
-        return ZUniMemory::New<ZRenderObjectInstanceWaterPatchD3D>(this, pBaseGeom, m_lMode);
+        return ZUniMemory::New<ZRenderObjectInstanceWaterPatchD3D>(this, pBaseGeom, m_bHighQualityLighting);
     }
 }

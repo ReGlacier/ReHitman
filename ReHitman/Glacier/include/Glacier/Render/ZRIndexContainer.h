@@ -19,6 +19,7 @@ namespace Glacier
         // methods
         ZRIndexContainer();
         void Create(const uint16_t* pPackedData, ZRX86AllocIf* pAllocator, uint32_t lFlags);
+                void Create(uint32_t lIndexCount, ZRX86AllocIf* pAllocator, uint32_t lFlags);
         void Release();
 
         // members

@@ -11,6 +11,7 @@
 #include <Glacier/GUI/Font/ZKerningFont.h>
 #include <Glacier/GUI/ZLINEOBJ.h>
 #include <BloodMoney/Game/ZHM3WeaponUpgradeControl.h>
+#include <BloodMoney/Game/ZPlaceBomb.h>
 #include <BloodMoney/Background/ZHFlow.h>
 #include <BloodMoney/Game/Items/ZHM3ItemBomb.h>
 #include <BloodMoney/Game/Items/ZHM3ItemWeaponCustom.h>
@@ -23,6 +24,42 @@
 #include <cstring>
 #include <type_traits>
 #include <vector>
+
+TEST(ZGeomFactory, PlaceBombRegistrationAndAnonymousPcSchema)
+{
+    using namespace Glacier;
+    using Hitman::ZPlaceBomb;
+    EXPECT_EQ(sizeof(ZPlaceBomb), 0x70u);
+    for (const char* alias : {"PlaceBomb", "ZGEOM_PlaceBomb"})
+    {
+        const auto* registration = ZBaseConRout::GetFactory().Find(alias);
+        ASSERT_NE(registration, nullptr);
+        EXPECT_STREQ(registration->RoutName(), "PlaceBomb");
+        EXPECT_STREQ(registration->m_szGeomName, "ZGEOM");
+        EXPECT_EQ(registration->Size(), 0x70u);
+        EXPECT_EQ(registration->RoutCases(), 32u);
+        EXPECT_EQ(registration->m_lPrio, 0);
+    }
+    EXPECT_EQ(ZPlaceBomb::Info.Name, nullptr);
+    EXPECT_EQ(ZPlaceBomb::Info.Super, &ZEventBase::Info);
+    const uintptr_t offsets[] = {0x2C, 0x48, 0x4C, 0x50, 0x54, 0x58};
+    const unsigned filters[] = {1, 1, 1, 1, 2, 2};
+    const void* tables[] = {&RTP::VirtualTables::Data_REFTAB, &RTP::VirtualTables::Data_ZGEOMREF,
+        &RTP::VirtualTables::Enum, &RTP::VirtualTables::Data_bool,
+        &RTP::VirtualTables::Data_ZAction_ptr, &RTP::VirtualTables::Data_ZGEOM_ptr};
+    auto* node = ZPlaceBomb::Info.First;
+    for (unsigned i = 0; i < 6; ++i)
+    {
+        ASSERT_NE(node, nullptr);
+        EXPECT_EQ(node->m_Name, nullptr);
+        EXPECT_EQ(node->m_Filter, filters[i]);
+        const auto* property = reinterpret_cast<RTP::ZDataProperty<uint8_t>*>(node);
+        EXPECT_EQ(reinterpret_cast<uintptr_t>(property->m_Offset), offsets[i]);
+        EXPECT_EQ(static_cast<const void*>(property->m_VirtualTable), tables[i]);
+        node = node->m_Next;
+    }
+    EXPECT_EQ(node, nullptr);
+}
 
 TEST(ZGeomFactory, GroupBoxCheckIsSeparateFromInheritedNonConstApi)
 {

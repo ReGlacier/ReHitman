@@ -4,6 +4,9 @@
 #include <Glacier/Audio/ZUpdaterRegistry.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/Geom/ZGEOM.h>
+#include <Glacier/Geom/ZCAMERA.h>
+
+#include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/Geom/ZROOM.h>
 #include <Glacier/ZSTL/LINKSORTREFTAB.h>
 #include <Glacier/ZUniMemory.h>
@@ -329,10 +332,12 @@ namespace Glacier
     int32_t ZDllSound::MemStreamBufferSize() { return 0; }
     ZROOM* ZDllSound::GetListenerRoom()
     {
-        ZGEOM* listener = GetPlayerListener();
-        if (!listener)
-            listener = GetCameraListener();
-        return listener && listener->BaseGeom() ? listener->BaseGeom()->GetOwnerRoom() : nullptr;
+        // PC 0x4C6220 resolves the free camera through two virtual room lookups.
+        auto* camera = GetCameraListener();
+        if (IsListenerFreeCam(camera))
+            return static_cast<ZROOM*>(GetCurrentRoom(GetCurrentRoom(camera)));
+        auto* player = GetPlayerListener();
+        return static_cast<ZROOM*>(GetCurrentRoom(player ? player : camera));
     }
     bool ZDllSound::RenderFrame(REFTAB32& _sources)
     {
@@ -364,7 +369,16 @@ namespace Glacier
     }
     ZGROUP* ZDllSound::GetCurrentRoom(ZGEOM* _object)
     {
-        return _object && _object->BaseGeom() ? _object->BaseGeom()->GetOwnerRoom() : nullptr;
+        // PC 0x4C85A0; camera CurrentRoom at 0x4E4880 falls back to the scene root.
+        auto* root = g_pSysInterface->m_pEngineData->m_pRoot;
+        if (!_object)
+            return root;
+        if ((_object->GetObjectId() & ZCAMERA::m_Mask) == ZCAMERA::m_Id)
+        {
+            auto* room = static_cast<ZCAMERA*>(_object)->m_pCurrentRoom;
+            return room ? room : root;
+        }
+        return _object->BaseGeom()->GetOwnerRoom();
     }
     int32_t ZDllSound::GetMemStreamPlayCursor() { return 0; }
     void ZDllSound::TransferMemStreamData(char*, int) {}

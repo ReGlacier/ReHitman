@@ -9,8 +9,14 @@
 
 namespace Hitman
 {
-    struct M00Data 
+    class ZHitman3;
+
+    struct M00Data
     {
+        // PC 0x6B4690: only TIMETYPE is constructed before the live block is cleared.
+        // The stored block must not be value-initialized.
+        M00Data() {}
+
         Glacier::ZMSGID m_msgShowTutorial;
         Glacier::ZMSGID m_msgShowHint;
         Glacier::ZMSGID m_msgKnockKnock;
@@ -41,7 +47,55 @@ namespace Hitman
     class ZHM3LevelControlM00 : public ZHM3LevelControl
     {
     public:
-        // vtbl (no changes)
+        ZHM3LevelControlM00();
+        ~ZHM3LevelControlM00() override;
+        DECLARE_ROUT_CLASS(ZHM3LevelControlM00);
+        static const Glacier::RTP::ZPropertyInfo& Properties();
+        const Glacier::RTP::ZPropertyInfo& GetProperties() const override;
+        void Init() override;
+        void Init2() override;
+        int Command(Glacier::ZMSGID command, Glacier::ZDATA data) override;
+        void FrameUpdate() override;
+        void MusicInit() override;
+        void MissionCompleted() override;
+        void OnHitmanChangeClothes(ZHM3HmAs* disguise, Glacier::ZGEOM* clothBundle) override;
+        void OnHitmanBreakUtilBox(Glacier::ZGEOM* utilityBox) override;
+        void OnUtilBoxRepaired(Glacier::ZGEOM* utilityBox) override;
+        bool PostLoad(Glacier::ISerializerStream& stream) override;
+        void LoadSave(Glacier::ISerializerStream& stream, bool saving) override;
+        void CharacterKilled(Glacier::ZREF actorRef) override;
+        void HitmanPickupItem(Glacier::ZItem* item) override;
+        void HitmanDropDeadBody(unsigned int actorRef, int reason) override;
+        bool CanHitmanFiberWireTarget(ZHM3Actor* actor) override;
+        void OnHitmanUnpackSniper() override;
+        void OnHitmanCloseInventory() override;
+        void OnHitmanTakeHumanShield(ZHM3Actor* actor) override;
+        void OnHitmanPlacedBomb() override;
+        void OnHitmanUseSyringeOnItem(ZHM3Item* item) override;
+        void OnHitmanPlaceItemToContainer(Glacier::ZItemContainer* container, Glacier::ZItem* item) override;
+        void OnHitmanRetrieveItemFromContainer(Glacier::ZItemContainer* container, Glacier::ZItem* item) override;
+        void OnHitmanPickupItem(Glacier::ZItem* item) override;
+        void OnHitmanPutWeaponRightHandItem(Glacier::ZItem* item) override;
+
+        void OnHitmanPickupWeapon(Glacier::ZItem* item) override;
+        void OnHitmanDisarmNPC(ZHM3Actor* actor) override;
+        void DisguiseUsed(Glacier::ZREF disguise) override;
+        void OnHitmanHideInCloset(Glacier::ZGEOM* closet) override;
+
+        void ResetBurning();
+        void ShowTutorialHint(const char* id, bool tutorial, bool suppressNotification = false);
+        void ShowTutorialSplash(const char* id, bool addToQueue, bool playSound, int osdElement);
+        void UpdateHolsterHint();
+        static ZHM3LevelControlM00* m_pInstance;
+
+        static bool HasFirearm(ZHitman3* hitman);
+        void HandleTutorialTrigger(Glacier::ZGEOM* trigger, Glacier::ZMSGID command);
+        void UpdateFirstFrameTutorials();
+        void UpdateHiddenTesters();
+        void UpdateGasolineEmitter();
+        void UpdateBurning();
+
+        // Existing data layout and inherited virtual slot order are unchanged.
         // data
         Glacier::ZPStrHash<int> m_TutorialsHintsShown;
         bool m_bSwingKingDead;
@@ -87,5 +141,18 @@ namespace Hitman
         Glacier::ZREF m_rHMPositionAfterGateCut;
     };
     RE_VERIFY_SIZE(ZHM3LevelControlM00, 0x6B8); // Verified
-    RE_VERIFY_OFFSET(ZHM3LevelControlM00, m_bSwingKingDead, 0x5f8);
+    RE_VERIFY_OFFSET(M00Data, m_bTargetStillAliveHintShow, 0x10);
+    RE_VERIFY_OFFSET(M00Data, m_tBriefingFirstTime, 0x2C);
+    RE_VERIFY_OFFSET(M00Data, m_bAddExtraAmmoToSecretTmp, 0x36);
+    RE_VERIFY_OFFSET(ZHM3LevelControlM00, m_TutorialsHintsShown, 0x5D8);
+    RE_VERIFY_OFFSET(ZHM3LevelControlM00, m_bSwingKingDead, 0x5F8);
+    RE_VERIFY_OFFSET(ZHM3LevelControlM00, m_lBurn, 0x5FC);
+    RE_VERIFY_OFFSET(ZHM3LevelControlM00, m_lBurnFireEmitters, 0x618);
+    RE_VERIFY_OFFSET(ZHM3LevelControlM00, m_lBurnSmokeEmitters, 0x634);
+    RE_VERIFY_OFFSET(ZHM3LevelControlM00, m_bBurnLawyer, 0x664);
+    RE_VERIFY_OFFSET(ZHM3LevelControlM00, m_fNewEmitTime, 0x670);
+    RE_VERIFY_OFFSET(ZHM3LevelControlM00, _p, 0x690);
+    RE_VERIFY_OFFSET(ZHM3LevelControlM00, _StoredData, 0x694);
+    RE_VERIFY_OFFSET(ZHM3LevelControlM00, m_rChemist, 0x6A0);
+    RE_VERIFY_OFFSET(ZHM3LevelControlM00, m_rHMPositionAfterGateCut, 0x6B4);
 }

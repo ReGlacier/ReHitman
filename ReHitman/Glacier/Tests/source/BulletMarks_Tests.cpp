@@ -551,7 +551,7 @@ TEST_F(BulletMarksTest, VisibilityUsesFixedPointBoundaryAndTypeFour)
     EXPECT_EQ(Marks->m_ttLastSeeableDecal.secs, 512);
     ASSERT_EQ(Visible->m_iNumSeeables, 1u);
     EXPECT_EQ(Visible->m_Seeables[0].wDecalType, 4u);
-    // Current ZSeeable aliases wTime with wDecalType; it cannot independently expose lifetime.
+    EXPECT_EQ(Visible->m_Seeables[0].wTime, 150);
     EXPECT_TRUE(Visible->m_Seeables[0].IsDecal());
     SysInterface().FrameTime.secs = 1023;
     Marks->CreateBulletMark(&collision, 1, 10, 0);
@@ -571,6 +571,7 @@ TEST_F(BulletMarksTest, FailedRendererStillCreatesSeeableEvenWithBloodDisabled)
     EXPECT_EQ(Marks->m_lNrActive, 0u); EXPECT_EQ(Marks->m_ttLastSeeableDecal.secs, 512);
     ASSERT_EQ(Visible->m_iNumSeeables, 1u);
     EXPECT_EQ(Visible->m_Seeables[0].wDecalType, 4u);
+    EXPECT_EQ(Visible->m_Seeables[0].wTime, 180);
     EXPECT_TRUE(Visible->m_Seeables[0].IsDecal());
 }
 

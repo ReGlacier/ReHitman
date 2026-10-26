@@ -74,7 +74,9 @@ namespace Glacier::Animation
 
                 if ((pCallback->type & 1) && pGeom && pCallback->callback)
                 {
-                    (pGeom->*pCallback->callback)(this, pCallback->sort, -1.0f, 0);
+                    // A LOOP copy keeps its payload but has a new table sort key.
+                    const float callbackFrame = m_prtCallBacks->GetSort(pRef);
+                    (pGeom->*pCallback->callback)(this, callbackFrame, -1.0f, 0);
                 }
             }
         }
@@ -126,42 +128,53 @@ namespace Glacier::Animation
 
         m_fRemCallBackFrame = frame;
 
-        RefRun run{};
-        m_prtCallBacks->RunInitNxtRef(&run);
-
-        while (auto* pRef = m_prtCallBacks->RunNxtRefPtr(&run))
+        // PC 0x58C190 consumes each due record before invoking it. Otherwise a
+        // one-shot hand action runs again after the item is already attached.
+        while (m_prtCallBacks->Count() != 0)
         {
-            auto* pCallback = reinterpret_cast<AnimationCallback*>(pRef);
+            RefRun run{};
+            m_prtCallBacks->RunInitNxtRef(&run);
 
-            if (pCallback->sort > frame)
-                return;
-
-            if (pCallback->type & 2)
+            while (auto* pRef = m_prtCallBacks->RunNxtRefPtr(&run))
             {
-                auto* pLoopedCallback = AsCallback(
-                    m_prtCallBacks->AddSort(pCallback->rGeomRef, endFrame, 0));
-                std::memcpy(pLoopedCallback, pCallback, sizeof(AnimationCallback) - sizeof(float));
-                pLoopedCallback->sort = endFrame;
-            }
+                const auto* pCallback = reinterpret_cast<const AnimationCallback*>(pRef);
+                if (m_prtCallBacks->GetSort(pRef) > frame)
+                    return;
 
-            ZGEOM* pGeom = m_pLnkObj;
-            if (pCallback->rCallReference)
-            {
-                pGeom = ZGEOM::RefToPtr(pCallback->rCallReference);
-                if (!pGeom)
-                    pGeom = m_pLnkObj;
-            }
+                // Unlinking makes the record reusable by callbacks that add records.
+                const AnimationCallback callback = *pCallback;
+                if (callback.type & CALL_LOOP)
+                {
+                    const float nextFrame = static_cast<float>(header->m_Frames) + frame - 1.0f;
+                    auto* pLoopedCallback = AsCallback(
+                        m_prtCallBacks->AddSort(callback.rGeomRef, nextFrame, 0));
+                    std::memcpy(pLoopedCallback, &callback, sizeof(AnimationCallback) - sizeof(float));
+                }
 
-            if (pGeom && pCallback->callback)
-            {
-                const bool callbackResult =
-                    (pGeom->*pCallback->callback)(this, frame, deltaframe, pCallback->rGeomRef);
-                if (!callbackResult)
-                    ZASSERT(false);
-            }
+                m_prtCallBacks->RunDelRef(&run);
 
-            if (!m_prtCallBacks)
-                return;
+                ZGEOM* pGeom = m_pLnkObj;
+                if (callback.rCallReference)
+                {
+                    pGeom = ZGEOM::RefToPtr(callback.rCallReference);
+                    if (!pGeom)
+                        pGeom = m_pLnkObj;
+                }
+
+                if (pGeom && callback.callback)
+                {
+                    const bool callbackResult =
+                        (pGeom->*callback.callback)(this, frame, deltaframe, callback.rGeomRef);
+                    if (!callbackResult)
+                    {
+                        ZASSERT(false);
+                        break;
+                    }
+                }
+
+                if (!m_prtCallBacks)
+                    return;
+            }
         }
 
         if (m_prtCallBacks->Count() == 0)

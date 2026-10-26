@@ -8,7 +8,6 @@
 
 namespace
 {
-    constexpr float kInterpolationEpsilon = 0.00012207031f;
 
     void InterpolateVector(float* result, const float* from, const float* to, float t)
     {
@@ -17,61 +16,7 @@ namespace
         result[2] = from[2] + (to[2] - from[2]) * t;
     }
 
-    void InterpolateMatrix(
-        Glacier::ZMat3x3& result,
-        const Glacier::ZMat3x3& from,
-        const Glacier::ZMat3x3& to,
-        float t)
-    {
-        if (t < kInterpolationEpsilon)
-        {
-            result = from.data;
-            return;
-        }
 
-        if (t > 1.0f - kInterpolationEpsilon)
-        {
-            result = to.data;
-            return;
-        }
-
-        if (Glacier::vdot(from.data, to.data) > 0.0f
-            && Glacier::vdot(from.data + 3, to.data + 3) > 0.0f)
-        {
-            InterpolateVector(result.data, from.data, to.data, t);
-            InterpolateVector(result.data + 3, from.data + 3, to.data + 3, t);
-            Glacier::vcross(result.data + 6, result.data + 3, result.data);
-            Glacier::vnorm(result.data + 6);
-            Glacier::vnorm(result.data + 3);
-            Glacier::vcross(result.data, result.data + 6, result.data + 3);
-            return;
-        }
-
-        const float fromLength = Glacier::vlen(from.data);
-        const float toLength = Glacier::vlen(to.data);
-        float dot = 1.0f;
-        if (fromLength >= kInterpolationEpsilon && toLength >= kInterpolationEpsilon)
-            dot = Glacier::vdot(from.data, to.data) / (fromLength * toLength);
-        dot = (std::max)(-1.0f, (std::min)(1.0f, dot));
-        Glacier::vangpul(result.data, from.data, to.data, std::acos(dot) * t);
-
-        InterpolateVector(result.data + 3, from.data + 3, to.data + 3, t);
-        if (Glacier::vnorm(result.data) < kInterpolationEpsilon
-            || Glacier::vnorm(result.data + 3) < kInterpolationEpsilon)
-        {
-            result = from.data;
-            return;
-        }
-
-        Glacier::vcross(result.data + 6, result.data + 3, result.data);
-        if (Glacier::vnorm(result.data + 6) < kInterpolationEpsilon)
-        {
-            result = from.data;
-            return;
-        }
-
-        Glacier::vcross(result.data + 3, result.data, result.data + 6);
-    }
 }
 
 namespace Hitman
@@ -89,7 +34,9 @@ namespace Hitman
         Glacier::ZMat3x3& newMat,
         Glacier::ZVector3& newPos)
     {
-        if (oldMat == newMat && oldPos == newPos)
+        if (oldPos == newPos
+            && Glacier::ZVector3(oldMat.data + 3) == Glacier::ZVector3(newMat.data + 3)
+            && Glacier::ZVector3(oldMat.data + 6) == Glacier::ZVector3(newMat.data + 6))
             return 1.0f;
 
         Glacier::ZPlayer* player = Glacier::g_pGameData->GetPlayer(0);
@@ -101,7 +48,8 @@ namespace Hitman
         player->GetCenterMatPos(playerMat, playerPos);
 
         Glacier::ZVector3 rootPos = newPos;
-        m_pBase->GetRootPoint(rootPos);
+        // newPos is already in the animated base's parent space (PC 0x5B9E10).
+        m_pBase->Parent()->GetRootPoint(rootPos);
         if (Glacier::vdist(rootPos, playerPos) > m_pCollision->Radius() + 500.0f)
             return 1.0f;
 
@@ -134,7 +82,8 @@ namespace Hitman
         }
 
         m_pCollision->GetSize(notify.m_vSize);
-        notify.m_fWeight = Glacier::vdist(notify.m_p0, notify.m_p1);
+        // PC computes the distance but leaves the notification weight at zero.
+        (void)Glacier::vdist(notify.m_p0, notify.m_p1);
 
         ZASSERT(static_cast<bool>(m_msgMoveModify));
         player->SendCommand(
@@ -146,7 +95,7 @@ namespace Hitman
             return 1.0f;
 
         InterpolateVector(newPos, oldPos, newPos, notify.m_t);
-        InterpolateMatrix(newMat, oldMat, newMat, notify.m_t);
+        Glacier::mtblend(newMat, oldMat, newMat, notify.m_t);
         return notify.m_t;
     }
 

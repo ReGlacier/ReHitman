@@ -662,24 +662,6 @@ namespace Hitman
         }
     }
 
-    // PC 0x5D6840: existing class, no new event layout or virtual declaration.
-    bool ZPlaceBomb::CanPlace()
-    {
-        if (!m_bPickupable) return false;
-        auto* hitman = Game().m_Hitman3;
-        if (m_iItemType == PLACEITEMTYPE_BOMB)
-        {
-            m_pItem = hitman->GetItemInInventory(static_cast<EHM3ItemType>(8));
-            return m_pItem && m_pItem->IsDerivedFrom<ZHM3ItemBomb>();
-        }
-        if (m_iItemType == PLACEITEMTYPE_SUITCASE)
-        {
-            m_pItem = hitman->GetLHandItem();
-            return m_pItem && m_pItem->IsDerivedFrom<ZHM3ItemContainer>()
-                && static_cast<int>(ZHM3ItemTool::GetHM3Type(m_pItem)) == 105;
-        }
-        return false;
-    }
 
     bool ZHitman3::CanOperateObject(Glacier::ZAction* action, Glacier::ZMat3x3&, Glacier::ZVector3&, bool)
     {

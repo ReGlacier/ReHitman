@@ -164,6 +164,8 @@ namespace Glacier
         TIMETYPE now = g_pSysInterface->m_fRealTime;
         uint32_t seerBudget = 20;
         uint32_t rayBudget = 5;
+        float xAxis[3] = { 1.0f, 0.0f, 0.0f };
+        float zAxis[3] = { 0.0f, 0.0f, 1.0f };
 
         while (seerBudget-- && rayBudget)
         {
@@ -183,6 +185,9 @@ namespace Glacier
             ZVector3 seerPos;
             ZVector3 seerDir;
             GetSeerPosDir(seerPos, seerDir, seer.pSeer, seer.vOffset, (seer.lFlag & 1u) != 0);
+            // PC 0x52F591: OR direction sign bits into axes retained for this frame call.
+            if (std::signbit(seerDir.x)) xAxis[0] = -1.0f;
+            if (std::signbit(seerDir.z)) zAxis[2] = -1.0f;
             const ZCellCoordinate center = m_Space.FindCell(seerPos);
             if (!center.IsValid())
             {
@@ -195,9 +200,7 @@ namespace Glacier
             ZCellCoordinate low;
             ZCellCoordinate high;
             ExcludeCellsByDistance(center, radius, low, high);
-            const float xAxis[3] = { 1.0f, 0.0f, 0.0f };
-            const float zAxis[3] = { 0.0f, 0.0f, 1.0f };
-            ExcludeCellsByAngleToAxis(seer, seerDir, const_cast<float*>(xAxis), const_cast<float*>(zAxis), center, low, high);
+            ExcludeCellsByAngleToAxis(seer, seerDir, xAxis, zAxis, center, low, high);
 
             ZCellBitmap uncheckedCells(seer.VisibleCells);
             if (g_iShowCellsForSeer >= 0 && static_cast<uint32_t>(g_iShowCellsForSeer) == m_iCurrentSeer)
@@ -225,13 +228,8 @@ namespace Glacier
                             g_DebugShowCells.Set(cell);
                         }
                         ZSpaceCell& spaceCell = m_Space.GetCell(cell);
-                        uint8_t first = 0;
-                        if (m_bResumeSeer && cell == m_cCurrentCell)
-                        {
-                            first = m_iCurrentIndex;
-                        }
-
-                        for (uint8_t index = first; index < spaceCell.GetNumSeeables(); ++index)
+                        // PC 0x52F7EF restarts the saved cell at index zero; removals can compact it between calls.
+                        for (uint8_t index = 0; index < spaceCell.GetNumSeeables(); ++index)
                         {
                             const uint8_t id = spaceCell.GetSeeableID(index);
                             ZSeeable& seeable = m_Seeables[id];
@@ -265,10 +263,42 @@ namespace Glacier
                             }
 
                             const bool sixthSense = seer.fSixthSenseRange > 0.00012207031f && distance <= seer.fSixthSenseRange;
-                            if (!sixthSense && vdot(direction, seerDir) < seer.fVisionCone)
+                            if (!sixthSense)
                             {
-                                UpdateVisible(m_iCurrentSeer, id, false, false);
-                                state.SetDeltaTime(0);
+                                bool outsideCone;
+                                // PC 0x52F98F: only vertical cone approximately 1 uses a 3D cone.
+                                if (!(std::fabs(static_cast<double>(seer.fVerticalVisionCone) - 1.0) > 0.0001220703125))
+                                {
+                                    outsideCone = vdot(direction, seerDir) < seer.fVisionCone;
+                                }
+                                else
+                                {
+                                    ZMat3x3 seerMat;
+                                    createmat(seerMat.data, seerDir, nullptr);
+                                    ZVector3 horizontal;
+                                    vmtmul(horizontal, direction, seerMat.data);
+                                    ZVector3 vertical = horizontal;
+                                    horizontal.y = 0.0f;
+                                    vnorm(horizontal);
+                                    vertical.x = 0.0f;
+                                    vnorm(vertical);
+                                    outsideCone = horizontal.z < seer.fVisionCone
+                                        || (vertical.z < seer.fVerticalVisionCone && -seer.fVerticalVisionCone < vertical.z);
+                                }
+                                if (outsideCone)
+                                {
+                                    UpdateVisible(m_iCurrentSeer, id, false, false);
+                                    state.SetDeltaTime(0);
+                                    continue;
+                                }
+                            }
+
+                            // PC 0x52FAC5: only requested, non-decal actor candidates use the callback.
+                            if ((seer.lFlag & 2u) != 0 && (m_CallbackWantedMask & seeable.type) != 0
+                                && !seeable.IsDecal()
+                                && !static_cast<ZActor*>(seer.pSeer)->WantToLookAt(
+                                    seeable.pSeeable, static_cast<uint8_t>(seeable.type)))
+                            {
                                 continue;
                             }
 
@@ -279,7 +309,8 @@ namespace Glacier
                             if (blocked)
                             {
                                 UpdateVisible(m_iCurrentSeer, id, false, false);
-                                int32_t nextDelay = static_cast<int32_t>(std::min(distance * 0.0005f, 1.0f) * 60.0f);
+                                // PC 0x52FB92 saturates at 1000, not at the linear branch's 2000-unit limit.
+                                int32_t nextDelay = static_cast<int32_t>((distance >= 1000.0f ? 1.0f : distance * 0.0005f) * 60.0f);
                                 if (seeable.type == Vision::PLAYER)
                                 {
                                     nextDelay >>= 2;
@@ -366,7 +397,7 @@ namespace Glacier
         {
             m_Seeables[id].pSeeable = pObject;
             m_Seeables[id].type = type;
-            m_Seeables[id].locator = m_Space.AddSeeable(pPos, id);
+            m_Seeables[id].locator = m_Space.AddSeeable(pPos, id, type == Vision::PLAYER);
             vcpy(m_Seeables[id].pos, pPos);
         }
         return id;
@@ -394,7 +425,7 @@ namespace Glacier
     {
         ZSeeable& seeable = m_Seeables[seeableID];
         const Locator locator = seeable.locator;
-        seeable.locator = m_Space.UpdateSeeable(seeableID, locator, pPos);
+        seeable.locator = m_Space.UpdateSeeable(seeableID, locator, pPos, seeable.type == Vision::PLAYER);
         vcpy(seeable.pos, pPos);
     }
 
@@ -828,6 +859,9 @@ namespace Glacier
         ZREF data[3] = { seeable.pSeeable->GetRef(), 0, 0 };
         if (bIsVisible)
         {
+            // PC 0x52E636: player recognition is an actor virtual gate, even for a forced update.
+            if (seeable.type == Vision::PLAYER && seer.pSeer->IsDerivedFrom<ZActor>())
+                bIsVisible = static_cast<ZActor*>(seer.pSeer)->VerifyPlayerVisible();
             if ((!state.GetVisible() && bIsVisible) || bForce)
             {
                 seer.pSeer->SendCommand(2056, data, GetGeom());

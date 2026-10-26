@@ -77,6 +77,11 @@ namespace
         using ZGROUP::ZGROUP;
         using ZGROUP::SendCommand;
         void CalcCenSize() override {}
+        void SendCommand(ZMSGID message, void* data, ZGEOM* target) override
+        {
+            EXPECT_EQ(target, nullptr);
+            SendCommand(GetRef(), message, data);
+        }
         void SendCommand(ZREF target, ZMSGID message, void* data) override
         {
             ++Commands;
@@ -93,8 +98,12 @@ namespace
                 ++DoorQueries;
                 *static_cast<int32_t*>(data) = DoorState;
             }
-            else if (message == g_pEngineData->RegisterZMsg("ForceFastCloseDoor", 0, __FILE__, __LINE__))
+            else if (message == 0x82A)
+            {
+                ASSERT_NE(data, nullptr);
+                EXPECT_EQ(*static_cast<int32_t*>(data), 0);
                 ++CloseCommands;
+            }
         }
         int Commands = 0;
         ZREF Target = 0;
@@ -142,12 +151,24 @@ namespace
             BS_Runtime::ZMaterialDescriptionDB::m_Instance = &Materials;
             EngineData().m_pGeomBuffer = ZUniMemory::New<ZGeomBuffer>(
                 sizeof(ZBaseGeom) * 16, 0x40000, 4096, 0x10000);
+            Parent = Make<ZGROUP>("elevator_parent");
+            Parent->BaseGeom()->m_vPos = {25.0f, 200.0f, -40.0f};
             Sender = Make<ElevatorSender>("elevator_sender");
+            Parent->AttachGeom(Sender, false);
             Actor = Make<ZHM3Actor>("elevator_requester");
             Actor->ZIKLNKOBJ::CreateActionDispatcher();
             Elevator = ZUniMemory::New<CElevatorHouse>();
             Elevator->InitBaseConRout(&CElevatorHouse::CElevatorHouse_Producer.m_Data);
             Elevator->m_pBaseGeom = Sender;
+            // Level loading supplies configuration before the native runtime Init.
+            Elevator->m_eElevatorType = E_NORMAL;
+            Elevator->m_fSpeed = 1.0f;
+            Elevator->m_iShortDistance = 50;
+            Elevator->m_iStartSound = 0;
+            Elevator->m_iMovingSound = 0;
+            Elevator->m_iStopSound = 0;
+            Elevator->m_rSoundEmitter = 0;
+            Elevator->Init();
             Elevator->m_dwMoveToMsg.m_Value = EngineData().RegisterZMsg("test_elevator_move", 0, __FILE__, __LINE__);
             Elevator->m_dwStopMsg.m_Value = EngineData().RegisterZMsg("test_elevator_stop", 0, __FILE__, __LINE__);
             Elevator->m_CurrentRequest.rRequester = Actor->GetRef();
@@ -231,6 +252,7 @@ namespace
         SavedDoorElevatorValue<TScenePropertyID> SavedDust{ZIKLNKOBJ::ContactDepris};
         SavedDoorElevatorValue<TAudioPropertyID> SavedContact{ZLNKWHANDS::m_MaterialProperty_SoundContact};
         SavedDoorElevatorValue<TAudioPropertyID> SavedSound{ZLNKWHANDS::m_MaterialProperty_SoundMaterial};
+        ZGROUP* Parent = nullptr;
         ElevatorSender* Sender = nullptr;
         ZHM3Actor* Actor = nullptr;
         CElevatorHouse* Elevator = nullptr;
@@ -241,6 +263,8 @@ namespace
 
 TEST_F(DoorElevatorMessages, ActorRequestConsumesExactlyTargetThenRequesterRefs)
 {
+    Elevator->DeactivateFrameUpdate();
+    ASSERT_EQ(Elevator->m_lRoutCases & 0x10u, 0u);
     Actor->m_sActorElevatorInfo.eAEState = AE_WAITING_FORELEVATOR;
     ZREF request[2] = {0x3456, Actor->GetRef()};
     EXPECT_EQ(Elevator->Command(CElevatorHouse::m_msgActorRequestElevator.m_MessageID, request), 0);
@@ -258,6 +282,8 @@ TEST_F(DoorElevatorMessages, ActorRequestConsumesExactlyTargetThenRequesterRefs)
 
 TEST_F(DoorElevatorMessages, NullTargetOnlyClearsRequestedFloorWithoutReadingRequesterOrActivating)
 {
+    Elevator->DeactivateFrameUpdate();
+    ASSERT_EQ(Elevator->m_lRoutCases & 0x10u, 0u);
     Elevator->rRequestedFloor = 77;
     Elevator->rActorRequester = 88;
     ZREF targetOnly = 0;
@@ -538,20 +564,34 @@ TEST_F(DoorElevatorMessages, MovingShowsPanelActionOnceInBothDirections)
     ZAction action;
     action.m_bIsMaster = false;
     Elevator->m_fSpeed = 1.0f;
-    SysInterface().DeltaFrameTime = 0.25f;
-    for (auto state : {ES_MOVING_UP, ES_MOVING_DOWN})
+    SysInterface().DeltaFrameTime = 0.125f;
+    // PC step is 1.25: near movement is 3.75, far movement is 12.5.
+    struct MovementCase { int ShortDistance; float Displacement; };
+    for (const auto movement : {MovementCase{100, 3.75f}, MovementCase{50, 12.5f}})
     {
-        action.m_lActionControl = 0xA1;
-        Elevator->m_rHiddenPanelAction = action.GetRef();
-        Elevator->m_eState = state;
-        Elevator->m_vDestination.y = state == ES_MOVING_UP ? 100.0f : -100.0f;
-        Elevator->FrameUpdate();
-        EXPECT_EQ(action.m_lActionControl, 0xA0u);
-        EXPECT_EQ(Elevator->m_rHiddenPanelAction, 0u);
-        EXPECT_FLOAT_EQ(Elevator->m_fDeltaY, state == ES_MOVING_UP ? 2.5f : -2.5f);
-        action.Hide();
-        Elevator->FrameUpdate();
-        EXPECT_EQ(action.m_lActionControl, 0xA1u);
+        SCOPED_TRACE(movement.ShortDistance);
+        Elevator->m_iShortDistance = movement.ShortDistance;
+        for (auto state : {ES_MOVING_UP, ES_MOVING_DOWN})
+        {
+            SCOPED_TRACE(state);
+            Sender->BaseGeom()->m_vPos.Reset();
+            const float direction = state == ES_MOVING_UP ? 1.0f : -1.0f;
+            action.m_lActionControl = 0xA1;
+            Elevator->m_rHiddenPanelAction = action.GetRef();
+            Elevator->m_eState = state;
+            Elevator->m_vDestination = {0.0f, direction * 75.0f, 0.0f};
+            Elevator->FrameUpdate();
+            EXPECT_EQ(action.m_lActionControl, 0xA0u);
+            EXPECT_EQ(Elevator->m_rHiddenPanelAction, 0u);
+            EXPECT_EQ(Elevator->m_eState, state);
+            EXPECT_FLOAT_EQ(Elevator->m_fDeltaY, direction * movement.Displacement);
+            EXPECT_FLOAT_EQ(Sender->BaseGeom()->m_vPos.y, direction * movement.Displacement);
+            action.Hide();
+            Elevator->FrameUpdate();
+            EXPECT_EQ(action.m_lActionControl, 0xA1u);
+            EXPECT_EQ(Elevator->m_eState, state);
+            EXPECT_FLOAT_EQ(Elevator->m_fDeltaY, direction * movement.Displacement);
+        }
     }
 }
 
@@ -559,6 +599,7 @@ TEST_F(DoorElevatorMessages, ArrivalWaitAndRequestDequeueFollowPCStoppedOrdering
 {
     Actor->m_sActorElevatorInfo.eAEState = AE_WAITING_FORELEVATOR;
     auto* nextFloor = Make<ZGROUP>("next_floor");
+    Parent->AttachGeom(nextFloor, false);
     nextFloor->BaseGeom()->m_vPos.y = 100.0f;
     Elevator->m_ReqManager.PlaceActorRequest(Actor->GetRef(), nextFloor->GetRef());
     Elevator->m_rMoveToLocation = 0x1234;

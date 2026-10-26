@@ -790,7 +790,9 @@ namespace Glacier
 
         StopAndSetMusicFlags();
 
-        g_pEngineData->GetSceneCom()->SetVal("TraningInfoDialog", 0u, CCOM_TYPE_REF);
+        int dialogSoundRef = 0;
+        g_pEngineData->GetSceneCom()->GetVal("TraningInfoDialog", &dialogSoundRef);
+        ZSoundObject::DestroyAndRelease(g_pEngineData->SRefToPtr(static_cast<SREF>(dialogSoundRef)));
 
         IWindowInterface* pTopWindow = m_iNumOfWindows > 0 ? m_apWindowStack[m_iNumOfWindows - 1] : nullptr;
         EMenuLayer eLayer = pWindow->IsTRC() ? ETRC : (pWindow->IsDialog() ? EDIALOG : EMENU);
@@ -860,8 +862,7 @@ namespace Glacier
 
             iRef = 0;
             pSC->GetVal("TraningInfoAmbient", &iRef);
-            pG = ZGEOM::RefToPtr(static_cast<ZREF>(iRef));
-            if (pG && (pS = static_cast<ZSNDOBJ*>(pG)->GetSoundObject()))
+            if ((pS = g_pEngineData->SRefToPtr(static_cast<SREF>(iRef))))
                 pS->SetActive(true);
 
             iRef = 0;
@@ -872,8 +873,7 @@ namespace Glacier
 
             iRef = 0;
             pSC->GetVal("MissionBriefing", &iRef);
-            pG = ZGEOM::RefToPtr(static_cast<ZREF>(iRef));
-            if (pG && (pS = static_cast<ZSNDOBJ*>(pG)->GetSoundObject()))
+            if ((pS = g_pEngineData->SRefToPtr(static_cast<SREF>(iRef))))
                 pS->SetActive(true);
         }
 
@@ -1062,9 +1062,7 @@ namespace Glacier
             CCom* pSceneCom = g_pEngineData->GetSceneCom();
             int iRef = 0;
             pSceneCom->GetVal("TraningInfoAmbient", &iRef);
-            ZGEOM* pGeom = ZGEOM::RefToPtr(static_cast<ZREF>(iRef));
-            if (pGeom)
-                static_cast<ZSNDOBJ*>(pGeom)->GetSoundObject()->SetActive(false);
+            ZSoundObject::DestroyAndRelease(g_pEngineData->SRefToPtr(static_cast<SREF>(iRef)));
 
             if (m_pBackgroundCam)
                 m_pBackgroundCam->DeactivateCam();

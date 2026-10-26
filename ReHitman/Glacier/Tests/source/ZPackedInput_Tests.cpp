@@ -2,6 +2,7 @@
 #include <Glacier/Serializer/ZSerializerVisitor.h>
 #include <Glacier/ResourceCollection.h>
 #include <Glacier/EventBase/ZEventBuffer.h>
+#include <Glacier/EventBase/PostFilter.h>
 #include <Glacier/ZAction.h>
 #include <BloodMoney/Game/CMapText.h>
 #include <Tests/EngineFixture.h>
@@ -254,6 +255,79 @@ TEST_F(ActionPackedInputTest, LoadsPcLevelActionNameAndVisibilityBeforeEnum)
         }
     }
     EXPECT_EQ(locale.Lookups, 4);
+}
+
+TEST_F(ActionPackedInputTest, LoadsPcPostFilterBoxFloatArrayBeforeNameAndPriority)
+{
+    for (const auto type : {ISerializerStream::TYPE_LevelFile, ISerializerStream::TYPE_LevelFileRelease})
+    {
+        std::vector<char> bytes;
+        static constexpr char signature[] = "IOPacked v0.1";
+        bytes.insert(bytes.end(), std::begin(signature), std::end(signature));
+        Append<uint8_t>(bytes, 0);
+        Append<uint32_t>(bytes, type);
+        Append<uint32_t>(bytes, ISerializerStream::CONTENT_LevelFile);
+        static constexpr char words[] = "\0BoxPalette\0CAMERAEFFECT";
+        Append<uint32_t>(bytes, 2);
+        Append<uint32_t>(bytes, sizeof(words));
+        bytes.insert(bytes.end(), std::begin(words), std::end(words));
+        Append<uint32_t>(bytes, 0); // Object count.
+        const auto field = [&](ZPackedStream::ETag tag, const auto& value)
+        {
+            if (type & ISerializerStream::TYPE_Tags)
+                Append<uint8_t>(bytes, static_cast<uint8_t>(tag));
+            Append(bytes, value);
+        };
+        // Independent PC wire order from 0x80D96C, not generated from Info.
+        field(ZPackedStream::TAG_String, 0u);
+        field(ZPackedStream::TAG_String, 0u);
+        if (type & ISerializerStream::TYPE_Tags)
+        {
+            Append<uint8_t>(bytes, ZPackedStream::TAG_Array);
+            Append<uint32_t>(bytes, 3);
+        }
+        for (float value : {1.25f, 2.5f, 3.75f})
+            field(ZPackedStream::TAG_Float32, value);
+        if (type & ISerializerStream::TYPE_Tags)
+            Append<uint8_t>(bytes, ZPackedStream::TAG_EndArray);
+        field(ZPackedStream::TAG_String, 1u);
+        field(ZPackedStream::TAG_Enum,
+            (type & ISerializerStream::TYPE_StringEnums) ? 2u : 3u);
+        for (uint8_t value : {1, 0, 1, 0, 1, 0, 1, 0})
+            field(ZPackedStream::TAG_Bool, value);
+        field(ZPackedStream::TAG_Int32, -1);
+        const auto endOfProperties = bytes.size();
+        field(ZPackedStream::TAG_Int32, 0x12345678);
+
+        MemoryPackedInputStream raw(std::move(bytes));
+        ZPackedInput input(&raw);
+        ZPostFilterBoxEvent event;
+        auto info = event.GetProperties();
+        info.Super = nullptr; // Only this event's own properties, no PostLoad.
+        RTP::LoadSerializable(&event, &info, input);
+        EXPECT_EQ(event.m_rPostFilter2, 0u);
+        EXPECT_EQ(event.m_rReferenceObject2, 0u);
+        EXPECT_FLOAT_EQ(event.m_BoxParameters[0], 1.25f);
+        EXPECT_FLOAT_EQ(event.m_BoxParameters[1], 2.5f);
+        EXPECT_FLOAT_EQ(event.m_BoxParameters[2], 3.75f);
+        EXPECT_STREQ(event.m_rPostfilterName.c_str(), "BoxPalette");
+        EXPECT_EQ(event.m_ePriority, CAMERAEFFECT);
+        EXPECT_TRUE(event.m_bBuf1Enabled);
+        EXPECT_FALSE(event.m_bBuf2Enabled);
+        EXPECT_TRUE(event.m_bZEnabled);
+        EXPECT_FALSE(event.m_bLastEnabled);
+        EXPECT_TRUE(event.m_bFinishEnabled);
+        EXPECT_FALSE(event.m_bOffsetEnabled);
+        EXPECT_TRUE(event.m_bNoiseEnabled);
+        EXPECT_FALSE(event.m_bBloomEnabled);
+        EXPECT_EQ(event.m_lDefaultPalette, -1);
+        EXPECT_EQ(raw.Offset, endOfProperties);
+        int32_t sentinel = 0;
+        input.Exchange(ZToken::Void, sentinel);
+        EXPECT_EQ(sentinel, 0x12345678);
+        EXPECT_EQ(raw.Offset, raw.Bytes.size());
+        input.End();
+    }
 }
 
 TEST_F(ActionPackedInputTest, VisiblePropertyOnlySetsHideBit)

@@ -17,6 +17,7 @@
 #include <Glacier/EventBase/PostFilter.h>
 #include <Glacier/EventBase/ZEventBuffer.h>
 #include <Glacier/Geom/ZCAMERA.h>
+#include <Glacier/GameBase/ZFightController.h>
 #include <Glacier/Geom/ZGeomBuffer.h>
 #include <Glacier/Geom/ZGeomEventList.h>
 #include <Glacier/GUI/ZWINDOWS.h>
@@ -25,6 +26,7 @@
 #include <Glacier/Items/ZItemWeapon.h>
 #include <Glacier/Items/ZItemTemplateWeapon.h>
 #include <Glacier/Materials/BS_Runtime.h>
+#include <Glacier/Physics/CRagdoll2.h>
 #include <Glacier/Render/Draw/ZRenderDraw.h>
 #include <Glacier/Render/PostFilter/ZPostFilter.h>
 #include <Glacier/Render/View/ZRenderViewBase.h>
@@ -34,6 +36,8 @@
 #include <Glacier/ZUniMemory.h>
 #include <Tests/EngineFixture.h>
 #include <cstddef>
+#include <cstring>
+#include <cmath>
 #include <limits>
 #include <stdexcept>
 #include <type_traits>
@@ -76,6 +80,53 @@ namespace
     RE_VERIFY_OFFSET(ZHitman3, m_fHitpointsMax, 0xFA8);
     RE_VERIFY_OFFSET(ZHitman3, m_fAdrenalineHitpoints, 0xFAC);
     RE_VERIFY_OFFSET(ZHitman3, m_fAdrenalineTimer, 0xFB0);
+
+    void ExpectEmptyRagdollCollisionInfo(const SRagdollCollisionInfo& info)
+    {
+        const auto* bytes = reinterpret_cast<const unsigned char*>(&info);
+        EXPECT_EQ(bytes[offsetof(SRagdollCollisionInfo, bCollision)], 0u);
+        EXPECT_EQ(bytes[offsetof(SRagdollCollisionInfo, bInWater)], 0u);
+        EXPECT_EQ(info.rWaterBox, 0u);
+        EXPECT_EQ(bytes[offsetof(SRagdollCollisionInfo, bWaterImpact)], 0u);
+        EXPECT_EQ(info.nCollides, 0u);
+        for (const auto& part : info.sPartColi)
+        {
+            const auto* partBytes = reinterpret_cast<const unsigned char*>(&part);
+            EXPECT_EQ(partBytes[offsetof(SRagdollCollisionInfo::SPartColi, bCollision)], 0u);
+            EXPECT_EQ(partBytes[offsetof(SRagdollCollisionInfo::SPartColi, bImpact)], 0u);
+            EXPECT_EQ(part.rGeom, 0u);
+        }
+    }
+
+    TEST(RagdollCollisionInitialization, DefaultConstructionClearsPCFlagsAndReferencesOnReusedStorage)
+    {
+        // PC 0x5708D0; do not rely on value-initialization or zero-filled pages.
+        struct DefaultHistory
+        {
+            DefaultHistory() {}
+            SRagdollCollisionInfo Info;
+        };
+        alignas(DefaultHistory) unsigned char storage[sizeof(DefaultHistory)];
+        std::memset(storage, 0xA5, sizeof(storage));
+        auto* history = znew_placement(reinterpret_cast<DefaultHistory*>(storage));
+        ExpectEmptyRagdollCollisionInfo(history->Info);
+        history->~DefaultHistory();
+    }
+
+    TEST(RagdollCollisionInitialization, BothRagdollModesInitializeEmbeddedCollisionHistory)
+    {
+        // Captured M13 old water REF 0x6F6C6609 was read before the first Move.
+        for (const bool ragdollMode : {false, true})
+        {
+            alignas(CRagdoll2) unsigned char storage[sizeof(CRagdoll2)];
+            std::memset(storage, 0xA5, sizeof(storage));
+            auto* ragdoll = znew_placement(reinterpret_cast<CRagdoll2*>(storage), ragdollMode);
+            ExpectEmptyRagdollCollisionInfo(ragdoll->m_ColiInfo);
+            EXPECT_FALSE(ragdoll->IsActive());
+            EXPECT_EQ(ragdoll->IsRagdoll(), ragdollMode);
+            ragdoll->~CRagdoll2();
+        }
+    }
 
     template <typename T>
     struct RecoverySavedValue
@@ -224,6 +275,22 @@ namespace
             ++Commands;
             LastCommand = message;
         }
+        float GetWeaponStrength() override
+        {
+            if (!ProbeCombatStrength)
+                return ZHM3Actor::GetWeaponStrength();
+            CombatCalls.push_back(1);
+            return CombatWeaponStrength;
+        }
+        float GetHealth() const override
+        {
+            if (ProbeCombatStrength)
+                CombatCalls.push_back(2);
+            return ZHM3Actor::GetHealth();
+        }
+        bool ProbeCombatStrength = false;
+        float CombatWeaponStrength = 0;
+        mutable stlp::vector<int> CombatCalls;
         int RagdollCalls = 0;
         int CameraEnterCalls = 0;
         int Commands = 0;
@@ -705,6 +772,111 @@ namespace
         Hero->TakeDamage(5.0f, nullptr, nullptr, 1, false);
         EXPECT_EQ(Hero->m_CurrentStatus & 0x400u, 0x400u);
         EXPECT_EQ(Hero->DragCalls, 0);
+    }
+
+    TEST_F(RH4DamageRecovery, ActorCombatStrengthClampsHealthRatherThanWeaponAndQueriesWeaponFirst)
+    {
+        auto* actor = MakeDamageActor();
+        actor->ProbeCombatStrength = true;
+        actor->CombatWeaponStrength = 30;
+        actor->InitializeHitpoints(100);
+        struct Case { float Hitpoints; float Strength; };
+        for (const auto test : {Case{-1300, 0}, Case{-1, 0}, Case{0, 0},
+             Case{50, 15}, Case{100, 30}, Case{200, 60}})
+        {
+            actor->SetHitpoints(test.Hitpoints);
+            actor->CombatCalls.clear();
+            EXPECT_FLOAT_EQ(actor->GetCombatStrength(), test.Strength);
+            ASSERT_EQ(actor->CombatCalls.size(), 2u);
+            EXPECT_EQ(actor->CombatCalls[0], 1);
+            EXPECT_EQ(actor->CombatCalls[1], 2);
+            EXPECT_FLOAT_EQ(actor->GetHitpoints(), test.Hitpoints);
+        }
+        actor->SetHitpoints(50);
+        actor->CombatWeaponStrength = -30;
+        EXPECT_FLOAT_EQ(actor->GetCombatStrength(), -15);
+        actor->CombatWeaponStrength = 30;
+        actor->SetHitpoints(std::numeric_limits<float>::quiet_NaN());
+        EXPECT_TRUE(std::isnan(actor->GetCombatStrength()));
+        actor->InitializeHitpoints(std::numeric_limits<float>::quiet_NaN());
+        EXPECT_TRUE(std::isnan(actor->GetHealth()));
+        EXPECT_TRUE(std::isnan(actor->GetCombatStrength()));
+    }
+
+    TEST_F(RH4DamageRecovery, FightBalanceAcceptsLiveM13ActorWhoseHitpointsDroppedBelowZero)
+    {
+        struct ScopedFight
+        {
+            ScopedFight() : Controller(ZUniMemory::New<ZFightController>())
+            {
+                Controller->InitBaseConRout(&ZFightController::ZFightController_Producer.m_Data);
+            }
+            ~ScopedFight() { ZUniMemory::Delete(Controller); }
+            ZFightController* Controller;
+        } fight;
+        auto* first = MakeDamageActor();
+        auto* overkilled = MakeDamageActor();
+        auto* third = MakeDamageActor();
+        auto* target = MakeDamageActor();
+        struct Case { ActorDamageReceiver* Actor; float StartingHP; float HP; float WeaponStrength; };
+        const Case cases[]{{first, 20, 20, 8.333333f}, {overkilled, 20, -980, 8.333333f},
+            {third, 80, 80, 10}, {target, 100, 100, 10}};
+        for (const auto test : cases)
+        {
+            test.Actor->InitializeHitpoints(test.StartingHP);
+            test.Actor->SetHitpoints(test.HP);
+            test.Actor->m_ActorState = ZActor::ACTORSTATE_AWAKE;
+            test.Actor->ProbeCombatStrength = true;
+            test.Actor->CombatWeaponStrength = test.WeaponStrength;
+        }
+        for (auto* actor : {first, overkilled, third})
+            fight.Controller->AddActor(actor->GetRef(), 1, ZFightController::ENGAGED, target->GetRef());
+        fight.Controller->m_eCurrentAttackStyle = eAttackStyle_NORMAL;
+        SysInterface().FrameTime.secs = 0; // Keep the assistance timer out of this regression.
+        EXPECT_FLOAT_EQ(overkilled->GetCombatStrength(), 0);
+        EXPECT_FLOAT_EQ(fight.Controller->GetAttackerStrength(target->GetRef()), 18.333333f);
+        EXPECT_FLOAT_EQ(fight.Controller->GetTotalStrength(target->GetRef()), 18.333333f);
+        eAttackStyle result = eAttackStyle_RETREAT;
+        ASSERT_NO_THROW(result = fight.Controller->BalanceCombatStrength(first->GetRef(), 1, target->GetRef()));
+        EXPECT_EQ(result, eAttackStyle_NORMAL);
+        EXPECT_FLOAT_EQ(overkilled->GetHitpoints(), -980);
+        EXPECT_EQ(overkilled->m_ActorState, ZActor::ACTORSTATE_AWAKE);
+    }
+
+    TEST_F(RH4DamageRecovery, ActorScriptDeathFlagUsesFrameUpdateStorageNotDoorFlags)
+    {
+        // PC 0x6A5010 writes +0x9D8; 0x63E1C0 consumes bit 2 there.
+        auto* actor = MakeDamageActor();
+        const uint32_t doorDirection = 0x12345679u;
+        actor->m_DoorDirectionFlags = doorDirection;
+        actor->m_LoadSaveMask = 0xA501u;
+        actor->m_HitmanInfo.m_bPreFrameUpdateDie = true;
+        EXPECT_EQ(actor->m_LoadSaveMask, 0xA505u);
+        EXPECT_EQ(actor->m_DoorDirectionFlags, doorDirection);
+
+        actor->m_LoadSaveMask &= ~4u;
+        EXPECT_FALSE(actor->m_HitmanInfo.m_bPreFrameUpdateDie);
+        EXPECT_EQ(actor->m_LoadSaveMask, 0xA501u);
+        EXPECT_EQ(actor->m_DoorDirectionFlags, doorDirection);
+    }
+
+    TEST_F(RH4DamageRecovery, ActorHitpointsInitSetAndTakeMatchPC)
+    {
+        // PC 0x6322E0/0x632300/0x633680: the virtuals used by the SI wrappers.
+        auto* actor = MakeDamageActor();
+        const auto state = actor->m_ActorState;
+        actor->InitializeHitpoints(100.0f);
+        EXPECT_FLOAT_EQ(actor->m_fStartingHitpoints, 100.0f);
+        EXPECT_FLOAT_EQ(actor->GetHitpoints(), 100.0f);
+        actor->SetHitpoints(12.5f);
+        EXPECT_FLOAT_EQ(actor->m_fStartingHitpoints, 100.0f);
+        EXPECT_FLOAT_EQ(actor->GetHealth(), 0.125f);
+        EXPECT_FLOAT_EQ(actor->TakeDamage(20.0f), -7.5f);
+        EXPECT_FLOAT_EQ(actor->GetHitpoints(), -7.5f);
+        // Native TakeDamage only subtracts: no clamp or direct death transition.
+        EXPECT_EQ(actor->m_ActorState, state);
+        EXPECT_FLOAT_EQ(actor->TakeDamage(-10.0f), 2.5f);
+        EXPECT_FLOAT_EQ(actor->m_fStartingHitpoints, 100.0f);
     }
 
     TEST_F(RH4DamageRecovery, ActorConstructorAppliesPCInitializeDefaults)

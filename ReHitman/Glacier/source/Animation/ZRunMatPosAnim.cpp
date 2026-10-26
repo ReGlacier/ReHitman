@@ -72,10 +72,7 @@ namespace Glacier
         SetFrameEnd(-1);
     }
 
-    // PC 0x4382C0 / PS2 0x14B650. Runs the mat/pos animation for the given time: computes the
-    // current frame from the elapsed time and fps, depacks the pos (V3) + quat (Q4) keys and
-    // writes the world matrix into pMatrix, the position into pPos. Returns the next/looping
-    // frame or -1.0 when the anim has ended.
+    // PC 0x4382C0. Returns the normalized key position, or -1.0 when playback ends.
     float ZRunMatPosAnim::Run(TIMETYPE t, float* pMatrix, float* pPos, float fMaxKeyDist)
     {
         (void)fMaxKeyDist;
@@ -104,62 +101,31 @@ namespace Glacier
         if (lElapsedTicks < 0)
             lElapsedTicks = 0;
 
-        const float fElapsed = static_cast<float>(lElapsedTicks) * TIMETYPE::kInvTPS;
-        float fFrame = fElapsed * m_fFPS + m_fFrameStart;
-        if (bReversed)
-            fFrame = -fElapsed * m_fFPS + m_fFrameStart;
+        // PC truncates FPS before multiplying raw TIMETYPE ticks, not afterwards.
+        const int lFPS = static_cast<int>(m_fFPS);
+        const int lFrameTicks = bReversed
+            ? static_cast<int>(static_cast<double>(m_fFrameStart) * 1024.0) - lFPS * lElapsedTicks
+            : lFPS * lElapsedTicks - static_cast<int>(static_cast<double>(m_fFrameStart) * -1024.0);
+        const double fEndTicks = static_cast<double>(m_fFrameEnd) * 1024.0;
+        const bool bEnded = !m_bLoop
+            && (bReversed ? lFrameTicks <= fEndTicks : lFrameTicks >= fEndTicks);
 
-        const int lFrameTicks = static_cast<int>(fFrame * 1024.0f);
-
-        float fResult = 0.0f;
-        bool bEnded = false;
-        if ((m_bLoop || fFrame * 1024.0f > static_cast<float>(lFrameTicks) || bReversed)
-            && (m_bLoop || static_cast<float>(lFrameTicks) > fFrame * 1024.0f || !bReversed))
+        double fFrame = m_fFrameEnd;
+        if (!bEnded)
         {
-        }
-        if (m_bLoop)
-        {
+            double fRelativeFrame = 0.0;
             if (m_fFrameEnd != m_fFrameStart)
             {
-                const int lRangeTicks = static_cast<int>(m_fFrameEnd - m_fFrameStart) << 10;
-                int lRel = lFrameTicks - static_cast<int>(m_fFrameStart * 1024.0f);
-                lRel %= lRangeTicks;
-                fResult = static_cast<float>(lRel) * 0.0009765625f + m_fFrameStart;
+                const int lRangeTicks = static_cast<int>(static_cast<double>(m_fFrameEnd) - m_fFrameStart) * 1024;
+                const int lRelativeTicks = lFrameTicks
+                    - static_cast<int>(static_cast<double>(m_fFrameStart) * 1024.0);
+                fRelativeFrame = static_cast<double>(lRelativeTicks % lRangeTicks) * 0.0009765625;
             }
-            else
-            {
-                fResult = m_fFrameStart;
-            }
-        }
-        else
-        {
-            if (bReversed)
-            {
-                if (fFrame > m_fFrameStart)
-                    fResult = m_fFrameStart;
-                else if (fFrame < m_fFrameEnd)
-                {
-                    fResult = m_fFrameEnd;
-                    bEnded = true;
-                }
-                else
-                    fResult = fFrame;
-            }
-            else if (fFrame > m_fFrameEnd)
-            {
-                fResult = m_fFrameEnd;
-                bEnded = true;
-            }
-            else if (fFrame < m_fFrameStart)
-                fResult = m_fFrameStart;
-            else
-                fResult = fFrame;
+            fFrame = fRelativeFrame + m_fFrameStart;
         }
 
-        // Normalized animation position within the key block.
-        float fKeyPos = 0.0f;
-        if (pData[3] != 0)
-            fKeyPos = (fResult - static_cast<float>(pData[1])) / static_cast<float>(pData[3]);
+        // Keep the subtraction/division unrounded until the float key-position store.
+        float fKeyPos = static_cast<float>((fFrame - pData[1]) / pData[3]);
         if (fKeyPos > static_cast<float>(lNrFrames - 1))
             fKeyPos = static_cast<float>(lNrFrames - 1);
 
@@ -176,7 +142,7 @@ namespace Glacier
 
         if (bEnded)
             return -1.0f;
-        return m_bLoop ? m_fFrameStart : fResult;
+        return fKeyPos;
     }
 
     float ZRunMatPosAnim::FPS() const
@@ -194,14 +160,11 @@ namespace Glacier
         return m_fFrameEnd;
     }
 
-    // PS2 0x14B590. Returns the last key frame of the chunk (data[2]).
     float ZRunMatPosAnim::GetAnimEndTime() const
     {
+        // VERIFIED WITH PC AT 0x438280
         if (!m_pChunkFile)
-        {
-            ZASSERT(false); // PS2: printf("ERROR: ZRunMatPosAnim::GetAnimEndTime Tried to used matpos chunk=0")
             return 0.0f;
-        }
 
         return static_cast<float>(reinterpret_cast<const int*>(m_pChunkFile->Data())[2]);
     }

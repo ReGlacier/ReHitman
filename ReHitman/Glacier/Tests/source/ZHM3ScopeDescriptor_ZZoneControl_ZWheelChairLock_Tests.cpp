@@ -4,6 +4,7 @@
 #include <BloodMoney/Game/ZHM3Actor.h>
 #include <BloodMoney/Game/ZHM3Boid.h>
 #include <Glacier/GameBase/ZCheckVisible.h>
+#include <Glacier/Debug/ZDebugInt.h>
 #include <BloodMoney/Game/ZHM3GameData.h>
 #include <BloodMoney/Game/LevelControls/ZHM3LevelControl.h>
 #include <BloodMoney/Game/UI/ZHM3MenuElements.h>
@@ -174,6 +175,48 @@ namespace
         ZPackedInput* ExpectedStream = nullptr;
         const char* ExpectedTemplates = nullptr;
         const char* ExpectedVariations = nullptr;
+    };
+
+    class ActorVisibilityGateProbe final : public ZHM3Actor
+    {
+    public:
+        using ZHM3Actor::ZHM3Actor;
+        bool VerifyPlayerVisible() override { ++VerificationCalls; return RecognizesPlayer; }
+        bool WantToLookAt(ZGEOM* object, uint8_t type) override
+        {
+            ++CallbackCalls;
+            CallbackObject = object;
+            CallbackType = type;
+            return AcceptsCandidate;
+        }
+        void SendCommand(ZMSGID message, void* data, ZGEOM* sender) override
+        {
+            LastSender = sender;
+            LastObject = static_cast<ZREF*>(data)[0];
+            if (message == 2056) ++VisibleMessages;
+            else if (message == 2057) ++InvisibleMessages;
+            else ADD_FAILURE() << "Unexpected visibility message " << message;
+        }
+        bool RecognizesPlayer = true;
+        bool AcceptsCandidate = true;
+        unsigned VerificationCalls = 0, CallbackCalls = 0;
+        unsigned VisibleMessages = 0, InvisibleMessages = 0;
+        ZGEOM* CallbackObject = nullptr;
+        ZGEOM* LastSender = nullptr;
+        ZREF LastObject = 0;
+        uint8_t CallbackType = 0;
+    };
+
+    class ActorVisibilityRoom final : public ZROOM
+    {
+    public:
+        using ZROOM::ZROOM;
+        bool ChkLineColi(COLI*, eGlobalTreeType, int32_t, int32_t, bool, bool) override
+        {
+            ++LineChecks;
+            return false;
+        }
+        unsigned LineChecks = 0;
     };
 
     class ScopedActorVisibility
@@ -634,8 +677,18 @@ namespace
             boid.m_Mask = 0;
             ZVector3 target = wanted * 2000.0f;
             ZVector3 normal;
+            // PC 0x585670 shifts [1] into active [0], then fills queued [1].
+            boid.SetTarget(target, normal, 10000.0f, true);
             boid.SetTarget(target, normal, 10000.0f, true);
             boid.SetMode(eFollowPath);
+            ASSERT_EQ(boid.m_Targets[0].m_vPos, target);
+            ASSERT_EQ(boid.m_Targets[1].m_vPos, target);
+            float currentSpeed, distance, nextSpeed;
+            ZVector2 currentDirection, wantedDirection, nextDirection;
+            boid.GetLocomotionInfo(currentSpeed, &currentDirection.x, &wantedDirection.x,
+                distance, nextSpeed, &nextDirection.x);
+            ASSERT_FLOAT_EQ(wantedDirection.x, wanted.x);
+            ASSERT_FLOAT_EQ(wantedDirection.y, wanted.z);
             actor.RootPosition.Reset();
         }
         void CheckFollowPathTakeControl(int16_t previousQueue, bool startReached,
@@ -1092,6 +1145,126 @@ TEST_F(ScopeZoneWheelTest, ActorPostLoadInitializesPackedTemplateNamesWithoutSce
     EXPECT_EQ(handle.iIndex, 5);
     EXPECT_EQ(input.Tokens, 0);
     EXPECT_TRUE(input.Types.empty());
+}
+
+TEST_F(ScopeZoneWheelTest, ActorPlayerRecognitionControlsVisibleBitAndForcedNotifications)
+{
+    ScopedActorVisibility scope;
+    auto* room = Geom<ZROOM>("recognition room");
+    room->AttachEvent(*scope.Visibility);
+    auto* actor = Geom<ActorVisibilityGateProbe>("recognition actor");
+    auto* player = Geom<ZGROUP>("recognition target");
+    ZVector3 position(0.0f);
+    const auto id = scope.Visibility->AddSeeable(player, position, Vision::PLAYER);
+    const auto index = scope.Visibility->AddSeer(actor, Vision::PLAYER);
+    const int32_t previousInvisible = g_lInvisible.m_iValue;
+    g_lInvisible.m_iValue = 0;
+    auto& state = scope.Visibility->m_Seers[index].Objects[id];
+    state.SetDeltaTime(37);
+    actor->RecognizesPlayer = false;
+
+    scope.Visibility->UpdateVisible(index, id, true, false);
+    EXPECT_EQ(actor->VerificationCalls, 1u);
+    EXPECT_FALSE(state.GetVisible());
+    EXPECT_EQ(actor->VisibleMessages, 0u);
+    EXPECT_EQ(state.GetDeltaTime(), 37);
+
+    // Force sends the packet even if recognition fails, without forcing the stored bit.
+    scope.Visibility->UpdateVisible(index, id, true, true);
+    EXPECT_EQ(actor->VerificationCalls, 2u);
+    EXPECT_FALSE(state.GetVisible());
+    EXPECT_EQ(actor->VisibleMessages, 1u);
+    EXPECT_EQ(actor->LastObject, player->GetRef());
+    EXPECT_EQ(actor->LastSender, room);
+
+    actor->RecognizesPlayer = true;
+    scope.Visibility->UpdateVisible(index, id, true, false);
+    EXPECT_TRUE(state.GetVisible());
+    EXPECT_EQ(actor->VisibleMessages, 2u);
+    scope.Visibility->UpdateVisible(index, id, true, false);
+    EXPECT_EQ(actor->VerificationCalls, 4u);
+    EXPECT_EQ(actor->VisibleMessages, 2u);
+
+    actor->RecognizesPlayer = false;
+    scope.Visibility->UpdateVisible(index, id, true, false);
+    EXPECT_FALSE(state.GetVisible());
+    EXPECT_EQ(actor->InvisibleMessages, 0u);
+    EXPECT_EQ(actor->VisibleMessages, 2u);
+    state.SetVisible(true);
+    scope.Visibility->UpdateVisible(index, id, false, false);
+    EXPECT_EQ(actor->VerificationCalls, 5u);
+    EXPECT_EQ(actor->InvisibleMessages, 1u);
+    EXPECT_EQ(state.GetDeltaTime(), 37);
+
+    scope.Visibility->m_Seeables[id].type = Vision::ITEM;
+    scope.Visibility->UpdateVisible(index, id, true, false);
+    EXPECT_TRUE(state.GetVisible());
+    EXPECT_EQ(actor->VerificationCalls, 5u);
+    EXPECT_EQ(actor->VisibleMessages, 3u);
+    g_lInvisible.m_iValue = previousInvisible;
+}
+
+TEST_F(ScopeZoneWheelTest, ActorCandidateCallbackRunsOnlyForRequestedNonDecalTypes)
+{
+    ScopedActorVisibility scope;
+    auto& check = *scope.Visibility;
+    auto* room = Geom<ActorVisibilityRoom>("candidate room");
+    room->AttachEvent(check);
+    EngineData().m_pRoot = room;
+    check.m_Space.m_vLow = ZVector3(-8000, -4000, -8000);
+    check.m_Space.m_vHigh = ZVector3(8000, 4000, 8000);
+    check.m_Space.m_vCellSize = ZVector3(1000, 8000, 1000);
+    check.m_Space.m_vCellSizeInv = ZVector3(0.001f, 0.000125f, 0.001f);
+    auto* actor = Geom<ActorVisibilityGateProbe>("candidate actor");
+    actor->BaseGeom()->m_mMat.Reset();
+    actor->BaseGeom()->m_vPos = ZVector3(500, 0, 500);
+    auto* target = Geom<ZGROUP>("candidate target");
+    ZVector3 position(500, 0, 400);
+    const auto id = check.AddSeeable(target, position, Vision::ITEM);
+    SysInterface().m_fRealTime = TIMETYPE(0);
+    const auto index = check.AddSeer(actor, Vision::ALL);
+    auto& seer = check.m_Seers[index];
+    struct Case { uint32_t Flags; uint16_t Mask, Type; bool Accept; unsigned Calls, Rays; };
+    const Case cases[] = {
+        {2, Vision::ITEM, Vision::ITEM, false, 1, 0},
+        {2, Vision::ITEM, Vision::ITEM, true, 1, 1},
+        {2, Vision::ITEM, Vision::ITEM, false, 1, 0},
+        {2, Vision::PLAYER, Vision::ITEM, false, 0, 1},
+        {0, Vision::ITEM, Vision::ITEM, false, 0, 1},
+        {2, Vision::DECAL, Vision::GROUNDDECAL, false, 0, 1},
+    };
+    unsigned tick = 0;
+    for (const auto& test : cases)
+    {
+        SCOPED_TRACE(tick);
+        seer.lFlag = test.Flags; // Use the root transform, not the skeleton-dependent position helper.
+        check.m_Seeables[id].type = test.Type;
+        ZCheckVisible::m_CallbackWantedMask = test.Mask;
+        seer.Objects[id].SetDeltaTime(0);
+        actor->AcceptsCandidate = test.Accept;
+        actor->CallbackCalls = 0;
+        room->LineChecks = 0;
+        const bool wasVisible = seer.Objects[id].GetVisible();
+        const unsigned invisibleMessages = actor->InvisibleMessages;
+        SysInterface().m_fRealTime = TIMETYPE(static_cast<float>(++tick));
+        SysInterface().m_lFrameCount = 1;
+        check.FrameUpdate();
+        EXPECT_EQ(actor->CallbackCalls, test.Calls);
+        EXPECT_EQ(room->LineChecks, test.Rays);
+        if (test.Calls)
+        {
+            EXPECT_EQ(actor->CallbackObject, target);
+            EXPECT_EQ(actor->CallbackType, test.Type);
+        }
+        if (!test.Rays)
+        {
+            EXPECT_EQ(seer.Objects[id].GetVisible(), wasVisible);
+            EXPECT_EQ(actor->InvisibleMessages, invisibleMessages);
+        }
+    }
+    // Restore a geometry-backed type before the visibility event is destroyed.
+    check.m_Seeables[id].type = Vision::ITEM;
+    EngineData().m_pRoot = nullptr;
 }
 
 TEST_F(ScopeZoneWheelTest, ActorScenePostClassInitRegistersGroundSeerBeforeVisionSettings)

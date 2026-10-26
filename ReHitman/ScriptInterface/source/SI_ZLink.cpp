@@ -57,7 +57,7 @@ namespace Glacier
 
     int Zlink__Getnumberofframes(ZREF rLink, anim animId)
     {
-        auto* pLnkObj = GetValidLnkObj(rLink);
+        auto* pLnkObj = ZGEOM::RefCast<ZLNKOBJ>(rLink);
         if (!pLnkObj)
             return -1;
         auto* pHeader = GetScriptAnimHeader(pLnkObj, animId);
@@ -66,35 +66,21 @@ namespace Glacier
 
     int Zlink__Playanimsegment(ZREF rLink, anim animId, int dwmode, float start, float end, float speed)
     {
-        auto* pLnkObj = GetValidLnkObj(rLink);
-        if (!pLnkObj)
+        auto* pLnkObj = ZGEOM::RefCast<ZLNKOBJ>(rLink);
+        if (!pLnkObj || animId == static_cast<anim>(-1))
             return 0;
-        if (animId == static_cast<anim>(-1))
-        {
-            ZERROR("Invalid animation handle (-1) used by script on %s", pLnkObj->Name());
-            return 0;
-        }
         auto* pHeader = GetScriptAnimHeader(pLnkObj, animId);
         return pLnkObj->PlayAnimSegment(pHeader, dwmode, start, end, speed);
     }
 
     bool Zlink__Canplayanim(ZREF rLink, anim animId, int segment)
     {
-        auto* pLnkObj = GetValidLnkObj(rLink);
-        if (!pLnkObj)
+        // PC 0x59FF20: missing animations are an ordinary failed query.
+        auto* pLnkObj = ZGEOM::RefCast<ZLNKOBJ>(rLink);
+        if (!pLnkObj || !pLnkObj->IsDerivedFrom<ZIKLNKOBJ>())
             return false;
-        if (!pLnkObj->IsDerivedFrom<ZIKLNKOBJ>())
-        {
-            ZERROR("%s is not derived from ZIKLNKOBJ!", pLnkObj->Name());
-            return false;
-        }
         auto* pHeader = GetScriptAnimHeader(pLnkObj, animId);
-        if (Animation::instance->ToIndex(pHeader) < 0)
-        {
-            ZERROR("Invalid animation used by script on %s", pLnkObj->Name());
-            return false;
-        }
-        if (!pHeader)
+        if (Animation::instance->ToIndex(pHeader) < 0 || !pHeader)
             return false;
         return static_cast<ZIKLNKOBJ*>(pLnkObj)->CanPlayAnimSegment(
             pHeader, 0.0f, static_cast<float>(pHeader->Length()), static_cast<int16_t>(segment) < 0);
@@ -104,35 +90,25 @@ namespace Glacier
     {
         (void)blendIn;
         (void)blendOut;
-        auto* pLnkObj = GetValidLnkObj(rLink);
-        if (!pLnkObj)
+        // PC 0x59FFC0 / 0x5A0000 has the same quiet missing-handle path.
+        auto* pLnkObj = ZGEOM::RefCast<ZLNKOBJ>(rLink);
+        if (!pLnkObj || !pLnkObj->IsDerivedFrom<ZIKLNKOBJ>())
             return false;
-        if (!pLnkObj->IsDerivedFrom<ZIKLNKOBJ>())
-        {
-            ZERROR("%s is not derived from ZIKLNKOBJ!", pLnkObj->Name());
-            return false;
-        }
         auto* pHeader = GetScriptAnimHeader(pLnkObj, animId);
         if (Animation::instance->ToIndex(pHeader) == -1)
-        {
-            ZERROR("Invalid animation handle (-1) used by script on %s", pLnkObj->Name());
             return false;
-        }
         return static_cast<ZIKLNKOBJ*>(pLnkObj)->CanPlayAnimSegment(pHeader, start, end, false);
     }
 
     int Zlink__Playaniminterpolated(ZREF rLink, anim animId, v3 position, v3 direction, float start, float end, float blendIn, float blendOut, int flags)
     {
-        auto* pLnkObj = GetValidLnkObj(rLink);
+        auto* pLnkObj = ZGEOM::RefCast<ZLNKOBJ>(rLink);
         if (!pLnkObj)
             return 0;
         auto* pHeader = GetScriptAnimHeader(pLnkObj, animId);
         const int index = Animation::instance->ToIndex(pHeader);
         if (index == -1)
-        {
-            ZERROR("Invalid animation handle (-1) used by script on %s", pLnkObj->Name());
             return 0;
-        }
         vneg(direction);
         int sequence = 0;
         if (index >= 0)
@@ -145,10 +121,6 @@ namespace Glacier
                 createmat(matrix, direction, nullptr);
                 pLnkObj->SetActiveAnimDestination(matrix, position, start >= 0.0f ? start : static_cast<float>(pHeader->Length()));
             }
-        }
-        else
-        {
-            ZINFO("ZActorIf::PlayAnimInterpolated: script on %s is using ani id's that don't exist", pLnkObj->Name());
         }
         return sequence;
     }

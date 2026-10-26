@@ -47,6 +47,7 @@ namespace Glacier
 {
     bool g_PerformFullUpdate = false;
     bool g_BankingEnabled = false;
+    int32_t g_ActorMoveSetRebuildControl = -1;
     float timeSliceSpread = 0.0f;
 
     // PC 0x0097BCE8: per-level debug count of registered actors, reset on every
@@ -379,8 +380,8 @@ namespace Glacier
 
     // ZHM3Actor::SetMoveSet (PC 0x505F00), ported as a ZActor-only non-virtual helper. It
     // re-resolves the locomotion set's per-entry/transition bindings after a move-set
-    // change. Only Glacier fields are touched (m_Locomotion.m_MoveSetNr/.m_PreferredState,
-    // m_MoveSetBindings.*), so it can live on ZActor. The two dependencies are:
+    // change. It updates Glacier actor bindings and the boid's max speed, so no
+    // game-only fields are required. The variation/transition lookups are:
     //   sub_5184A0(handle, mask, seed)      == ZLNKOBJ::GetAnimHeaderFromVariation
     //   sub_503950(pSet, from, to, ...)     == ZActor::GetBestFitTransition
     void ZActor::SyncMoveSet(int8_t moveSetNr, int8_t preferredState, bool bForce)
@@ -394,17 +395,25 @@ namespace Glacier
 
         const bool bChanged = m_Locomotion.m_MoveSetNr != moveSetNr;
 
-        // Resolve the preferred state, falling back to the set's default entry.
+        // PC checks zero separately, including after an invalid/negative entry fallback.
         int state = preferredState;
-        if (state < 0 || state >= pSet->m_iEntries)
+        if (state < 0 || state >= pSet->m_iEntries ||
+            (!bChanged && m_MoveSetBindings.m_Speed[state] < 0.0f))
             state = pSet->m_DefaultState;
-        else if (!bChanged && m_MoveSetBindings.m_Speed[state] <= 0.0f)
+        if (!bChanged && m_MoveSetBindings.m_Speed[state] == 0.0f)
+        {
+            GetAnimHeaderFromVariation(pSet->m_Entries[state].m_AnimHandle,
+                m_MoveSetBindings.m_VariationMask, m_MoveSetBindings.m_VariationSeed);
             state = pSet->m_DefaultState;
+        }
         m_Locomotion.m_PreferredState = static_cast<int8_t>(state);
 
         // A move-set change (unless forced) re-rolls the animation variation seed.
         if (bChanged && !bForce)
+        {
             m_MoveSetBindings.m_VariationSeed = g_pSysInterface->FRand(nullptr, 0);
+            m_MoveSetBindings.m_VariationMask = static_cast<uint8_t>(m_iAnimVariationFlags);
+        }
 
         // Preferred-entry walk speed -> m_MoveSpeed / m_PreferredSpeed (floored at 5 u/s).
         float fPreferredSpeed = 170.0f;
@@ -413,6 +422,7 @@ namespace Glacier
                 m_MoveSetBindings.m_VariationMask, m_MoveSetBindings.m_VariationSeed))
         {
             const float fDuration = static_cast<float>(pPreferred->m_Frames) * Animation::Header::TIME_SCALE;
+            fPreferredSpeed = 0.0f;
             if (fDuration != 0.0f)
             {
                 fPreferredSpeed = std::sqrt(
@@ -425,7 +435,25 @@ namespace Glacier
         m_MoveSetBindings.m_MoveSpeed = fPreferredSpeed;
         m_MoveSetBindings.m_PreferredSpeed = fPreferredSpeed;
 
+        if (!bChanged && g_ActorMoveSetRebuildControl == 0)
+        {
+            const int8_t stop = GetBestFitTransition(pSet, static_cast<int8_t>(state),
+                0, true, false, 0.0f, nullptr, 0.0f);
+            m_Locomotion.m_ShortestMoveStopDist = stop < 0 ? 0.0f : m_MoveSetBindings.m_Distance[stop];
+            return;
+        }
+
+        const float desiredSpeed = m_fMoveSpeedMultiplier * m_MoveSetBindings.m_MoveSpeed;
+        m_MoveSetBindings.m_MaxSpeed = 0.0f;
+        ZASSERT(!std::isnan(desiredSpeed) && std::isfinite(desiredSpeed));
+        m_pkBoid->SetMaxSpeed(desiredSpeed); // PC 0x501EE0 writes boid+0xB4, not its actual speed.
+        m_Locomotion.m_MoveSetNr = moveSetNr;
+        m_Locomotion.m_LocomotionSetEntry = -1;
+        m_Locomotion.m_LocomotionSetTransition = -1;
+        m_Locomotion.m_ShortestMoveStopDist = 0.0f;
+
         // Per-entry bindings (m_Speed / m_PhaseShift / m_MaxSpeed).
+        Animation::Header* entryHeaders[Locomotion::ZSet::MaxEntries]{};
         for (int i = 0; i < pSet->m_iEntries; ++i)
         {
             m_MoveSetBindings.m_Speed[i] = -1.0f;
@@ -434,6 +462,7 @@ namespace Glacier
             Animation::Header* pAnim = GetAnimHeaderFromVariation(
                 pSet->m_Entries[i].m_AnimHandle,
                 m_MoveSetBindings.m_VariationMask, m_MoveSetBindings.m_VariationSeed);
+            entryHeaders[i] = pAnim;
             if (!pAnim)
                 continue;
 
@@ -445,6 +474,7 @@ namespace Glacier
                     pAnim->m_CycleDist[0] * pAnim->m_CycleDist[0] +
                     pAnim->m_CycleDist[2] * pAnim->m_CycleDist[2]) / fDuration;
             }
+            ZASSERT(!std::isnan(fSpeed) && std::isfinite(fSpeed));
             m_MoveSetBindings.m_Speed[i] = fSpeed;
             if (fSpeed > m_MoveSetBindings.m_MaxSpeed)
                 m_MoveSetBindings.m_MaxSpeed = fSpeed;
@@ -469,28 +499,209 @@ namespace Glacier
             }
         }
 
-        // Per-transition bindings. The original ground-samples these through
-        // Animation::Header::GetGround; here the authored transition data is carried over.
+        // PC 0x505F00 derives bindings from the selected clips, not m_Direction.
+        struct TransitionSample
+        {
+            Animation::Header* Header;
+            float StartFrame;
+            float EndFrame;
+            ZQuat StartQuat;
+            ZQuat EndQuat;
+            ZVector3 StartPos;
+            ZVector3 EndPos;
+        };
+        // PC sub_4368C0: normalized 3D angle, with the native acos clamps.
+        const auto angle = [](const ZVector3& a, const ZVector3& b)
+        {
+            const float cosine = vdot(a, b) / (vlen(a) * vlen(b));
+            if (cosine > 1.0f)
+                return 0.0;
+            if (cosine < -1.0f)
+                return static_cast<double>(3.1415927f);
+            return std::acos(static_cast<double>(cosine));
+        };
         m_MoveSetBindings.m_LongestStoppingDistance = 0.0f;
         for (int i = 0; i < pSet->m_iTransitions; ++i)
         {
             const Locomotion::ZTransition& transition = pSet->m_Transitions[i];
-
             m_MoveSetBindings.m_Distance[i] = 0.0f;
-            m_MoveSetBindings.m_TransitionRotation[i] =
-                std::atan2(transition.m_Direction.x, transition.m_Direction.y);
-            m_MoveSetBindings.m_TransitionEndDirection[i] = transition.m_Direction;
+            ZASSERT(transition.m_SubCount > 0 &&
+                transition.m_SubCount <= Locomotion::ZTransition::MaxSubTransitions);
+            if (transition.m_SubCount <= 0 ||
+                transition.m_SubCount > Locomotion::ZTransition::MaxSubTransitions)
+                continue;
+
+            TransitionSample samples[Locomotion::ZTransition::MaxSubTransitions]{};
+            bool resolved = true;
+            for (int s = 0; s < transition.m_SubCount; ++s)
+            {
+                const auto& sub = *transition.m_Sub[s];
+                auto& sample = samples[s];
+                sample.Header = GetAnimHeaderFromVariation(sub.m_AnimHandle,
+                    m_MoveSetBindings.m_VariationMask, m_MoveSetBindings.m_VariationSeed);
+                if (!sample.Header)
+                {
+                    resolved = false;
+                    break;
+                }
+                sample.StartFrame = (sample.Header->m_Frames - 1.0f) * sub.m_StartFramePct;
+                sample.EndFrame = (sample.Header->m_Frames - 1.0f) * sub.m_EndFramePct;
+                sample.Header->GetGround(g_pEngineData->m_AnimationManager, sample.StartFrame,
+                    sample.StartQuat, sample.StartPos, sub.m_Mirrored);
+                sample.Header->GetGround(g_pEngineData->m_AnimationManager, sample.EndFrame,
+                    sample.EndQuat, sample.EndPos, sub.m_Mirrored);
+            }
+            // PC leaves the remaining bindings alone when any variation is absent.
+            if (!resolved)
+                continue;
+
+            ZVector3 displacement{};
+            for (int s = 0; s < transition.m_SubCount; ++s)
+            {
+                vadd(displacement, samples[s].EndPos);
+                vsub(displacement, samples[s].StartPos);
+            }
+            const float distance = vlen(displacement);
+            m_MoveSetBindings.m_Distance[i] = distance;
+            const int from = transition.m_Transition[0];
+            const int to = transition.m_Transition[1];
+            if (to == 0)
+            {
+                if (distance > m_MoveSetBindings.m_LongestStoppingDistance)
+                    m_MoveSetBindings.m_LongestStoppingDistance = distance;
+                if (from == state && (m_Locomotion.m_ShortestMoveStopDist <= 0.0f ||
+                    distance < m_Locomotion.m_ShortestMoveStopDist))
+                    m_Locomotion.m_ShortestMoveStopDist = distance;
+            }
+            float rotation = 0.0f;
+            for (int s = 0; s < transition.m_SubCount; ++s)
+            {
+                const auto& sample = samples[s];
+                ZQuat probeQuat;
+                ZVector3 probePos;
+                const float probeFrame = sample.StartFrame + 2.0f < sample.EndFrame
+                    ? sample.StartFrame + 2.0f : sample.EndFrame;
+                sample.Header->GetGround(g_pEngineData->m_AnimationManager, probeFrame,
+                    probeQuat, probePos, transition.m_Sub[s]->m_Mirrored);
+                ZMat3x3 startMat, endMat, probeMat;
+                quattomat(startMat, sample.StartQuat);
+                quattomat(endMat, sample.EndQuat);
+                quattomat(probeMat, probeQuat);
+                ZVector3 startDir, endDir, probeDir, cross;
+                vcpy(startDir, startMat.data);
+                vcpy(endDir, endMat.data);
+                vcpy(probeDir, probeMat.data);
+                vneg(startDir);
+                vneg(endDir);
+                vneg(probeDir);
+                vcross(cross, startDir, probeDir);
+                const float firstAngle = static_cast<float>(angle(startDir, probeDir));
+                double turn = firstAngle + angle(probeDir, endDir);
+                if (cross.y < 0.0f)
+                    turn = -turn;
+                rotation = static_cast<float>(rotation + turn);
+            }
+            m_MoveSetBindings.m_TransitionRotation[i] = rotation;
+            m_MoveSetBindings.m_TransitionEndDirection[i] = {std::sin(rotation), std::cos(rotation)};
             m_MoveSetBindings.m_BlendInFromPhase[i] = transition.m_BlendInFromPhase;
             m_MoveSetBindings.m_BlendOutToPhase[i] = transition.m_BlendOutToPhase;
             m_MoveSetBindings.m_QuickStartFramePct[i] = transition.m_QuickStartFramePct;
-            m_MoveSetBindings.m_EndFramePct[i] = transition.m_Sub[0]
-                ? transition.m_Sub[0]->m_EndFramePct : 0.0f;
+            m_MoveSetBindings.m_EndFramePct[i] = transition.m_Sub[transition.m_SubCount - 1]->m_EndFramePct;
+
+            const Animation::ZMetaKey* firstContact = nullptr;
+            const Animation::ZMetaKey* lastContact = nullptr;
+            const Animation::ZMetaKey* quickStart = nullptr;
+            const TransitionSample* lastContactSample = nullptr;
+            const TransitionSample* quickStartSample = nullptr;
+            bool firstMirrored = false;
+            bool lastMirrored = false;
+            for (int s = 0; s < transition.m_SubCount; ++s)
+            {
+                if (s != 0 && s != transition.m_SubCount - 1)
+                    continue;
+                if (!Animation::instance)
+                    continue;
+                const auto& sample = samples[s];
+                const auto count = Animation::instance->GetMetaKeyDataLength(sample.Header->m_MetaDataOffset);
+                const auto* keys = count > 0
+                    ? Animation::instance->GetMetaKeyData(sample.Header->m_MetaDataOffset) : nullptr;
+                for (uint32_t k = 0; k < count; ++k)
+                {
+                    const auto& key = keys[k];
+                    if (key.lValue == 2001 || key.lValue == 2000)
+                    {
+                        if (!firstContact && key.lFrame == 0 && s == 0)
+                        {
+                            firstContact = &key;
+                            firstMirrored = transition.m_Sub[s]->m_Mirrored;
+                        }
+                        else if (!lastContact && key.lFrame > 0 && s == transition.m_SubCount - 1)
+                        {
+                            lastContact = &key;
+                            lastContactSample = &sample;
+                            lastMirrored = transition.m_Sub[s]->m_Mirrored;
+                        }
+                    }
+                    if (key.lValue == 2002 && !quickStart && s == 0)
+                    {
+                        quickStart = &key;
+                        quickStartSample = &sample;
+                    }
+                }
+            }
+
+            Animation::ZMetaKey fallback{};
+            if (from == 0 && !lastContact)
+            {
+                lastContactSample = &samples[transition.m_SubCount - 1];
+                fallback.lFrame = lastContactSample->Header->m_Frames - 1;
+                fallback.lValue = 2001;
+                lastContact = &fallback;
+                lastMirrored = false;
+            }
+            if (from != 0 && to == 0)
+            {
+                if (firstContact)
+                {
+                    const bool halfCycle = (!firstMirrored && firstContact->lValue == 2000) ||
+                        (firstMirrored && firstContact->lValue == 2001);
+                    m_MoveSetBindings.m_BlendInFromPhase[i] = halfCycle ? 0.5f : 0.0f;
+                }
+            }
+            else
+            {
+                if (from != 0)
+                    m_MoveSetBindings.m_BlendInFromPhase[i] = 0.0f;
+                Animation::Header* target = entryHeaders[to];
+                if (lastContact && lastContactSample && target)
+                {
+                    const float contactFrame = static_cast<float>(lastContact->lFrame);
+                    float blendFrames = target->m_BlendFrames * (from == 0 ? 1.0f : 0.5f);
+                    if (blendFrames > contactFrame)
+                        blendFrames = contactFrame;
+                    const float phaseOffset = blendFrames / target->m_Frames;
+                    const bool zeroPhase = (!firstMirrored && lastContact->lValue == 2001) ||
+                        (lastMirrored && lastContact->lValue == 2000);
+                    const bool halfPhase = (!firstMirrored && lastContact->lValue == 2000) ||
+                        (lastMirrored && lastContact->lValue == 2001);
+                    if (zeroPhase || halfPhase)
+                    {
+                        float phase = zeroPhase ? -phaseOffset : 0.5f - phaseOffset;
+                        if (phase < 0.0f)
+                            phase += 1.0f;
+                        m_MoveSetBindings.m_BlendOutToPhase[i] = phase;
+                        m_MoveSetBindings.m_EndFramePct[i] = (contactFrame - blendFrames) /
+                            (lastContactSample->Header->m_Frames - 1.0f);
+                    }
+                }
+                if (from == 0 && quickStart && quickStartSample)
+                    m_MoveSetBindings.m_QuickStartFramePct[i] = static_cast<float>(quickStart->lFrame) /
+                        (quickStartSample->Header->m_Frames - 1.0f);
+            }
         }
 
-        m_Locomotion.m_MoveSetNr = moveSetNr;
-        m_Locomotion.m_LocomotionSetEntry = -1;
-        m_Locomotion.m_LocomotionSetTransition = -1;
-        m_Locomotion.m_ShortestMoveStopDist = 0.0f;
+        if (m_MoveSetBindings.m_LongestStoppingDistance < 30.0f)
+            m_MoveSetBindings.m_LongestStoppingDistance = 30.0f;
 
         RestartLocomotionSystem();
     }
@@ -779,7 +990,8 @@ namespace Glacier
                 if (pUBAnim)
                 {
                     const float fFrame = std::fmod(m_fCurrentBaseMoveFramePrc, 1.0f);
-                    SetBoneFrameBlend(pUBAnim, fFrame, 1.0f, false, 0);
+                    // PC 0x505140..0x505185 forwards hold-overlay control and item mirroring.
+                    SetBoneFrameBlend(pUBAnim, fFrame, 1.0f, false, bMirrored ? 0x18000u : 0x10000u);
                 }
             }
         }
@@ -2764,6 +2976,13 @@ namespace Glacier
         if (m_Locomotion.m_State == LOCOSTATE_DISABLED)
             RestartLocomotionSystem();
 
+        if (m_Locomotion.m_ActiveAnim)
+        {
+            m_fCurrentBaseMoveFramePrc = (m_Locomotion.m_ActiveAnim->mode & 7) != 0
+                ? m_Locomotion.m_ActiveAnim->frame / (m_Locomotion.m_CurrentAnim->m_Frames - 1.0f)
+                : 1.0f;
+        }
+
         LocomotionInfo info;
         info.fDeltaTime = fDeltaTime;
         info.allowActiveAnims = allowActiveAnims;
@@ -2895,7 +3114,7 @@ namespace Glacier
         }
         else
         {
-            m_Locomotion.m_ActiveAnim->SetCurrentFrame(m_fCurrentBaseMoveFramePrc);
+            m_Locomotion.m_ActiveAnim->blend = m_Locomotion.m_BlendFrames;
             m_pkBoid->MoveTracker(-1.0f, 0.0f, 0.0f, fDeltaTime);
             *reinterpret_cast<ZVector3*>(pMotionPosition) = m_pkBoid->m_Tracker;
             ShootIntoGroundRegularly(pMotionPosition, true, true, fDeltaTime);
@@ -2903,16 +3122,23 @@ namespace Glacier
             HandleStateAfterMovement(&info);
         }
 
-        if (m_Locomotion.m_CurrentAnim && !info.skipFramePctIncrease)
+        if (m_Locomotion.m_CurrentAnim && !m_Locomotion.m_ActiveAnim)
         {
-            m_fCurrentBaseMoveDuration = m_Locomotion.m_CurrentAnim->m_Frames * Animation::Header::TIME_SCALE;
-            if (m_fCurrentBaseMoveDuration > 0.0f)
+            if (!info.skipFramePctIncrease)
             {
-                m_fCurrentBaseMoveFramePrc += fDeltaTime * info.animationSpeedMultiplier / m_fCurrentBaseMoveDuration;
+                m_fCurrentBaseMoveDuration = m_Locomotion.m_CurrentAnim->m_Frames * Animation::Header::TIME_SCALE;
+                if (m_fCurrentBaseMoveDuration != 0.0f)
+                    m_fCurrentBaseMoveFramePrc += fDeltaTime * info.animationSpeedMultiplier / m_fCurrentBaseMoveDuration;
             }
+            const float frame = m_fCurrentBaseMoveFramePrc == 1.0f
+                ? 1.0f : std::fmod(m_fCurrentBaseMoveFramePrc, 1.0f);
+            // PC 0x50B4CB submits every non-active locomotion pose, not just its phase.
+            Animation::ActiveAnimation* animation = SetBoneFrameBlend(m_Locomotion.m_CurrentAnim,
+                frame, m_Locomotion.m_BlendFrames * Animation::Header::TIME_SCALE, false,
+                m_Locomotion.m_CurrentAnimMirrored ? 0x8080u : 0x80u);
+            if (animation)
+                animation->deltaframe = info.animationSpeedMultiplier * 25.0f;
         }
-        if (m_fCurrentBaseMoveFramePrc != 1.0f)
-            m_fCurrentBaseMoveFramePrc = std::fmod(m_fCurrentBaseMoveFramePrc, 1.0f);
 
         (void)pActorPosition;
         (void)pActorDirection;

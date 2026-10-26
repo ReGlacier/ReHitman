@@ -114,7 +114,7 @@ namespace Glacier
         return m_vCellSize;
     }
 
-    Locator ZVisibilitySpace::UpdateSeeable(uint8_t id, Locator locator, float* pos)
+    Locator ZVisibilitySpace::UpdateSeeable(uint8_t id, Locator locator, float* pos, bool isPlayer)
     {
         const ZCellCoordinate coord = FindCell(pos);
         if (coord.IsValid())
@@ -140,7 +140,9 @@ namespace Glacier
                 bNotifySeers = true;
             }
             ZSpaceCell& cell = GetCell(coord);
-            const uint8_t index = cell.AddSeeable(id);
+            // PC 0x52EEB0: reserve the final cell slot for the player.
+            const uint8_t index = cell.GetNumSeeables() < ZSpaceCell::SEEABLES_PER_CELL - 1 || isPlayer
+                ? cell.AddSeeable(id) : ZSpaceCell::ILLEGAL_INDEX;
             if (bNotifySeers && index != ZSpaceCell::ILLEGAL_INDEX)
             {
                 ZCheckVisible::Instance().NotifySeersOfCellChange(id, coord);
@@ -165,11 +167,13 @@ namespace Glacier
         }
     }
 
-    Locator ZVisibilitySpace::AddSeeable(const float* pos, uint8_t id)
+    Locator ZVisibilitySpace::AddSeeable(const float* pos, uint8_t id, bool isPlayer)
     {
         const ZCellCoordinate coord = FindCell(pos);
         ZSpaceCell& cell = GetCell(coord);
-        const uint8_t index = cell.AddSeeable(id);
+        // PC 0x52D850: ordinary objects cannot consume the player's slot.
+        const uint8_t index = cell.GetNumSeeables() < ZSpaceCell::SEEABLES_PER_CELL - 1 || isPlayer
+            ? cell.AddSeeable(id) : ZSpaceCell::ILLEGAL_INDEX;
         return Locator(coord, index);
     }
 

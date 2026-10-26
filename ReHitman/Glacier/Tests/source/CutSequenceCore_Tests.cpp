@@ -12,13 +12,20 @@
 #include <Glacier/Geom/ZLIST.h>
 #include <Glacier/Geom/ZGROUP.h>
 #include <Glacier/IK/ZLNKOBJ.h>
+#include <Glacier/IK/ZIKLNKOBJ.h>
+#include <Glacier/Animation/Header.h>
+#include <Glacier/Animation/Manager.h>
 #include <Glacier/Animation/Model.h>
+#include <Glacier/Materials/BS_Runtime.h>
+#include <Glacier/EventBase/CutSequenceEvents.h>
 #include <Glacier/Serializer/ISerializerStream.h>
 #include <Glacier/ZUniMemory.h>
 #include <Tests/EngineFixture.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstdint>
+#include <cstddef>
 #include <cstring>
 #include <string>
 #include <variant>
@@ -45,7 +52,26 @@ namespace
         void Skip() override { ADD_FAILURE(); }
         ZToken GetToken(const char*) override { return ZToken::Void; }
         void ExchangeContainer(ZToken, unsigned int* count) override { Number(*count); }
-        void ExchangeRaw(ZToken, void*, unsigned int) override { ADD_FAILURE(); }
+        void ExchangeRaw(ZToken token, void* data, unsigned int size) override
+        {
+            EXPECT_EQ(token, ZToken::Void);
+            ASSERT_NE(data, nullptr);
+            if (Saving)
+            {
+                const auto* bytes = static_cast<const uint8_t*>(data);
+                RawBlocks.emplace_back(bytes, bytes + size);
+                RawOffsets.push_back(Values.size());
+            }
+            else
+            {
+                ASSERT_LT(RawCursor, RawBlocks.size());
+                ASSERT_LT(RawCursor, RawOffsets.size());
+                EXPECT_EQ(Cursor, RawOffsets[RawCursor]);
+                const auto& bytes = RawBlocks[RawCursor++];
+                ASSERT_EQ(size, bytes.size());
+                std::memcpy(data, bytes.data(), size);
+            }
+        }
         void ExchangeREF(ZToken, IREFConverter*) override { ADD_FAILURE(); }
         void ExchangeReftab(ZToken, REFTAB* table) override
         {
@@ -98,10 +124,13 @@ namespace
             else
                 value = std::get<T>(Values.at(Cursor++));
         }
-        void Read() { Saving = false; Cursor = 0; }
+        void Read() { Saving = false; Cursor = 0; RawCursor = 0; }
         bool Saving = true;
         size_t Cursor = 0;
+        size_t RawCursor = 0;
         std::vector<Value> Values;
+        std::vector<std::vector<uint8_t>> RawBlocks;
+        std::vector<size_t> RawOffsets;
     };
 
     class SequenceResetProbe final : public CCutSequence
@@ -247,10 +276,14 @@ namespace
             const auto it = std::find(Events.begin(), Events.end(), &event);
             ASSERT_NE(it, Events.end());
             Events.erase(it);
-            // Non-list tests use a borrowed owner only; list tests use AttachEvent
-            // so the list destructor and base destructor see real ownership data.
+            // Preserve real list ownership for its destructor. Other tests may
+            // either borrow an owner or attach a rout for real command dispatch.
             if (!dynamic_cast<CCutSequenceList*>(&event))
+            {
+                if (auto* owner = event.m_pBaseGeom; owner && owner->BaseGeom()->ChkEvents())
+                    owner->RemoveEventFromList(&event);
                 event.m_pBaseGeom = nullptr;
+            }
             event.Delete();
         }
         static void LinkChild(ZGROUP& group, ZGEOM& child)
@@ -321,6 +354,208 @@ namespace
         ZBaseGeom* PreviousBase = nullptr;
         std::vector<ZBaseConRout*> Events;
         std::vector<ZGEOM*> Geoms;
+    };
+
+    template <typename T> struct CutSequenceSaved
+    {
+        T& Value;
+        T Previous;
+        explicit CutSequenceSaved(T& value) : Value(value), Previous(value) {}
+        ~CutSequenceSaved() { Value = Previous; }
+    };
+
+    template <typename T, size_t N> struct CutSequenceSavedArray
+    {
+        T (&Value)[N];
+        T Previous[N];
+        explicit CutSequenceSavedArray(T (&value)[N]) : Value(value)
+        { std::memcpy(Previous, Value, sizeof(Previous)); }
+        ~CutSequenceSavedArray() { std::memcpy(Value, Previous, sizeof(Previous)); }
+    };
+
+    struct CutSequenceAnimationStatics
+    {
+        CutSequenceSaved<int> FirstRun{ZHumanState::firstRun};
+        CutSequenceSavedArray<const char*, 9> StateNames{ZHumanState::m_StateName};
+        CutSequenceSavedArray<const char*, 74> Names{ZHumanState::m_Names};
+        CutSequenceSavedArray<int, 9> FloatCount{ZHumanState::m_FloatCount};
+        CutSequenceSavedArray<int, 9> FloatStart{ZHumanState::m_FloatStart};
+        CutSequenceSavedArray<int, 9> QuatCount{ZHumanState::m_QuatCount};
+        CutSequenceSavedArray<int, 9> QuatStart{ZHumanState::m_QuatStart};
+        CutSequenceSavedArray<DataInfo, 74> Data{ZHumanState::m_DataInfo};
+        CutSequenceSavedArray<int16_t, 74> Positions{ZHumanState::m_StateId2Pos};
+    };
+
+    class CutSequenceActorProbe final : public ZIKLNKOBJ
+    {
+    public:
+        CutSequenceActorProbe(const char* name, ZBaseGeom* base) : ZIKLNKOBJ(name, base)
+        { ZIKLNKOBJ::CreateActionDispatcher(); }
+        void Invisible() override { ++InvisibleCalls; }
+        void UpdateGeometry(bool update) override
+        {
+            EXPECT_TRUE(update);
+            ++GeometryUpdates; // Stop at the renderer boundary, not at animation activation.
+        }
+        Animation::Header* GetAnim(const char* name) override
+        {
+            if (!std::strcmp(name, "first")) return First;
+            if (!std::strcmp(name, "second")) return Second;
+            ADD_FAILURE() << "Unexpected cutsequence animation: " << name;
+            return nullptr;
+        }
+        Animation::ActiveAnimation* ActivateAnimSegment(Animation::Header* header, int control,
+            float from, float to, float speed) override
+        {
+            ++Activations;
+            LastControl = control;
+            return ZLNKOBJ::ActivateAnimSegment(header, control, from, to, speed);
+        }
+        int32_t ClassCommand(ZMSGID message, void* data) override
+        {
+            if (message == TimelineMessage)
+            {
+                ++TimelineCalls;
+                TimelinePayload = reinterpret_cast<uintptr_t>(data);
+            }
+            return 0;
+        }
+        Animation::Header* First = nullptr;
+        Animation::Header* Second = nullptr;
+        int Activations = 0, LastControl = 0, GeometryUpdates = 0, InvisibleCalls = 0;
+        ZMSGID TimelineMessage = 0;
+        int TimelineCalls = 0;
+        uintptr_t TimelinePayload = 0;
+    };
+
+    class CutSequenceAnimationTest : public CutSequenceCoreTest
+    {
+    protected:
+        void SetUp() override
+        {
+            CutSequenceCoreTest::SetUp();
+            MaterialStream.Root.m_MaterialDefinition.Offset = offsetof(EmptyMaterials, Definitions);
+            MaterialStream.Root.m_PropertyDefinition.Offset = offsetof(EmptyMaterials, Properties);
+            MaterialStream.Root.m_EnumDefinition.Offset = offsetof(EmptyMaterials, Enums);
+            MaterialStream.Root.m_StringDB.Offset = offsetof(EmptyMaterials, Strings);
+            MaterialStream.Root.m_MaterialData.Offset = offsetof(EmptyMaterials, Data);
+            Materials.Init(reinterpret_cast<uint8_t*>(&MaterialStream));
+            BS_Runtime::ZMaterialDescriptionDB::m_Instance = &Materials;
+            EngineData().m_AnimationManager = &Manager;
+            Manager.m_Headers = Headers;
+            Manager.m_Animcount = 3;
+            for (auto& header : Headers)
+            {
+                header.m_Frames = 11;
+                header.m_RealFPS = 25;
+                header.m_GroundOffset = -1;
+            }
+            Headers[2].m_Frames = 21;
+            Variations.Pairs[0].iFlags = Variations.Pairs[1].iFlags = 0;
+            Variations.Pairs[0].iOffset = 1;
+            Variations.Pairs[1].iOffset = 2;
+            auto* metadata = Make<CCutSequenceList>("CutSequenceList");
+            List = MakeProbe<ListProbe>(*metadata->GetRoutClassInfo());
+            Owner = MakeExtraGeom<ZLIST>("AnimationCutsequence");
+            Scene = MakeExtraGeom<ZLIST>("AnimationScene");
+            Group = MakeExtraGeom<ZGROUP>("Scene!Guard");
+            Group->BaseGeom()->m_lControl &= ~0x400u;
+            Owner->m_pZList = ZUniMemory::New<REFTAB>(16, 0);
+            Owner->m_pZList->Add(Scene->GetRef());
+            Scene->m_pZList = ZUniMemory::New<REFTAB>(16, 0);
+            Scene->m_pZList->Add(Group->GetRef());
+            Owner->AttachEvent(*List);
+            List->ChangeStatus(ZEventBase::STATUS_OK, false);
+            List->m_ReuseObjects = true;
+            List->m_LetterBox = false;
+            List->m_NoSkip = true;
+            List->m_Objects = List->m_HiddenObjects = nullptr;
+            List->m_EndFrame = 200.0f;
+            List->m_StartTime = SysInterface().FrameTime;
+            List->m_Playing = true;
+            List->m_SceneStates[0] = {false, false};
+            auto* sequence = Make<CCutSequence>("CutSequence");
+            sequence->m_StartFrame = 0.0f;
+            sequence->m_EndFrame = 100.0f;
+            sequence->m_RestoreObjects = false;
+            CoreValueStream stream;
+            sequence->PostLoad(stream);
+            Scene->AttachEvent(*sequence);
+            sequence->ChangeStatus(ZEventBase::STATUS_OK, false);
+        }
+        void TearDown() override
+        {
+            EngineData().m_AnimationManager = nullptr; // Manager borrows this fixture's arrays.
+            Manager.m_Headers = nullptr;
+            Manager.m_Animcount = 0;
+            CutSequenceCoreTest::TearDown();
+        }
+        CutSequenceActorProbe* Actor(const char* name, ZGROUP* group = nullptr)
+        {
+            auto* actor = MakeExtraGeom<CutSequenceActorProbe>(name);
+            actor->First = &Headers[1];
+            actor->Second = &Headers[2];
+            actor->m_TemplateNames.SetBuffer(reinterpret_cast<const char*>(&Templates));
+            actor->m_AnimVariations.m_pBuffer = reinterpret_cast<const char*>(&Variations);
+            actor->m_AnimVariations.m_AnimList = Variations.List;
+            LinkChild(group ? *group : *Group, *actor);
+            return actor;
+        }
+        CCutSequenceInfo* LoadInfo(const char* animations, bool segment, uint32_t positions = 0)
+        {
+            auto* info = Make<CCutSequenceInfo>("CutSequenceInfo");
+            // Native anonymous-property wire order, not a save/read round trip.
+            CoreValueStream stream;
+            stream.m_Content = ISerializerStream::CONTENT_LevelFile;
+            stream.Values = {std::string("Scene!Guard"), std::string{}, positions};
+            // Level-file RTP delegates the table to ExchangeReftab, unlike
+            // the saved-game raw-entry format covered by the existing test.
+            for (uint32_t i = 0; i < positions; ++i)
+                stream.Values.emplace_back(uint32_t{0});
+            stream.Values.insert(stream.Values.end(), {std::string(animations),
+                segment ? 2.0f : 0.0f, segment ? 5.0f : 0.0f,
+                std::string{}, false, false, false});
+            stream.Read();
+            PropertyCallbacks(*info, info->GetProperties(), stream);
+            EXPECT_EQ(stream.Cursor, stream.Values.size());
+            EXPECT_EQ(stream.RawCursor, stream.RawBlocks.size());
+            EXPECT_TRUE(info->PostLoad(stream));
+            Scene->AttachEvent(*info);
+            info->ChangeStatus(ZEventBase::STATUS_OK, false);
+            return info;
+        }
+
+        struct EmptyMaterials
+        {
+            BS_Runtime::SRoot Root{};
+            BS_Runtime::ZArray<BS_Runtime::SMaterialDef> Definitions{};
+            BS_Runtime::ZArray<BS_Runtime::SPropertyDef> Properties{};
+            BS_Runtime::ZArray<BS_Runtime::SEnumDef> Enums{};
+            BS_Runtime::ZStringDB Strings{};
+            BS_Runtime::ZStream Data{};
+        } MaterialStream;
+        CutSequenceSaved<BS_Runtime::ZMaterialDescriptionDB*> SavedMaterials{BS_Runtime::ZMaterialDescriptionDB::m_Instance};
+        CutSequenceSaved<TScenePropertyID> SavedDust{ZIKLNKOBJ::ContactDepris};
+        BS_Runtime::ZMaterialDescriptionDB Materials;
+        CutSequenceAnimationStatics SavedStatics;
+        CutSequenceSaved<Animation::Manager*> SavedManager{Animation::instance};
+        Animation::Manager Manager;
+        Animation::Header Headers[3]{};
+        struct
+        {
+            int32_t Count = 2;
+            struct { int32_t Offset; int16_t Id; int16_t Padding; } Entries[2]{{0, 0, 0}, {6, 1, 0}};
+            char Names[13] = "first\0second";
+        } Templates;
+        struct
+        {
+            int32_t List[3]{2, 12, 20};
+            SFlagOffsetPair Pairs[2];
+        } Variations;
+        ListProbe* List = nullptr;
+        ZLIST* Owner = nullptr;
+        ZLIST* Scene = nullptr;
+        ZGROUP* Group = nullptr;
     };
 }
 
@@ -561,6 +796,12 @@ TEST_F(CutSequenceCoreTest, InfoAnonymousPropertyCallbacksRoundTripStringsRefsLi
     source->m_Positions.Add(22);
     CoreValueStream stream;
     PropertyCallbacks(*source, source->GetProperties(), stream);
+    EXPECT_EQ(stream.Values, (std::vector<CoreValueStream::Value>{
+        std::string("Scene!Guard"), uint32_t{0}, uint32_t{2}, std::string("walk,  turn,stop"),
+        2.0f, 8.0f, uint32_t{27}, true, false, true}));
+    EXPECT_EQ(stream.RawBlocks, (std::vector<std::vector<uint8_t>>{
+        {0x0B, 0x00, 0x00, 0x00}, {0x16, 0x00, 0x00, 0x00}}));
+    EXPECT_EQ(stream.RawOffsets, (std::vector<size_t>{3, 3}));
     stream.Read();
     PropertyCallbacks(*dest, dest->GetProperties(), stream);
     EXPECT_STREQ(dest->m_Name.c_str(), "Scene!Guard");
@@ -576,6 +817,7 @@ TEST_F(CutSequenceCoreTest, InfoAnonymousPropertyCallbacksRoundTripStringsRefsLi
     EXPECT_FALSE(dest->m_KeepEndPosition);
     EXPECT_TRUE(dest->m_HideItems);
     EXPECT_EQ(stream.Cursor, stream.Values.size());
+    EXPECT_EQ(stream.RawCursor, stream.RawBlocks.size());
 }
 
 TEST_F(CutSequenceCoreTest, MoveDiscoversPlayerMovesSequenceAndForwardsSceneStart)
@@ -940,4 +1182,135 @@ TEST(CutSequenceObjectData, PositionFallsBackWhenNoListExists)
     data.m_Position = 37;
     EXPECT_EQ(data.GetPosition(0), 37u);
     EXPECT_EQ(data.GetPosition(6), 37u);
+}
+
+TEST_F(CutSequenceAnimationTest, LoadedInfoReachesRealActorSlotsThroughFrameUpdateAndTimelineCommand)
+{
+    // PC 0x532CE0/0x532BC0 -> 0x534100 -> 0x533C90 -> 0x530B40.
+    auto* actor = Actor("cutsequence actor");
+    auto* info = LoadInfo("first", true);
+    auto* command = Make<CCutSequenceCommand>("CutSequenceCommand");
+    Owner->AttachEvent(*command);
+    command->m_iTime = 0;
+    command->m_rObject.m_Value = 0;
+    SetString(command->m_sObject, "Scene!Guard");
+    SetString(command->m_sSceneVariable, "");
+    command->m_Command.m_Value = actor->TimelineMessage = Message("AnimationTimelineCommand");
+    command->m_iData = 37;
+    command->ChangeStatus(ZEventBase::STATUS_OK, false);
+    ASSERT_EQ(List->m_Events.Count(), 1);
+
+    List->FrameUpdate();
+
+    EXPECT_TRUE(List->m_SceneStates[0].m_Started);
+    ASSERT_EQ(actor->Activations, 1);
+    EXPECT_EQ(actor->LastControl, 17);
+    EXPECT_EQ(actor->InvisibleCalls, 1);
+    EXPECT_EQ(actor->GeometryUpdates, 1);
+    auto& active = actor->m_Model->m_ActiveAnims[0];
+    EXPECT_EQ(active.header, &Headers[1]);
+    EXPECT_EQ(active.mode & 7, 3);
+    EXPECT_FLOAT_EQ(active.frame, 2.0f);
+    EXPECT_FLOAT_EQ(active.endFrame, 5.0f);
+    EXPECT_FLOAT_EQ(active.deltaframe, 25.0f);
+    EXPECT_FLOAT_EQ(info->m_Data.m_AnimationEndFrame, 5.0f);
+    EXPECT_EQ(actor->TimelineCalls, 0); // Native strict event-time < frame boundary.
+    actor->UpdateAnimationsAndGroundLink(0.04f);
+    EXPECT_FLOAT_EQ(active.frame, 3.0f);
+
+    ++SysInterface().FrameTime.secs;
+    List->FrameUpdate();
+    EXPECT_EQ(actor->Activations, 1);
+    EXPECT_EQ(actor->TimelineCalls, 1);
+    EXPECT_EQ(actor->TimelinePayload, 37u);
+    ++SysInterface().FrameTime.secs;
+    List->FrameUpdate();
+    EXPECT_EQ(actor->TimelineCalls, 1);
+}
+
+TEST_F(CutSequenceAnimationTest, LinkedObjectWalksBackwardPastOrdinaryLinksButNotGroups)
+{
+    auto* actor = Actor("earlier IK actor");
+    auto* plain = MakeExtraGeom<ZLNKOBJ>("later ordinary link");
+    LinkChild(*Group, *plain);
+    auto* info = LoadInfo("first", false);
+    List->FrameUpdate();
+    ASSERT_EQ(actor->Activations, 1);
+    EXPECT_EQ(actor->LastControl, 1);
+    EXPECT_EQ(actor->m_Model->m_ActiveAnims[0].header, &Headers[1]);
+    EXPECT_FLOAT_EQ(info->m_Data.m_AnimationEndFrame, 10.0f);
+    EXPECT_EQ(plain->m_Model->m_ActiveAnims[0].mode & 7, 0);
+
+    auto* barrier = MakeExtraGeom<ZGROUP>("later group boundary");
+    LinkChild(*Group, *barrier);
+    List->StartScene(Scene);
+    EXPECT_EQ(actor->Activations, 1); // PC 0x530B40 does not scan across this boundary.
+    EXPECT_EQ(actor->GeometryUpdates, 1);
+}
+
+TEST_F(CutSequenceAnimationTest, AnimationChainUsesLoadedPositionCountAndStrictEndBoundary)
+{
+    auto* actor = Actor("chained IK actor");
+    auto* info = LoadInfo("first, second", true, 2);
+    ASSERT_EQ(info->m_Data.m_Positions.Count(), 2);
+    EXPECT_FALSE(info->m_Data.m_HasPosition); // Zero refs still bound the native chain count.
+    List->FrameUpdate();
+    ASSERT_EQ(actor->Activations, 1);
+    List->UpdateScene(Scene, 5.0f);
+    EXPECT_EQ(actor->Activations, 1);
+    EXPECT_EQ(info->m_Data.m_AnimationIndex, 0);
+
+    SysInterface().FrameTime.secs += 256; // 6.25 authored frames.
+    List->FrameUpdate();
+    ASSERT_EQ(actor->Activations, 2);
+    EXPECT_EQ(actor->LastControl, 17);
+    EXPECT_EQ(actor->GeometryUpdates, 2);
+    EXPECT_EQ(actor->m_Model->m_ActiveAnims[0].header, &Headers[2]);
+    EXPECT_EQ(info->m_Data.m_AnimationIndex, 1);
+    EXPECT_FLOAT_EQ(info->m_Data.m_AnimationEndFrame, 25.0f);
+    List->UpdateScene(Scene, 30.0f);
+    EXPECT_EQ(actor->Activations, 2);
+}
+
+TEST_F(CutSequenceAnimationTest, AnimationNamesAloneDoNotInventUnpositionedChainEntries)
+{
+    auto* actor = Actor("single IK actor");
+    auto* info = LoadInfo("first, second", true);
+    List->FrameUpdate();
+    ASSERT_EQ(actor->Activations, 1);
+    List->UpdateScene(Scene, 20.0f);
+    EXPECT_EQ(actor->Activations, 1);
+    EXPECT_EQ(info->m_Data.m_AnimationIndex, 0);
+    EXPECT_FLOAT_EQ(info->m_Data.m_AnimationEndFrame, 5.0f);
+}
+
+TEST_F(CutSequenceAnimationTest, TemplateActorAcquisitionReusesRootCounterpartWithoutSharingModel)
+{
+    auto* sourceActor = Actor("template IK actor");
+    auto* counterpart = MakeExtraGeom<ZGROUP>("Root!Scene!Guard");
+    auto* liveActor = Actor("live IK actor", counterpart);
+    auto* objects = MakeExtraGeom<ZLIST>("root cutsequence objects");
+    objects->m_pZList = ZUniMemory::New<REFTAB>(16, 0);
+    objects->m_pZList->Add(counterpart->GetRef());
+    List->m_Objects = objects;
+    List->m_ReuseObjects = false;
+    Group->BaseGeom()->m_lControl |= 0x400u;
+    auto* info = LoadInfo("first", true);
+
+    EXPECT_EQ(List->AcquireObject("Guard", Scene->m_pZList, &info->m_Data), counterpart->GetRef());
+    EXPECT_EQ(List->m_CreatedObjects.Count(), 0);
+    ASSERT_EQ(List->m_ReusedObjects.Count(), 1);
+    auto* record = reinterpret_cast<CCutSequenceList::ObjectRecord*>(
+        List->m_ReusedObjects.Find(counterpart->GetRef()));
+    ASSERT_NE(record, nullptr);
+    EXPECT_EQ(record->m_Data.m_Original, Group->GetRef());
+    EXPECT_EQ(record->m_Data.m_Users, 1u);
+    EXPECT_EQ(sourceActor->InvisibleCalls, 0);
+    EXPECT_EQ(liveActor->InvisibleCalls, 1);
+    EXPECT_NE(sourceActor->m_Model, liveActor->m_Model);
+
+    List->StartScene(Scene);
+    EXPECT_EQ(liveActor->Activations, 1);
+    EXPECT_EQ(sourceActor->Activations, 0);
+    EXPECT_EQ(liveActor->m_Model->m_ActiveAnims[0].header, &Headers[1]);
 }

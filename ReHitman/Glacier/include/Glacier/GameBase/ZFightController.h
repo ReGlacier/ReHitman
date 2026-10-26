@@ -39,10 +39,10 @@ namespace Glacier
             void LoadSave(ISerializerStream& stream);
 
             // members
-            ZREF rActor = 0;       // +0x0
-            uint32_t iChannel = 0; // +0x4
-            eStatus status = eStatus::ENGAGED;    // +0x8
-            eAttackStyle style = eAttackStyle::eAttackStyle_RETREAT;  // +0xC
+            ZREF rActor;       // +0x0
+            uint32_t iChannel; // +0x4
+            eStatus status;    // +0x8
+            eAttackStyle style; // +0xC
             ZREF rTarget;      // +0x10
             ZREF rTargetDress; // +0x14
         };

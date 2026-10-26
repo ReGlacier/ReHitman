@@ -1227,9 +1227,10 @@ namespace Hitman
 
     float ZHM3Actor::GetCombatStrength()
     {
-        const float health = GetHealth();
+        // PC 0x633720: query weapon first, then clamp health, not weapon strength.
         const float strength = GetWeaponStrength();
-        return health * (strength < 0.0f ? 0.0f : strength);
+        const float health = GetHealth();
+        return (health < 0.0f ? 0.0f : health) * strength;
     }
 
     void ZHM3Actor::SetActorState(Glacier::ZActor::ACTORSTATE state)
@@ -1800,7 +1801,7 @@ namespace Hitman
 
     float ZHM3Actor::GetHealth() const
     {
-        return m_fStartingHitpoints > 0.0f ? m_fHitpoints / m_fStartingHitpoints : 0.0f;
+        return m_fStartingHitpoints <= 0.0f ? 0.0f : m_fHitpoints / m_fStartingHitpoints;
     }
 
     float ZHM3Actor::GetWeaponStrength()

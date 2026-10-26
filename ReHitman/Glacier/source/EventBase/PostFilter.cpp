@@ -171,73 +171,75 @@ namespace Glacier
             };
 
             RTP::ZDataProperty<int32_t> BoxDefaultPalette{
-                .m_Node = {.m_Next = nullptr, .m_Name = "m_lDefaultPalette", .m_Filter = 1},
+                .m_Node = {.m_Next = nullptr, .m_Name = nullptr, .m_Filter = 1},
                 .m_VirtualTable = &RTP::VirtualTables::Data_int,
                 .m_Offset = CLASS_PROPERTY(ZPostFilterBoxEvent, m_lDefaultPalette),
             };
             RTP::ZDataProperty<bool> BoxBloom{
-                .m_Node = {.m_Next = BoxDefaultPalette, .m_Name = "m_bBloomEnabled", .m_Filter = 1},
+                .m_Node = {.m_Next = BoxDefaultPalette, .m_Name = nullptr, .m_Filter = 1},
                 .m_VirtualTable = &RTP::VirtualTables::Data_bool,
                 .m_Offset = CLASS_PROPERTY(ZPostFilterBoxEvent, m_bBloomEnabled),
             };
             RTP::ZDataProperty<bool> BoxNoise{
-                .m_Node = {.m_Next = BoxBloom, .m_Name = "m_bNoiseEnabled", .m_Filter = 1},
+                .m_Node = {.m_Next = BoxBloom, .m_Name = nullptr, .m_Filter = 1},
                 .m_VirtualTable = &RTP::VirtualTables::Data_bool,
                 .m_Offset = CLASS_PROPERTY(ZPostFilterBoxEvent, m_bNoiseEnabled),
             };
             RTP::ZDataProperty<bool> BoxOffset{
-                .m_Node = {.m_Next = BoxNoise, .m_Name = "m_bOffsetEnabled", .m_Filter = 1},
+                .m_Node = {.m_Next = BoxNoise, .m_Name = nullptr, .m_Filter = 1},
                 .m_VirtualTable = &RTP::VirtualTables::Data_bool,
                 .m_Offset = CLASS_PROPERTY(ZPostFilterBoxEvent, m_bOffsetEnabled),
             };
             RTP::ZDataProperty<bool> BoxFinish{
-                .m_Node = {.m_Next = BoxOffset, .m_Name = "m_bFinishEnabled", .m_Filter = 1},
+                .m_Node = {.m_Next = BoxOffset, .m_Name = nullptr, .m_Filter = 1},
                 .m_VirtualTable = &RTP::VirtualTables::Data_bool,
                 .m_Offset = CLASS_PROPERTY(ZPostFilterBoxEvent, m_bFinishEnabled),
             };
             RTP::ZDataProperty<bool> BoxLast{
-                .m_Node = {.m_Next = BoxFinish, .m_Name = "m_bLastEnabled", .m_Filter = 1},
+                .m_Node = {.m_Next = BoxFinish, .m_Name = nullptr, .m_Filter = 1},
                 .m_VirtualTable = &RTP::VirtualTables::Data_bool,
                 .m_Offset = CLASS_PROPERTY(ZPostFilterBoxEvent, m_bLastEnabled),
             };
             RTP::ZDataProperty<bool> BoxZ{
-                .m_Node = {.m_Next = BoxLast, .m_Name = "m_bZEnabled", .m_Filter = 1},
+                .m_Node = {.m_Next = BoxLast, .m_Name = nullptr, .m_Filter = 1},
                 .m_VirtualTable = &RTP::VirtualTables::Data_bool,
                 .m_Offset = CLASS_PROPERTY(ZPostFilterBoxEvent, m_bZEnabled),
             };
             RTP::ZDataProperty<bool> BoxBuffer2{
-                .m_Node = {.m_Next = BoxZ, .m_Name = "m_bBuf2Enabled", .m_Filter = 1},
+                .m_Node = {.m_Next = BoxZ, .m_Name = nullptr, .m_Filter = 1},
                 .m_VirtualTable = &RTP::VirtualTables::Data_bool,
                 .m_Offset = CLASS_PROPERTY(ZPostFilterBoxEvent, m_bBuf2Enabled),
             };
             RTP::ZDataProperty<bool> BoxBuffer1{
-                .m_Node = {.m_Next = BoxBuffer2, .m_Name = "m_bBuf1Enabled", .m_Filter = 1},
+                .m_Node = {.m_Next = BoxBuffer2, .m_Name = nullptr, .m_Filter = 1},
                 .m_VirtualTable = &RTP::VirtualTables::Data_bool,
                 .m_Offset = CLASS_PROPERTY(ZPostFilterBoxEvent, m_bBuf1Enabled),
             };
             RTP::ZEnumProperty BoxPriority{
-                .m_Node = {.m_Next = BoxBuffer1, .m_Name = "EPriority", .m_Filter = 1},
+                .m_Node = {.m_Next = BoxBuffer1, .m_Name = nullptr, .m_Filter = 1},
                 .m_VirtualTable = &RTP::VirtualTables::Enum,
                 .m_Offset = CLASS_PROPERTY(ZPostFilterBoxEvent, m_ePriority),
                 .m_Info = &g_PostFilterPriorityInfo,
             };
             RTP::ZDataProperty<ZRTString> BoxName{
-                .m_Node = {.m_Next = BoxPriority, .m_Name = "m_rPostfilterName", .m_Filter = 1},
+                .m_Node = {.m_Next = BoxPriority, .m_Name = nullptr, .m_Filter = 1},
                 .m_VirtualTable = &RTP::VirtualTables::Data_ZRTString,
                 .m_Offset = CLASS_PROPERTY(ZPostFilterBoxEvent, m_rPostfilterName),
             };
-            RTP::ZDataProperty<ZGEOMREF> BoxPostFilter{
-                .m_Node = {.m_Next = BoxName, .m_Name = "m_rPostFilter", .m_Filter = 1},
-                .m_VirtualTable = &RTP::VirtualTables::Data_ZGEOMREF,
-                .m_Offset = reinterpret_cast<ZGEOMREF*>(CLASS_PROPERTY(ZPostFilterBoxEvent, m_rPostFilter)),
+            // PC 0x80D944: float[3] at serializable-relative +0xFC
+            // (complete-object +0x100), not a third geometry reference.
+            RTP::ZDataProperty<float[3]> BoxParameters{
+                .m_Node = {.m_Next = BoxName, .m_Name = nullptr, .m_Filter = 1},
+                .m_VirtualTable = &RTP::VirtualTables::Data_float_3,
+                .m_Offset = CLASS_PROPERTY(ZPostFilterBoxEvent, m_BoxParameters),
             };
             RTP::ZDataProperty<ZGEOMREF> BoxReference2{
-                .m_Node = {.m_Next = BoxPostFilter, .m_Name = "m_rReferenceObject2", .m_Filter = 1},
+                .m_Node = {.m_Next = BoxParameters, .m_Name = nullptr, .m_Filter = 1},
                 .m_VirtualTable = &RTP::VirtualTables::Data_ZGEOMREF,
                 .m_Offset = reinterpret_cast<ZGEOMREF*>(CLASS_PROPERTY(ZPostFilterBoxEvent, m_rReferenceObject2)),
             };
             RTP::ZDataProperty<ZGEOMREF> BoxPostFilter2{
-                .m_Node = {.m_Next = BoxReference2, .m_Name = "m_rPostFilter2", .m_Filter = 1},
+                .m_Node = {.m_Next = BoxReference2, .m_Name = nullptr, .m_Filter = 1},
                 .m_VirtualTable = &RTP::VirtualTables::Data_ZGEOMREF,
                 .m_Offset = reinterpret_cast<ZGEOMREF*>(CLASS_PROPERTY(ZPostFilterBoxEvent, m_rPostFilter2)),
             };
@@ -1223,9 +1225,7 @@ namespace Glacier
           m_rCutSeqReference(0),
           m_rPostFilter2(0),
           m_rReferenceObject2(0),
-          m_rPostFilter(0),
-          m_rReferenceObject(0),
-          m_rLookAtObject(0),
+          m_BoxParameters{},
           m_rPostfilterName(),
           m_ePriority(SCENE),
           m_bBuf1Enabled(false),

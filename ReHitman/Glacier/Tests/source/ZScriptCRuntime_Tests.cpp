@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstring>
 #include <initializer_list>
+#include <type_traits>
 
 using namespace Glacier;
 
@@ -33,6 +34,7 @@ namespace Glacier
 namespace
 {
     static_assert(sizeof(ZScheduledEvent) == 0x1C);
+    static_assert(!std::has_virtual_destructor_v<ZScheduledEvent>);
     static_assert(offsetof(ZScheduledEvent, m_tNextRun) == 0x18);
     static_assert(sizeof(ZScriptC) == 0x38);
     static_assert(sizeof(ScriptState) == 0x40);
@@ -178,6 +180,10 @@ namespace
         uintptr_t PayloadOffset;
         ZOffsetAlloc* OuterAllocator;
         bool NestedAllocatorMatches;
+        ZMSGID ReceivedMessage;
+        const void* ReceivedPayload;
+        const SCRIPTCREATOR* HandlerDuringMessage;
+        uint8_t DamagePayload[0x38];
     };
 
     RuntimeContext& Context(ScriptState* state)
@@ -221,6 +227,19 @@ namespace
         context.ExitDuringMessage = state->m_pVariables->m_lExitFunctionIndex;
         if (context.Replacement)
             state->m_pVariables = context.Replacement;
+    }
+
+    void CaptureActorDamage(ScriptState* state, ZMSGID message, const void* payload)
+    {
+        auto& context = Context(state);
+        ++context.Calls;
+        context.ReceivedMessage = message;
+        context.ReceivedPayload = payload;
+        context.HandlerDuringMessage = state->m_pMessageHandler;
+        context.FunctionDuringMessage = state->m_pVariables->m_lFunctionIndex;
+        EXPECT_NE(state->m_Flags & ZSC_FLAG_HANDLING_MESSAGE, 0);
+        ASSERT_NE(payload, nullptr);
+        std::memcpy(context.DamagePayload, payload, sizeof(context.DamagePayload));
     }
 
     void NestedMessage(ScriptState* state, ZMSGID message, const void*)
@@ -501,6 +520,101 @@ TEST_F(ZScriptCRuntimeTest, CommandQueueDeduplicatesInlinePayloadsAndTracksItsTa
     ASSERT_NE(first->m_pNext, nullptr);
     EXPECT_EQ(first->m_pLast, first->m_pNext);
     EXPECT_EQ(first->m_pNext->m_pNext, nullptr);
+}
+
+TEST_F(ZScriptCRuntimeTest, ActorDamageStateHandlerReceivesTheOriginalFullPayload)
+{
+    Root()->m_Flags = 0;
+    Controller.ProcessMessage = CaptureActorDamage;
+    Creator.ProcessMessage = ReplaceMessageFrame;
+    uint32_t payload[14]{};
+    payload[6] = 37;
+    payload[13] = 0x12345678;
+    static_assert(sizeof(payload) == 0x38);
+
+    EXPECT_EQ(Event->DoEvent(0x20, 0x921, payload), 0);
+
+    EXPECT_EQ(Data().Calls, 1);
+    EXPECT_EQ(Data().ReceivedMessage, 0x921);
+    EXPECT_EQ(Data().ReceivedPayload, payload);
+    EXPECT_EQ(std::memcmp(Data().DamagePayload, payload, sizeof(payload)), 0);
+    EXPECT_EQ(Data().HandlerDuringMessage, &Creator);
+    EXPECT_EQ(Data().FunctionDuringMessage, 0x8000);
+    EXPECT_EQ(Root()->m_pMessageHandler, nullptr);
+    EXPECT_EQ(Root()->m_pVariables->m_lFunctionIndex, 0);
+    EXPECT_EQ(Root()->m_Flags, 0);
+    EXPECT_EQ(g_pMessageAllocator, nullptr);
+}
+
+TEST_F(ZScriptCRuntimeTest, ActorDamageFallsBackThroughCreatorsAndRestoresTheHandlerCursor)
+{
+    Root()->m_Flags = 0;
+    SCRIPTCREATOR ancestor{};
+    SCRIPTCREATOR parent{};
+    SCRIPTCREATOR previousHandler{};
+    ancestor.ProcessMessage = CaptureActorDamage;
+    parent.m_pParentCreator = &ancestor;
+    Creator.m_pParentCreator = &parent;
+    Root()->m_pMessageHandler = &previousHandler;
+    uint32_t payload[14]{};
+    payload[13] = 1;
+
+    Event->Command(0x921, payload);
+
+    EXPECT_EQ(Data().Calls, 1);
+    EXPECT_EQ(Data().ReceivedMessage, 0x921);
+    EXPECT_EQ(Data().ReceivedPayload, payload);
+    EXPECT_EQ(std::memcmp(Data().DamagePayload, payload, sizeof(payload)), 0);
+    // PC advances the cursor past the selected creator before invoking it.
+    EXPECT_EQ(Data().HandlerDuringMessage, nullptr);
+    EXPECT_EQ(Root()->m_pMessageHandler, &previousHandler);
+    EXPECT_EQ(Root()->m_Flags, 0);
+    Root()->m_pMessageHandler = nullptr;
+    Creator.m_pParentCreator = nullptr;
+}
+
+TEST_F(ZScriptCRuntimeTest, ActorDamageQueueCopiesAndDeduplicatesAllBytesThenReplaysInlineData)
+{
+    Root()->m_Flags = ZSC_FLAG_SKIP_MESSAGE_QUEUE;
+    Controller.ProcessMessage = CaptureActorDamage;
+    uint32_t payload[14]{};
+    payload[6] = 37;
+    payload[13] = 1;
+    ASSERT_EQ(ZScriptC_MessageSizes[0x921 - 0x800], 0x38);
+    Event->Command(0x921, payload);
+    Event->Command(0x921, payload);
+    EXPECT_EQ(Root()->m_Flags >> 12, 1);
+    payload[13] = 2;
+    Event->Command(0x921, payload);
+    ASSERT_EQ(Root()->m_Flags >> 12, 2);
+    auto* first = Root()->m_pMessageCue;
+    ASSERT_NE(first, nullptr);
+    auto* second = first->m_pNext;
+    ASSERT_NE(second, nullptr);
+    EXPECT_EQ(first->m_pLast, second);
+    EXPECT_EQ(std::memcmp(second->GetData(), payload, sizeof(payload)), 0);
+    payload[13] = 1;
+    EXPECT_EQ(std::memcmp(first->GetData(), payload, sizeof(payload)), 0);
+
+    // Each slice yields after one replay, before the normal run entry executes.
+    Clock->Step = 5000;
+    Root()->m_Flags &= ~ZSC_FLAG_SKIP_MESSAGE_QUEUE;
+    Event->SchedUpdate();
+    EXPECT_EQ(Data().Calls, 1);
+    EXPECT_EQ(Data().ReceivedMessage, 0x921);
+    EXPECT_EQ(std::memcmp(Data().DamagePayload, payload, sizeof(payload)), 0);
+    EXPECT_EQ(Root()->m_pMessageCue, second);
+    EXPECT_EQ(Root()->m_Flags >> 12, 1);
+    ASSERT_NE(Root()->m_pMessageCue, nullptr);
+    EXPECT_EQ(Root()->m_pMessageCue->m_pLast, second);
+
+    payload[13] = 2;
+    Event->SchedUpdate();
+    EXPECT_EQ(Data().Calls, 2);
+    EXPECT_EQ(std::memcmp(Data().DamagePayload, payload, sizeof(payload)), 0);
+    EXPECT_EQ(Root()->m_pMessageCue, nullptr);
+    EXPECT_EQ(Root()->m_Flags, 0);
+    EXPECT_EQ(g_pMessageAllocator, nullptr);
 }
 
 TEST_F(ZScriptCRuntimeTest, CommandQueuesTheFullPcMessageRangeIncludingTheFormerlyMissingTail)
@@ -872,6 +986,95 @@ TEST_F(ZScriptCRuntimeTest, RemoveEventUsesRunningBit30AndChangedBit31)
         EXPECT_EQ(PackedSchedulerWord(*Thread), running | 0x1E5u | (running ? 0u : 0x80000000u));
     }
     Event->m_pScheduleEvent = Thread;
+}
+
+TEST_F(ZScriptCRuntimeTest, RetiringAForkThroughTheSchedulerCollapsesTheOwnerRing)
+{
+    SchedulerQueues queues;
+    auto* retired = static_cast<ZScheduledScript*>(Thread->ZScheduledScript::Fork());
+    ASSERT_EQ(Thread->m_pThread, retired);
+    ASSERT_EQ(retired->m_pThread, Thread);
+    Event->m_pScheduleEvent = retired;
+    retired->m_tNextRun.secs = -2048;
+    EXPECT_EQ(queues.Scheduler.m_pRunningThreads[0].First(), nullptr);
+    ASSERT_EQ(Thread->m_pThread, nullptr);
+    ASSERT_EQ(Event->m_pScheduleEvent, Thread);
+    EXPECT_FALSE(Thread->HasThreads());
+    EXPECT_EQ(Event->GetNrThreads(), 1);
+}
+
+TEST_F(ZScriptCRuntimeTest, DestroyingAMiddleThreadSplicesTheRingAndSelectsItsPredecessor)
+{
+    auto* retired = ZUniMemory::New<ZScheduledScript>(Event);
+    Thread->m_pThread = retired;
+    retired->m_pThread = ForkThread;
+    ForkThread->m_pThread = Thread;
+    Event->m_pScheduleEvent = ForkThread;
+    ZUniMemory::Delete(retired);
+    EXPECT_EQ(Thread->m_pThread, ForkThread);
+    EXPECT_EQ(ForkThread->m_pThread, Thread);
+    EXPECT_EQ(Event->m_pScheduleEvent, Thread);
+}
+
+TEST_F(ZScriptCRuntimeTest, DestroyingTheOwnerCurrentThreadSelectsTheSurvivingPredecessor)
+{
+    auto* retired = ZUniMemory::New<ZScheduledScript>(Event);
+    retired->m_pThread = Thread;
+    Thread->m_pThread = ForkThread;
+    ForkThread->m_pThread = retired;
+    Event->m_pScheduleEvent = retired;
+    ZUniMemory::Delete(retired);
+    EXPECT_EQ(Thread->m_pThread, ForkThread);
+    EXPECT_EQ(ForkThread->m_pThread, Thread);
+    EXPECT_EQ(Event->m_pScheduleEvent, ForkThread);
+}
+
+TEST_F(ZScriptCRuntimeTest, ReusingARetiredThreadForAnotherOwnerDoesNotRedirectCommand)
+{
+    ZEventBase otherOwner;
+    ZScheduledScript otherThread(&otherOwner);
+    auto* retired = ZUniMemory::New<ZScheduledScript>(Event);
+    Thread->m_pThread = retired;
+    retired->m_pThread = Thread;
+    Event->m_pScheduleEvent = retired;
+    retired->~ZScheduledScript();
+    auto* reused = znew_placement(retired, &otherOwner);
+    reused->m_pThread = &otherThread;
+    otherThread.m_pThread = reused;
+    otherOwner.m_pScheduleEvent = reused;
+
+    // Check before dispatch so a regression fails instead of hanging the test runner.
+    const bool detached = Thread->m_pThread == nullptr && Event->m_pScheduleEvent == Thread;
+    if (detached)
+    {
+        Root()->m_Flags = 0;
+        Controller.ProcessMessage = ReplaceMessageFrame;
+        Event->Command(0x91E, nullptr);
+        EXPECT_EQ(Data().Calls, 1);
+        EXPECT_EQ(Event->GetNrThreads(), 1);
+    }
+    ZUniMemory::Delete(reused);
+    // Restore fixture links even if the old missing-destructor behavior regresses.
+    Thread->m_pThread = nullptr;
+    Event->m_pScheduleEvent = Thread;
+    otherThread.m_pThread = nullptr;
+    otherOwner.m_pScheduleEvent = nullptr;
+    EXPECT_TRUE(detached);
+}
+
+TEST_F(ZScriptCRuntimeTest, ThreadDestructionSkipsOwnerResolutionAfterEventBufferTeardown)
+{
+    auto* retired = ZUniMemory::New<ZScheduledScript>(Event);
+    Thread->m_pThread = retired;
+    retired->m_pThread = Thread;
+    {
+        SavedGlobal<ZEventBuffer*> saved(EngineData().m_pGeomBuffer->m_pEventBuffer);
+        EngineData().m_pGeomBuffer->m_pEventBuffer = nullptr;
+        ZUniMemory::Delete(retired);
+    }
+    EXPECT_EQ(Thread->m_pThread, retired);
+    Thread->m_pThread = nullptr;
+    EXPECT_EQ(Event->m_pScheduleEvent, Thread);
 }
 
 TEST_F(ZScriptCRuntimeTest, SpecialMinusSevenStopsImmediatelyWithoutASleepContinuation)

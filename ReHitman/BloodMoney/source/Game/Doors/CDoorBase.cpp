@@ -6,6 +6,8 @@
 #include <Glacier/Serializer/IOutputSerializerStream.h>
 #include <Glacier/ZUniMemory.h>
 #include <BloodMoney/Game/Doors/CDoorAnim.h>
+#include <BloodMoney/Game/Doors/CSwingDoorAnim.h>
+#include <BloodMoney/Game/Doors/CMatPosDoorAnim.h>
 #include <BloodMoney/Game/ZHM3GameData.h>
 #include <BloodMoney/Game/ZHitman3.h>
 #include <BloodMoney/Game/Items/ZHM3ItemWeaponCustom.h>
@@ -20,6 +22,8 @@
 #include <Glacier/Physics/COLI.h>
 #include <Glacier/Physics/SHitInfo.h>
 #include <Glacier/Physics/ZCollisionBase.h>
+#include <Glacier/Render/Prim/ZPrimControlBase.h>
+#include <Glacier/Render/ZRenderBaseDll.h>
 #include <Glacier/IK/ZBoneModifyBase.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <Glacier/ZAction.h>
@@ -150,20 +154,37 @@ namespace Hitman
         ZOpeningBase::Init();
         CreateAnimations(m_eDoorType);
         if (m_eDoorState == EDoorState::Open)
+        {
+            m_lOpenedDirection = 1;
             SetPercentOpen(1.0f);
+        }
     }
 
     void CDoorBase::Init2()
     {
         ZOpeningBase::Init2();
-        SetPercentOpen(m_eDoorState == EDoorState::Open ? 1.0f : m_fPercentOpen);
-        CalcSizes();
-        GetBaseGeom().GetRootPoint(m_vStartPos);
+        AdjustOpenness(m_fPercentOpen, m_fSoundInsulation);
+        if (m_eDoorState == EDoorState::Open)
+            AdjustOpenness(1.0f, m_fSoundInsulation);
+        else
+            CloseGates();
+        ZASSERT(m_vOpenSize.x > 0.0f && m_vOpenSize.y > 0.0f && m_vOpenSize.z > 0.0f);
+        GetBaseGeom().GetRootPoint(m_vOpenPosCen);
+        GetBaseGeom().GetRootPoint(m_vOpenNegCen);
     }
 
     void CDoorBase::PostInit2()
     {
-        GetBaseGeom().SetMoving(true);
+        if (!m_pAction && !(m_Flags & (1u << 5)))
+        {
+            if (auto* action = static_cast<Glacier::ZAction*>(GetBaseGeom().FindEvent("Action")))
+                m_pAction = action->FindAction(nullptr, nullptr, static_cast<Glacier::EActionType>(29), 0);
+            if (!(m_Flags & (1u << 5)) && !m_pAction)
+                m_pAction = Glacier::ZAction::AddAction(&GetBaseGeom(),
+                    "AllLevels/Actions/OperateDoor", "AllLevels/Actions/OperateDoor",
+                    static_cast<Glacier::EActionType>(29), static_cast<Glacier::ZMSGID>(s_msgOperateDoor), 0, 0, 400);
+            GetBaseGeom().SetMoving(true);
+        }
     }
 
     void CDoorBase::SetPercentOpen(float percentOpen)
@@ -173,14 +194,30 @@ namespace Hitman
         else if (percentOpen > 1.0f)
             percentOpen = 1.0f;
         m_fPercentOpen = percentOpen;
+        if (m_rLinkedDoor)
+        {
+            GetBaseGeom().SendCommand(m_rLinkedDoor, static_cast<Glacier::ZMSGID>(s_msgLinkedPercent), &m_fPercentOpen);
+            percentOpen = m_fPercentOpen;
+        }
         Glacier::RefRun run;
         m_DoorParts.RunInitNxtRef(&run);
         while (uint32_t* part = m_DoorParts.RunNxtRefPtr(&run))
-            (void)part;
+            reinterpret_cast<CDoorAnim*>(part[1])->Animate(percentOpen);
     }
 
-    void CDoorBase::CreateAnimations(EDoorType) {}
-    void CDoorBase::DeleteAnimations() { m_DoorParts.Clear(); }
+    void CDoorBase::CreateAnimations(EDoorType type)
+    {
+        AddDoorPart(type, GetBaseGeom().GetRef());
+    }
+
+    void CDoorBase::DeleteAnimations()
+    {
+        Glacier::RefRun run;
+        m_DoorParts.RunInitNxtRef(&run);
+        while (auto* part = m_DoorParts.RunNxtRefPtr(&run))
+            ZUniMemory::Delete(reinterpret_cast<CDoorAnim*>(part[1]));
+        m_DoorParts.Clear();
+    }
 
     void CDoorBase::ExchangeState(Glacier::ISerializerStream& stream)
     {
@@ -251,7 +288,32 @@ namespace Hitman
 
     void CDoorBase::LoadObject(Glacier::IInputSerializerStream& stream) { ExchangeState(stream); }
     void CDoorBase::SaveObject(Glacier::IOutputSerializerStream& stream) { ExchangeState(stream); }
-    void CDoorBase::ExpandBounds(Glacier::ZMat3x3&, Glacier::ZVector3&, Glacier::ZVector3&, Glacier::ZBaseGeom*) {}
+    void CDoorBase::ExpandBounds(Glacier::ZMat3x3& mat, Glacier::ZVector3& center,
+        Glacier::ZVector3& size, Glacier::ZBaseGeom*)
+    {
+        FindReferenceNormal();
+        CreateAnimations(m_eDoorType);
+        CalcSizes();
+        DeleteAnimations();
+        auto maximum = m_vOpenNegCen + m_vOpenSize;
+        auto minimum = m_vOpenNegCen - m_vOpenSize;
+        const auto positiveMaximum = m_vOpenPosCen + m_vOpenSize;
+        const auto positiveMinimum = m_vOpenPosCen - m_vOpenSize;
+        for (int i = 0; i < 3; ++i)
+        {
+            maximum.Get()[i] = (std::max)(maximum.Get()[i], positiveMaximum.Get()[i]);
+            minimum.Get()[i] = (std::min)(minimum.Get()[i], positiveMinimum.Get()[i]);
+        }
+        center = (maximum + minimum) * 0.5f;
+        size = (maximum - minimum) * 0.5f;
+        for (int i = 0; i < 3; ++i)
+            size.Get()[i] = std::fabs(size.Get()[i]);
+        Glacier::ZMat3x3 start;
+        Glacier::quattomat(start, &m_qStartMat.x);
+        mat = start;
+        GetBaseGeom().GetRootMatPos(mat, center);
+        mat = start;
+    }
     void CDoorBase::End() { DeleteAnimations(); }
 
     void CDoorBase::RegisterNearbyUser(Glacier::ZGEOM* user, int side, bool hitman)
@@ -364,8 +426,73 @@ namespace Hitman
             if (entry.m_rActor && now - entry.m_lTime >= 5120.0)
                 entry.Reset();
     }
-    void CDoorBase::AddDoorPart(EDoorType, uint32_t ref) { m_DoorParts.AddUnique(ref); }
-    void CDoorBase::CalcBox(float, float*, float*) {}
+    void CDoorBase::AddDoorPart(EDoorType type, uint32_t ref)
+    {
+        auto* base = Glacier::ZBaseGeom::RefToPtr(ref);
+        auto* slot = m_DoorParts.Add(ref);
+        auto* collision = FindColiObject(base);
+        CDoorAnim* animation = nullptr;
+        if (type == EDoorType::MatPosAnim && base->GetGeom()
+            && base->GetGeom()->GetChunkData(1262836051))
+            animation = ZUniMemory::New<CMatPosDoorAnim>(collision, base);
+        else
+        {
+            ZASSERT(type == EDoorType::Normal || type == EDoorType::MatPosAnim);
+            Glacier::ZVector3 direction(GetRefNormal());
+            GetBaseGeom().GetRootVect(direction);
+            base->GetLocalVect(direction);
+            animation = ZUniMemory::New<CSwingDoorAnim>(collision, base, direction);
+        }
+        slot[0] = reinterpret_cast<uint32_t>(animation);
+        m_fOpenTime = (std::max)(m_fOpenTime, animation->GetAnimationTime());
+        m_fSlowOpenTime = m_fOpenTime + m_fOpenTime;
+        m_fNormalOpenTime = m_fOpenTime;
+    }
+    void CDoorBase::CalcBox(float percent, float* center, float* size)
+    {
+        const float savedPercent = m_fPercentOpen;
+        auto* base = GetBaseGeom().BaseGeom();
+        const auto savedPos = base->m_vPos;
+        const auto savedMat = base->m_mMat;
+        SetPercentOpen(percent);
+        Glacier::ZVector3 minimum(1.0e38f);
+        Glacier::ZVector3 maximum(-1.0e38f);
+        Glacier::RefRun run;
+        m_DoorParts.RunInitNxtRef(&run);
+        for (auto ref = m_DoorParts.RunNxtRef(&run); run; ref = m_DoorParts.RunNxtRef(&run))
+        {
+            auto* part = Glacier::ZBaseGeom::RefToPtr(ref);
+            part->SetControl(0x20000000u, 0);
+            part->ForceCalcMaxMin();
+            Glacier::ZVector3 partCenter;
+            Glacier::ZVector3 partSize;
+            part->GetCen(partCenter);
+            part->GetSize(partSize);
+            auto high = partCenter + partSize;
+            auto low = partCenter - partSize;
+            part->GetRootPoint(high);
+            part->GetRootPoint(low);
+            GetBaseGeom().BaseGeom()->ParentGroup()->GetLocalPoint(low);
+            GetBaseGeom().BaseGeom()->ParentGroup()->GetLocalPoint(high);
+            high -= savedPos;
+            Glacier::vmtmul(high, savedMat);
+            low -= savedPos;
+            Glacier::vmtmul(low, savedMat);
+            for (int i = 0; i < 3; ++i)
+            {
+                maximum.Get()[i] = (std::max)(maximum.Get()[i], high.Get()[i]);
+                maximum.Get()[i] = (std::max)(maximum.Get()[i], low.Get()[i]);
+                minimum.Get()[i] = (std::min)(minimum.Get()[i], high.Get()[i]);
+                minimum.Get()[i] = (std::min)(minimum.Get()[i], low.Get()[i]);
+            }
+        }
+        SetPercentOpen(savedPercent);
+        for (int i = 0; i < 3; ++i)
+        {
+            center[i] = (maximum.Get()[i] + minimum.Get()[i]) * 0.5f;
+            size[i] = std::fabs((maximum.Get()[i] - minimum.Get()[i]) * 0.5f);
+        }
+    }
     Glacier::ZBaseGeom* CDoorBase::FindColiObject(Glacier::ZBaseGeom* geom)
     {
         if (!geom->IsDerivedFrom<Glacier::ZGROUP>())
@@ -400,7 +527,34 @@ namespace Hitman
         }
         return largest;
     }
-    void CDoorBase::VerifyCollision(Glacier::ZBaseGeom*) {}
+    void CDoorBase::VerifyCollision(Glacier::ZBaseGeom* geom)
+    {
+        // VERIFIED WITH PC AT 0x5BA280
+        auto* collision = FindColiObject(geom);
+        ZASSERT(collision);
+        auto prim = collision->Prim();
+        for (;;)
+        {
+            if (Glacier::g_pRenderDll->m_pPrimControl->GetCollisionFlags(prim) & 0x20u)
+            {
+                const auto entries = static_cast<int32_t>(
+                    Glacier::g_pRenderDll->m_pPrimControl->GetNumEntries(prim, 1));
+                if (entries > 256)
+                {
+                    ZASSERT(geom->GetGeom());
+                    collision->SetControl(0, 0x20u);
+                }
+                else if (entries > 128)
+                {
+                    ZASSERT(geom->GetGeom());
+                    return;
+                }
+            }
+            prim = Glacier::g_pRenderDll->m_pPrimControl->GetSubPrim(prim, 1);
+            if (!prim)
+                return;
+        }
+    }
     void CDoorBase::OpenGates()
     {
         auto* room = GetCurrentRoom();
@@ -635,9 +789,53 @@ namespace Hitman
         }
         CloseGates();
     }
-    void CDoorBase::OnOpened() { OpenGates(); }
-    void CDoorBase::OpenSound() { m_eSoundState = ESoundState::Open; }
-    void CDoorBase::CloseSound() { m_eSoundState = ESoundState::Close; }
+    void CDoorBase::OnOpened()
+    {
+        if (m_sndOpened)
+        {
+            if (m_eStopSoundState == ESoundState::Serial)
+            {
+                StopSound(m_rFirstSound);
+                StopSound(m_rSecondSound);
+                m_rThirdSound = PlaySound(m_sndOpened);
+            }
+            else if (m_eStopSoundState == ESoundState::Parallel)
+                m_rThirdSound = PlaySound(m_sndOpened);
+        }
+        if (m_Flags & AutoClose)
+        {
+            m_eDoorState = EDoorState::CloseWait;
+            m_fOpenTime = m_fNormalOpenTime;
+            m_fPauseEnd = static_cast<float>(Glacier::g_pSysInterface->FrameTime.secs + 5120) * (1.0f / 1024.0f);
+        }
+        else
+        {
+            m_eDoorState = EDoorState::Open;
+            GetBaseEvent()->DeactivateFrameUpdate();
+        }
+    }
+
+    void CDoorBase::OpenSound()
+    {
+        StopSound(m_rFirstSound);
+        StopSound(m_rSecondSound);
+        if (m_eStartSoundState == ESoundState::Serial || m_eStartSoundState == ESoundState::Parallel)
+            m_rFirstSound = PlaySound(m_sndOpen);
+        if (m_eStartSoundState == ESoundState::Parallel)
+            m_rSecondSound = PlaySound(m_sndOpenLoop);
+    }
+
+    void CDoorBase::CloseSound()
+    {
+        StopSound(m_rFirstSound);
+        if (m_eStartSoundState == ESoundState::Serial || m_eStartSoundState == ESoundState::Parallel)
+            m_rFirstSound = PlaySound(m_sndClose);
+        if (m_eStartSoundState == ESoundState::Parallel)
+        {
+            StopSound(m_rSecondSound);
+            m_rSecondSound = PlaySound(m_sndCloseLoop);
+        }
+    }
     void CDoorBase::StopSound(uint32_t sound)
     {
         if (sound)
@@ -692,7 +890,37 @@ namespace Hitman
         }
         return ref;
     }
-    void CDoorBase::CalcSizes() { GetBaseGeom().GetSize(m_vOpenSize); }
+    void CDoorBase::CalcSizes()
+    {
+        Glacier::ZMat3x3 mat;
+        GetBaseGeom().GetRootTM(mat, m_vStartPos);
+        Glacier::mattoquat(&m_qStartMat.x, mat);
+        Glacier::ZVector3 closedCenter, closedSize, positiveCenter, positiveSize;
+        CalcBox(0.0f, closedCenter, closedSize);
+        const auto closedHigh = closedCenter + closedSize;
+        const auto closedLow = closedCenter - closedSize;
+        CalcBox(1.0f, positiveCenter, positiveSize);
+        auto high = positiveCenter + positiveSize;
+        auto low = positiveCenter - positiveSize;
+        for (int i = 0; i < 3; ++i)
+        {
+            high.Get()[i] = (std::max)(high.Get()[i], closedHigh.Get()[i]);
+            low.Get()[i] = (std::min)(low.Get()[i], closedLow.Get()[i]);
+        }
+        m_vOpenPosCen = (high + low) * 0.5f;
+        m_vOpenSize = (high - low) * 0.5f;
+        ZASSERT(m_vOpenSize.x > 0.0f && m_vOpenSize.y > 0.0f && m_vOpenSize.z > 0.0f);
+        Glacier::ZVector3 negativeCenter, negativeSize;
+        CalcBox(-1.0f, negativeCenter, negativeSize);
+        high = negativeCenter + negativeSize;
+        low = negativeCenter - negativeSize;
+        for (int i = 0; i < 3; ++i)
+        {
+            high.Get()[i] = (std::max)(high.Get()[i], closedHigh.Get()[i]);
+            low.Get()[i] = (std::min)(low.Get()[i], closedLow.Get()[i]);
+        }
+        m_vOpenNegCen = (high + low) * 0.5f;
+    }
     Glacier::ZROOM* CDoorBase::GetCurrentRoom() { return GetBaseGeom().m_baseGeom ? GetBaseGeom().m_baseGeom->GetOwnerRoom() : nullptr; }
 
     bool CDoorBase::CanOpen(Glacier::ZGEOM*) const { return !IsLocked(); }
@@ -851,9 +1079,134 @@ namespace Hitman
     bool CDoorBase::RequestUnlock(Glacier::ZGEOM* user) { if (!CanUnlock(user)) return false; Unlock(); return true; }
     bool CDoorBase::RequestLock(Glacier::ZGEOM* user) { if (!CanLockUnlock(user)) return false; Lock(); return true; }
     bool CDoorBase::DoItSlow(Glacier::ZGEOM*) const { return (m_Flags & OpenSlow) != 0; }
-    void CDoorBase::SetPause(float duration) { m_fPauseEnd = duration; }
+    void CDoorBase::SetPause(float duration)
+    {
+        const auto ticks = static_cast<int32_t>(duration * -1024.0f);
+        m_fPauseEnd = static_cast<float>(Glacier::g_pSysInterface->FrameTime.secs - ticks) * (1.0f / 1024.0f);
+    }
     void CDoorBase::UnPause() { m_fPauseEnd = 0.0f; }
-    void CDoorBase::FrameUpdate() { CheckForNearbyUserTimeouts(); }
+    void CDoorBase::FrameUpdate()
+    {
+        if (Glacier::g_pSysInterface->FrameTime.secs < static_cast<int32_t>(m_fPauseEnd * 1024.0f))
+            return;
+        CheckForNearbyUserTimeouts();
+        const float oldPercent = m_fPercentOpen;
+        float percent = oldPercent;
+        const float step = static_cast<float>(m_lOpenedDirection) / m_fOpenTime
+            * Glacier::g_pSysInterface->DeltaFrameTime;
+        switch (m_eDoorState)
+        {
+        case EDoorState::Opening:
+            percent += step;
+            if ((step < 0.0f && percent <= -1.0f) || (step > 0.0f && percent >= 1.0f))
+            {
+                percent = step < 0.0f ? -1.0f : 1.0f;
+                if (m_fOpenTime == m_fNormalOpenTime * 0.5f && m_eDoorType == EDoorType::Normal)
+                {
+                    m_fOpenTime = m_fSlowOpenTime;
+                    m_eDoorState = EDoorState::Swinging;
+                    m_fSwingStartTime = static_cast<float>(Glacier::g_pSysInterface->FrameTime.secs) / 1024.0f;
+                }
+                else
+                    OnOpened();
+            }
+            break;
+        case EDoorState::Closing:
+            percent -= step;
+            if (percent * oldPercent <= 0.0f)
+                percent = 0.0f;
+            break;
+        case EDoorState::CloseWait:
+            if (BlockingObject(0) || KeepDoorOpen())
+                SetPause(5.0f);
+            else
+                Close();
+            break;
+        case EDoorState::Swinging:
+            if (Glacier::g_pSysInterface->FrameTime.secs
+                < static_cast<int32_t>((m_fSwingStartTime + 0.25f) * 1024.0f))
+                percent = -step + percent;
+            else
+            {
+                percent += step;
+                if (step < 0.0f && percent <= -1.0f)
+                {
+                    percent = -1.0f;
+                    OnOpened();
+                }
+                else if (step > 0.0f && percent >= 1.0f)
+                {
+                    percent = 1.0f;
+                    m_fSwingStartTime = 0.0f;
+                    OnOpened();
+                }
+            }
+            break;
+        default:
+            GetBaseEvent()->DeactivateFrameUpdate();
+            break;
+        }
+        Glacier::RefRun run;
+        m_DoorParts.RunInitNxtRef(&run);
+        while (auto* part = m_DoorParts.RunNxtRefPtr(&run))
+        {
+            const float allowed = reinterpret_cast<CDoorAnim*>(part[1])->CheckAnimate(m_fPercentOpen, percent);
+            if (percent > m_fPercentOpen)
+            {
+                if (percent > allowed)
+                    percent = allowed;
+            }
+            else if (percent < allowed)
+                percent = allowed;
+        }
+        SetPercentOpen(percent);
+        if (m_eDoorState == EDoorState::Closing && percent == 0.0f)
+            OnClosed();
+        if (m_eSoundState == ESoundState::Open && percent >= -0.2f && percent <= 0.2f
+            && m_fPercentOpen != 1.0f && m_fPercentOpen != 0.0f)
+        {
+            OpenSound();
+            m_eSoundState = ESoundState::Default;
+        }
+        else if (m_eSoundState == ESoundState::Close && percent >= -0.8f && percent <= 0.8f
+            && m_fPercentOpen != 1.0f && m_fPercentOpen != 0.0f)
+        {
+            CloseSound();
+            m_eSoundState = ESoundState::Default;
+        }
+        if (m_fPercentOpen != 1.0f && m_fPercentOpen != 0.0f)
+        {
+            if (oldPercent == m_fPercentOpen)
+            {
+                StopSound(m_rFirstSound);
+                m_rFirstSound = 0;
+                StopSound(m_rSecondSound);
+                m_rSecondSound = 0;
+            }
+            else
+            {
+                // PC 0x5B9BB4 / 0x5B9C25 really use these disjoint bounds.
+                if (m_eDoorState == EDoorState::Opening && percent >= 0.2f && percent <= -0.2f)
+                {
+                    if ((m_eStartSoundState == ESoundState::Serial || m_eStartSoundState == ESoundState::Parallel)
+                        && !m_rFirstSound)
+                        m_rFirstSound = PlaySound(m_sndOpen);
+                    if (m_eStartSoundState == ESoundState::Parallel && !m_rSecondSound)
+                        m_rSecondSound = PlaySound(m_sndOpenLoop);
+                }
+                if ((m_eDoorState == EDoorState::Opening || m_eDoorState == EDoorState::Closing)
+                    && percent >= 0.8f && percent <= -0.8f)
+                {
+                    if ((m_eStartSoundState == ESoundState::Serial || m_eStartSoundState == ESoundState::Parallel)
+                        && !m_rFirstSound)
+                        m_rFirstSound = PlaySound(m_sndClose);
+                    if (m_eStartSoundState == ESoundState::Parallel && !m_rSecondSound)
+                        m_rSecondSound = PlaySound(m_sndCloseLoop);
+                }
+            }
+        }
+        AdjustOpenness(m_fPercentOpen, m_fSoundInsulation);
+    }
     void CDoorBase::GetInitialState(EInitialDoorState& state)
     {
         state = IsLocked() ? EInitialDoorState::Locked

@@ -665,6 +665,7 @@ namespace Glacier
 
     bool ZIKLNKOBJ::CanPlayAnimSegment(Animation::Header* pAnimHeader, float fFrom, float fTo, bool bMirror)
     {
+        // VERIFIED WITH PC AT 0x50D760
         ZMat3x3 rootMat;
         ZVector3 rootPos;
         rootMat.Reset();
@@ -675,6 +676,8 @@ namespace Glacier
 
     bool ZIKLNKOBJ::CanPlayAnimSegment(Animation::Header* pAnimHeader, float fFrom, float fTo, const float* pRootMat, const float* pRootPos, bool bMirror, float, float)
     {
+        // PC 0x50D330 does not read either trailing float argument. Its clearance
+        // dimensions and ground probes use the fixed constants below.
         ZCollisionBase* collision = ZCollisionBase::GetCollisionInterface();
         if (collision->IsCollisionBoxLocked())
             return false;
@@ -684,8 +687,9 @@ namespace Glacier
             movement.x = -movement.x;
         float groundQuat[4];
         ZVector3 groundMovement;
-        pAnimHeader->GetGround(g_pEngineData->m_AnimationManager, (fTo - fFrom) * 0.5f, groundQuat, groundMovement, bMirror);
-        if (vlen2(movement) < vlen2(groundMovement))
+        pAnimHeader->GetGround(g_pSysInterface->m_pEngineData->m_AnimationManager, (fTo - fFrom) * 0.5f, groundQuat, groundMovement, bMirror);
+        if (movement.z * movement.z + movement.y * movement.y + movement.x * movement.x
+            < groundMovement.z * groundMovement.z + groundMovement.y * groundMovement.y + groundMovement.x * groundMovement.x)
             movement = groundMovement;
         TransformRootVector(movement, *reinterpret_cast<const ZMat3x3*>(pRootMat));
         movement.y = 0.0f;
@@ -695,13 +699,17 @@ namespace Glacier
 
         const float pathLength = movementLength + 30.0f;
         vsetlen(movement, pathLength);
-        const int stepCount = static_cast<int>(pathLength * Animation::Header::TIME_SCALE + 1.0f);
-        ZVector3 step = movement * (1.0f / static_cast<float>(stepCount));
+        const uint32_t stepCount = static_cast<uint32_t>(pathLength * Animation::Header::TIME_SCALE + 1.0f);
+        // PC keeps the full displacement intact; non-const Vector3::operator* mutates it.
+        ZVector3 step;
+        vscalar(step, movement, 1.0f / static_cast<float>(stepCount));
         ZMat3x3 boxMat;
         createmat(boxMat, movement, nullptr);
-        ZVector3 boxPos = ZVector3(pRootPos) + movement * 0.5f;
+        ZVector3 boxPos;
+        vscalar(boxPos, movement, 0.5f);
+        vadd(boxPos, pRootPos);
         boxPos.y += 90.0f;
-        ZVector3 boxSize(30.0f, static_cast<float>(25 * stepCount + 90), pathLength * 0.5f);
+        ZVector3 boxSize(30.0f, static_cast<float>(25u * stepCount + 90u), pathLength * 0.5f);
 
         char stripsBuffer[98304];
         ZCollisionBox* box = collision->LockCollisionBox(stripsBuffer, sizeof(stripsBuffer));
@@ -712,7 +720,7 @@ namespace Glacier
         current.y += 25.0f;
         const ZVector3 start(current);
         float maxY = current.y;
-        for (int i = 0; i <= stepCount; ++i)
+        for (uint32_t i = 0; i != stepCount + 1u; ++i)
         {
             SExtendedImpactInfo impact;
             if ((std::fabs(current.y - start.y) > 25.0f || i == stepCount)

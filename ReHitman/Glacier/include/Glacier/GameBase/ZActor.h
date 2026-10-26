@@ -16,6 +16,10 @@ namespace Glacier
     extern bool g_PerformFullUpdate;
     extern bool g_BankingEnabled;
 
+    // PC DWORD 0x97BD4C (initial bytes FFFFFFFF): nonzero rebuilds same-set bindings.
+    // Original symbol/purpose beyond this gate is unknown; bForce does not override it.
+    extern int32_t g_ActorMoveSetRebuildControl;
+
     // Per-actor desynchronisation offset (PC flt_97BE44) used by ClassFrameUpdate to
     // stagger each actor's next full update. Named after the symbol in the Xbox KL2 build.
     extern float timeSliceSpread;

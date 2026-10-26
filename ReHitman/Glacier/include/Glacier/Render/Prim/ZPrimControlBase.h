@@ -112,6 +112,7 @@ namespace Glacier
 
         // methods
         static ZPrimControlBase* Instance();
+        uint32_t GetCollisionFlags(uint32_t lPrim) const; // PC 0x46C9E0; non-virtual runtime accessor
 
         template <typename T>
         static T* GetPrimitive(uint32_t lPrim)

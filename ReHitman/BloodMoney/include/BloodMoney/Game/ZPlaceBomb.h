@@ -6,6 +6,8 @@
 #include <Glacier/Geom/ZGEOM.h>
 #include <Glacier/ZSTL/REFTAB.h>
 #include <Glacier/ZSTL/ZRTStringObject.h>
+#include <Glacier/Runtime/Macro.h>
+#include <Glacier/ZMessageResolver.h>
 
 
 namespace Hitman
@@ -19,9 +21,18 @@ namespace Hitman
     class ZPlaceBomb : public Glacier::CBaseEvent<Glacier::ZGEOM>
     {
     public:
-        // vtbl (not confirmed)
-        virtual const char* GetActionName();
-        virtual bool CanPlace();
+        DECLARE_ROUT_CLASS(ZPlaceBomb);
+        STATIC_CLASS_VAR(ZPlaceBomb, Glacier::ZMessageResolver, m_msgActivate);
+        STATIC_CLASS_VAR(ZPlaceBomb, Glacier::ZMessageResolver, m_msgPlaceBomb);
+        STATIC_CLASS_VAR(ZPlaceBomb, Glacier::ZMessageResolver, m_msgExplodeBomb);
+
+        ZPlaceBomb();
+        ~ZPlaceBomb() override = default;
+        const Glacier::RTP::ZPropertyInfo& GetProperties() const override;
+        void Init2() override;
+        void PostInit() override;
+        int Command(Glacier::ZMSGID command, Glacier::ZDATA data) override;
+        bool CanPlace();
 
         // data
         Glacier::REFTAB m_AffectedGeoms;
@@ -35,5 +46,15 @@ namespace Hitman
         int m_iCallBackFrame;
         Glacier::ZRTString m_szActionName;
     }; // Size 0x70
-    RE_VERIFY_SIZE(ZPlaceBomb, 0x70); // Verified
+    RE_VERIFY_SIZE(ZPlaceBomb, 0x70);
+    RE_VERIFY_OFFSET(ZPlaceBomb, m_AffectedGeoms, 0x30);
+    RE_VERIFY_OFFSET(ZPlaceBomb, m_rRigGeom, 0x4C);
+    RE_VERIFY_OFFSET(ZPlaceBomb, m_iItemType, 0x50);
+    RE_VERIFY_OFFSET(ZPlaceBomb, m_bPickupable, 0x54);
+    RE_VERIFY_OFFSET(ZPlaceBomb, m_pAction, 0x58);
+    RE_VERIFY_OFFSET(ZPlaceBomb, m_pItem, 0x5C);
+    RE_VERIFY_OFFSET(ZPlaceBomb, m_pAnim, 0x60);
+    RE_VERIFY_OFFSET(ZPlaceBomb, m_pAnim2, 0x64);
+    RE_VERIFY_OFFSET(ZPlaceBomb, m_iCallBackFrame, 0x68);
+    RE_VERIFY_OFFSET(ZPlaceBomb, m_szActionName, 0x6C);
 }

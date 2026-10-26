@@ -6,8 +6,8 @@
 
 namespace Glacier
 {
-    const uint8_t ZSpaceCell::SEEABLES_PER_CELL = 1; // TODO: Finish me
-    const uint8_t ZSpaceCell::ILLEGAL_INDEX = 0xFFu; // TODO: Finish me
+    const uint8_t ZSpaceCell::SEEABLES_PER_CELL = 63;
+    const uint8_t ZSpaceCell::ILLEGAL_INDEX = 0xFFu;
 
 
     ZSpaceCell::ZSpaceCell()
@@ -28,7 +28,7 @@ namespace Glacier
 
     uint8_t ZSpaceCell::AddSeeable(uint8_t lSeeable)
     {
-        if (m_iNumSeeables < 63)
+        if (m_iNumSeeables < SEEABLES_PER_CELL)
         {
             for (int i = 0; i < m_iNumSeeables; ++i)
             {

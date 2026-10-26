@@ -1,4 +1,5 @@
 #include <BloodMoney/Game/ZWeaponStorage.h>
+#include <BloodMoney/Game/ZHitmanWeaponStorage.h>
 #include <BloodMoney/Game/Items/ZHM3ItemTemplateWeapon.h>
 #include <BloodMoney/Game/Items/ZHM3ItemWeapon.h>
 #include <Glacier/Data/ZGameData.h>
@@ -253,6 +254,50 @@ namespace
         const char* PreviousName = nullptr;
         ZBaseGeom* PreviousBase = nullptr;
     };
+
+    TEST_F(WeaponStorageTest, HitmanStorageFactoryAndFivePropertySchemaMatchPc)
+    {
+        for (const char* alias : {"ZHitmanWeaponStorage", "ZGEOM_ZHitmanWeaponStorage"})
+        {
+            auto* event = ZBaseConRout::GetFactory().Create(alias);
+            ASSERT_NE(event, nullptr);
+            Events.push_back(event);
+            auto* storage = dynamic_cast<ZHitmanWeaponStorage*>(event);
+            ASSERT_NE(storage, nullptr);
+            EXPECT_EQ(sizeof(*storage), 0x100u);
+            EXPECT_EQ(storage->GetRoutClassInfo()->Size(), 0x100u);
+            EXPECT_EQ(storage->GetRoutClassInfo()->RoutCases(), 0u);
+            EXPECT_EQ(storage->GetRoutClassInfo()->m_lPrio, 0);
+            EXPECT_STREQ(storage->EventName(), "ZHitmanWeaponStorage");
+            EXPECT_EQ(storage->m_Storage.m_aLayers[0], 0);
+            EXPECT_EQ(storage->m_Storage.m_aLayers[1], 0);
+            EXPECT_EQ(storage->m_iNrOfRiflesInBox, 0);
+            EXPECT_EQ(storage->m_iNrOfPistolsInBox, 0);
+            EXPECT_FLOAT_EQ(storage->m_fAllowUpdateStorageTime, 0.0f);
+            const auto& info = storage->GetProperties();
+            EXPECT_EQ(&info, &ZHitmanWeaponStorage::Info);
+            EXPECT_EQ(info.Name, nullptr);
+            EXPECT_EQ(info.Super, &ZEventBase::Info);
+            const uintptr_t offsets[] = {0x44, 0x84, 0x88, 0x8C, 0xFC};
+            auto* node = info.First;
+            for (unsigned i = 0; i < 5; ++i)
+            {
+                ASSERT_NE(node, nullptr);
+                EXPECT_EQ(node->m_Name, nullptr);
+                EXPECT_EQ(node->m_Filter, i == 0 ? 1u : 2u);
+                auto* property = reinterpret_cast<RTP::ZDataProperty<uint8_t>*>(node);
+                const auto* field = reinterpret_cast<const uint8_t*>(static_cast<ZSerializableBase*>(storage))
+                    + reinterpret_cast<uintptr_t>(property->m_Offset);
+                EXPECT_EQ(field, reinterpret_cast<const uint8_t*>(storage) + offsets[i]);
+                node = node->m_Next;
+            }
+            EXPECT_EQ(node, nullptr);
+            const auto* boxType = reinterpret_cast<RTP::ZEnumProperty*>(info.First);
+            EXPECT_EQ(boxType->m_VirtualTable, &RTP::VirtualTables::Enum);
+            ASSERT_NE(boxType->m_Info, nullptr);
+            EXPECT_EQ(boxType->m_Info->m_Size, 4u);
+        }
+    }
 
     TEST_F(WeaponStorageTest, FactoryRegistersBothNamesAndNativeMetadata)
     {

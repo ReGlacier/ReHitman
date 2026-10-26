@@ -1,5 +1,6 @@
 #include <Glacier/Debug/sCall_u.h>
 #include <Glacier/System/ZSysInterface.h>
+#include <Glacier/ZUniMemory.h>
 #include <Glacier/ZSTL/STLport.h>
 #include <Glacier/ZSTL/zstring.h>
 #include <Windows.h>
@@ -99,7 +100,7 @@ namespace Glacier
             {
                 if (!g_setOnce)
                 {
-                    g_setOnce = new stlp::set<zstring>();
+                    g_setOnce = ZUniMemory::New<stlp::set<zstring>>();
                 }
 
                 zstring strMessage(szString);
@@ -126,6 +127,7 @@ namespace Glacier
                 OutputDebugStringA(szTimeStamp);
             }
 
+            printf("%s\n", szString);
             OutputDebugStringA(szString);
             OutputDebugStringA("\n");
 
@@ -154,9 +156,10 @@ namespace Glacier
     {
     }
 
-    void sCall_u::operator->()
+    sCall_u* sCall_u::operator->()
     {
-        Dump();
+        // PS2 0x376F50: selecting the call site must not emit a message.
+        return this;
     }
 
     void sCall_u::_uPrint(const char* fmt, ...)
@@ -202,62 +205,6 @@ namespace Glacier
             m_bIsConsoleLine,
             m_bDisplayOnce
         );
-    }
-
-    void sCall_u::Dump()
-    {
-#       if defined(REHITMAN_USE_REAL_ZASSERT)
-        if (!g_pSysInterface)
-        {
-            return;
-        }
-
-        char aMessageBuffer[4096] { 0 };
-
-        const char* szSeverity = "UNKNOWN";
-        switch (m_eSeverity)
-        {
-            case ZDebug::uSeverityEnums::eSEV_PRINT: szSeverity = "PRINT"; break;
-            case ZDebug::uSeverityEnums::eSEV_ERROR: szSeverity = "ERROR"; break;
-            case ZDebug::uSeverityEnums::eSEV_WARN1: szSeverity = "WARN1"; break;
-            case ZDebug::uSeverityEnums::eSEV_WARN2: szSeverity = "WARN2"; break;
-            case ZDebug::uSeverityEnums::eSEV_WARN3: szSeverity = "WARN3"; break;
-            case ZDebug::uSeverityEnums::eSEV_MSG:   szSeverity = "MSG"; break;
-            default: break;
-        }
-        const char* szFileName = m_szFile;
-        if (m_szFile)
-        {
-            const char* szSlash = strrchr(m_szFile, '\\');
-            if (!szSlash)
-                szSlash = strrchr(m_szFile, '/');
-            if (szSlash)
-                szFileName = szSlash + 1;
-        }
-
-        snprintf(
-            aMessageBuffer,
-            sizeof(aMessageBuffer),
-            (m_eSeverity == ZDebug::uSeverityEnums::eSEV_ERROR) ? "ERROR: \n\n" : ""
-            "Severity: %s\n"
-            "File: %s\n"
-            "Line: %u\n"
-            "Display Once: %s",
-            szSeverity,
-            szFileName ? szFileName : "Unknown",
-            m_iLine,
-            m_bDisplayOnce ? "Yes" : "No"
-        );
-
-        printf("%s\n", aMessageBuffer);
-        fflush(stdout);
-        OutputDebugString(aMessageBuffer);
-
-        if (m_eSeverity == ZDebug::uSeverityEnums::eSEV_ERROR)
-        {
-            g_pSysInterface->DisplayAssert(aMessageBuffer, m_szFile, m_iLine);
-        }
-#       endif
     }
 
     void ZDebugOpenOutputFile(const char* pszFileName)

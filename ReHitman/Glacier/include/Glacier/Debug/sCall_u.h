@@ -36,12 +36,10 @@ namespace Glacier
     public:
         // methods
         sCall_u(uint32_t iLine, const char* szFile, ZDebug::uSeverityEnums eSeverity, bool bDisplayOnce, bool bIsConsoleLine);
-        void operator->();
+        sCall_u* operator->();
 
         void _uPrint(const char* fmt, ...);
         void _uMsg(uChannelEnums eChannel, const char* fmt, ...);
-
-        void Dump();
 
         // members
         bool m_bIsConsoleLine;

@@ -27,6 +27,20 @@ namespace Hitman
         Glacier::ZGEOM& GetBaseGeom() override;
         Glacier::ZEventBase* GetBaseEvent() override;
         void FindRootNormal() override;
+
+        // Bind RTP PMFs to the complete event, not its secondary CDoorBase.
+        void GetInitialState(EInitialDoorState& value) { CDoorBase::GetInitialState(value); }
+        void SetInitialState(const EInitialDoorState& value) { CDoorBase::SetInitialState(value); }
+        void GetAutoClose(bool& value) { CDoorBase::GetAutoClose(value); }
+        void SetAutoClose(const bool& value) { CDoorBase::SetAutoClose(value); }
+        void GetHideAction(bool& value) { CDoorBase::GetHideAction(value); }
+        void SetHideAction(const bool& value) { CDoorBase::SetHideAction(value); }
+        void GetIgnoreBlockObj(bool& value) { CDoorBase::GetIgnoreBlockObj(value); }
+        void SetIgnoreBlockObj(const bool& value) { CDoorBase::SetIgnoreBlockObj(value); }
+        void GetSyncSound(bool& value) { CDoorBase::GetSyncSound(value); }
+        void SetSyncSound(const bool& value) { CDoorBase::SetSyncSound(value); }
+        void GetKeyHole(bool& value) { CDoorBase::GetKeyHole(value); }
+        void SetKeyHole(const bool& value) { CDoorBase::SetKeyHole(value); }
     };
 
     RE_VERIFY_SIZE(CDoor, 0x15C);

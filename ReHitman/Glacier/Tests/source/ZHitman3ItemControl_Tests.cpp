@@ -13,6 +13,7 @@
 #include <Glacier/Geom/ZGeomBuffer.h>
 #include <Glacier/Geom/ZGeomEventList.h>
 #include <Glacier/Geom/ZROOM.h>
+#include <Glacier/GameBase/Action/ZActionDropItem.h>
 #include <Glacier/IK/ZLnkActionQueue.h>
 #include <Glacier/Input/SysInput.h>
 #include <Glacier/Input/ZSysInput.h>
@@ -141,6 +142,32 @@ namespace
             ActionIds[ActionCount] = id;
             ActionRefs[ActionCount++] = ref;
         }
+        ZREF AttachItemToHand(ZIKHAND* hand, ZREF ref) override
+        {
+            if (!ProbeDrop)
+                return ZHitman3::AttachItemToHand(hand, ref);
+            EXPECT_FALSE(hand->IsEnabled());
+            EXPECT_EQ(ref, 0u);
+            DropSteps.push_back(1);
+            const ZREF previous = hand->m_HandInfo.m_rItem;
+            hand->m_HandInfo = {};
+            return previous;
+        }
+        void PerformDrop(ZItem* item, bool rigidBody, bool silent) override
+        {
+            if (!ProbeDrop)
+                return ZHitman3::PerformDrop(item, rigidBody, silent);
+            EXPECT_EQ(item, DropItem);
+            EXPECT_EQ(item->GetState(), eIS_NORMAL);
+            EXPECT_EQ(m_LHand.GetItem(), nullptr);
+            EXPECT_EQ(m_RHand.GetItem(), nullptr);
+            EXPECT_TRUE(rigidBody);
+            EXPECT_FALSE(silent);
+            DropSteps.push_back(2);
+        }
+        bool ProbeDrop = false;
+        ZItem* DropItem = nullptr;
+        stlp::vector<int> DropSteps;
         ZItem* Right = nullptr;
         ZItem* Left = nullptr;
         ZItemWeapon* RightWeapon = nullptr;
@@ -354,6 +381,39 @@ namespace
         ZGEOM* Geoms[16]{};
         int GeomCount = 0;
     };
+
+    TEST_F(ItemControlTest, DropCallbackDetachesNormalizesAndPerformsPhysicalDropForEitherHand)
+    {
+        SysInterface().FrameTime.secs = 1024;
+        Player->ProbeDrop = true;
+        Player->DropItem = Item;
+        for (auto* hand : {Player->GetLHand(), Player->GetRHand()})
+        {
+            hand->m_HandInfo.m_rItem = Item->GetRef();
+            hand->m_HandInfo.m_bIKItemEnabled = true;
+            hand->Enable(true);
+            Player->DropSteps.clear();
+            ZActionDropItem action(hand == Player->GetLHand() ? 9 : 10, Player, hand, nullptr);
+            EXPECT_FALSE(action.CallBack());
+            ASSERT_EQ(Player->DropSteps.size(), 2u);
+            EXPECT_EQ(Player->DropSteps[0], 1);
+            EXPECT_EQ(Player->DropSteps[1], 2);
+            EXPECT_EQ(hand->GetItem(), nullptr);
+        }
+    }
+
+    TEST_F(ItemControlTest, DropWithoutAnimationExecutesTheReleaseCallback)
+    {
+        Player->ProbeDrop = true;
+        Player->DropItem = Item;
+        auto* hand = Player->GetRHand();
+        hand->m_HandInfo.m_rItem = Item->GetRef();
+        hand->m_HandInfo.m_bIKItemEnabled = true;
+        ZActionDropItem action(10, Player, hand, nullptr);
+        EXPECT_FALSE(action.Execute());
+        ASSERT_EQ(Player->DropSteps.size(), 2u);
+        EXPECT_EQ(hand->GetItem(), nullptr);
+    }
 
     TEST_F(ItemControlTest, SelectedOwnerlessGroundPickupQueuesRealHandActions)
     {

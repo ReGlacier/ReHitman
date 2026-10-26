@@ -1,5 +1,13 @@
 #include <BloodMoney/Game/ZHitmanWeaponStorage.h>
 #include <BloodMoney/Game/ZHM3GameData.h>
+#include <BloodMoney/Game/CIngameMap.h>
+#include <BloodMoney/Game/LevelControls/ZHM3LevelControl.h>
+#include <Glacier/RTP/VirtualTables.h>
+#include <Glacier/ResourceCollection.h>
+#include <Glacier/Serializer/ISerializerStream.h>
+#include <Glacier/ZAction.h>
+#include <Glacier/System/ZSysInterface.h>
+#include <Glacier/Data/ZEngineDataBase.h>
 #include <BloodMoney/Game/Items/ZHM3ItemWeapon.h>
 #include <BloodMoney/Game/Items/ZHM3ItemTool.h>
 #include <Glacier/GameBase/ZCheckVisible.h>
@@ -14,6 +22,102 @@
 
 namespace Hitman
 {
+    namespace HitmanWeaponStorageProperties
+    {
+        using namespace Glacier;
+        using namespace Glacier::RTP;
+        using Weapons = ZHM3ItemWeapon*[28];
+
+        void ExchangeWeapons(ZDataProperty<Weapons>* property, ISerializerStream& stream, ZSerializableBase& object)
+        {
+            stream.BeginArray(stream.GetToken(property->m_Node.m_Name), 28);
+            for (auto& weapon : static_cast<ZHitmanWeaponStorage&>(object).m_aWeapons)
+                stream.Exchange(property->m_Node.m_Name, weapon);
+            stream.EndArray();
+        }
+
+        static ZEnumEntry BoxTypes[] = {
+            {nullptr, ZHitmanWeaponStorage::NORMAL, "NORMAL"},
+            {&BoxTypes[0], ZHitmanWeaponStorage::SMUGGLE, "SMUGGLE"}};
+        static ZEnumInfo BoxTypeInfo{&BoxTypes[1], "eBoxType", sizeof(ZHitmanWeaponStorage::eBoxType)};
+        static ZDataProperty<float> AllowUpdateTime{
+            .m_Node = {.m_Next = nullptr, .m_Name = nullptr, .m_Filter = 2},
+            .m_VirtualTable = &VirtualTables::Data_float,
+            .m_Offset = CLASS_PROPERTY(ZHitmanWeaponStorage, m_fAllowUpdateStorageTime)};
+        static tVirtualTable<ZDataProperty<Weapons>> WeaponsTable{ExchangeWeapons, ExchangeWeapons};
+        static ZDataProperty<Weapons> WeaponArray{
+            .m_Node = {.m_Next = AllowUpdateTime, .m_Name = nullptr, .m_Filter = 2},
+            .m_VirtualTable = &WeaponsTable,
+            .m_Offset = CLASS_PROPERTY(ZHitmanWeaponStorage, m_aWeapons)};
+        static ZDataProperty<int> Pistols{
+            .m_Node = {.m_Next = WeaponArray, .m_Name = nullptr, .m_Filter = 2},
+            .m_VirtualTable = &VirtualTables::Data_int,
+            .m_Offset = CLASS_PROPERTY(ZHitmanWeaponStorage, m_iNrOfPistolsInBox)};
+        static ZDataProperty<int> Rifles{
+            .m_Node = {.m_Next = Pistols, .m_Name = nullptr, .m_Filter = 2},
+            .m_VirtualTable = &VirtualTables::Data_int,
+            .m_Offset = CLASS_PROPERTY(ZHitmanWeaponStorage, m_iNrOfRiflesInBox)};
+        static ZEnumProperty BoxType{
+            .m_Node = {.m_Next = Rifles, .m_Name = nullptr, .m_Filter = 1},
+            .m_VirtualTable = &VirtualTables::Enum,
+            .m_Offset = CLASS_PROPERTY(ZHitmanWeaponStorage, m_eType),
+            .m_Info = &BoxTypeInfo};
+    }
+
+    DEFINE_ROUT_CLASS_NAMED(ZHitmanWeaponStorage, ZGEOM, ZHitmanWeaponStorage, 0, 0,
+        0x81383C, HitmanWeaponStorageProperties::BoxType, Glacier::ZEventBase, nullptr);
+
+    ZHitmanWeaponStorage::ZHitmanWeaponStorage()
+        : m_iNrOfRiflesInBox(0), m_iNrOfPistolsInBox(0), m_fAllowUpdateStorageTime(0.0f)
+    {
+        m_Storage.ResetStorage();
+    }
+
+    const Glacier::RTP::ZPropertyInfo& ZHitmanWeaponStorage::GetProperties() const
+    {
+        // VERIFIED WITH PC AT 0x657860
+        return Info;
+    }
+
+    void ZHitmanWeaponStorage::Init()
+    {
+        // VERIFIED WITH PC AT 0x657870
+        for (auto& weapon : m_aWeapons)
+            weapon = nullptr;
+        GetGeom()->GetRootTM(m_mMat, m_vPos);
+        m_vSize = {68.0f, 15.0f, 25.0f};
+        auto* game = static_cast<ZHM3GameData*>(Glacier::g_pGameData);
+        if (game->m_LevelControl)
+            game->m_LevelControl->SetHitmanWeaponStorage(this);
+    }
+
+    void ZHitmanWeaponStorage::Init2()
+    {
+        auto* action = static_cast<Glacier::ZAction*>(GetGeom()->AddEvent("ZGEOM_Action"));
+        auto* game = static_cast<ZHM3GameData*>(Glacier::g_pGameData);
+        const char* option = Glacier::g_pSysInterface->m_pEngineData->m_pLocaleResources->GetResourceText(
+            "/AllLevels/Actions/UseHMWeaponStorage");
+        action->Initialize("", option, Glacier::AT_HMUSEWEAPONSTORAGE, 0, game->m_rPlayer, 100, 0, 0);
+        if (game->m_IngameMap && (game->GetDifficulty() <= 1 || m_eType == NORMAL))
+        {
+            SIconInstance icon;
+            icon.rGeomObj = GetGeom()->GetRef();
+            icon.bVisible = true;
+            icon.iIconIndex = m_eType != NORMAL ? 2 : 26;
+            game->m_IngameMap->AddIcon(&icon, false);
+        }
+        m_Storage.InitializeSlotSize(m_vSize);
+    }
+
+    bool ZHitmanWeaponStorage::PostLoad(Glacier::ISerializerStream& stream)
+    {
+        const bool result = Glacier::ZEventBase::PostLoad(stream);
+        GetGeom()->GetRootTM(m_mMat, m_vPos);
+        m_vSize = {68.0f, 15.0f, 25.0f};
+        RepositionWeapons();
+        return result;
+    }
+
     namespace
     {
         uint32_t Mask(int count)
@@ -54,18 +158,21 @@ namespace Hitman
     void sStorageGrid::ResetStorage() { m_aLayers[0] = m_aLayers[1] = 0; }
     void sStorageGrid::InitializeSlotSize(const Glacier::ZVector3& size)
     {
-        m_vSlotSize.x = (size.x - 4.0f) * 0.125f;
+        m_vSlotSize.x = static_cast<float>((static_cast<double>(size.x) - 4.0) * 0.125);
         m_vSlotSize.y = size.y * 0.5f;
-        m_vSlotSize.z = (size.z - 6.5f) * 0.25f;
+        m_vSlotSize.z = static_cast<float>((static_cast<double>(size.z) - 6.5) * 0.25);
     }
     void sStorageGrid::CalculateLocalSlotCenterPosition(Glacier::ZVector3& position, int layer, int slot, int count) const
     {
-        position.x = m_vSlotSize.x * -8.0f + m_vSlotSize.x * static_cast<float>(count) +
-                     static_cast<float>(slot % 8) * (m_vSlotSize.x + m_vSlotSize.x);
-        position.y = m_vSlotSize.y + static_cast<float>(layer) * (m_vSlotSize.y + m_vSlotSize.y);
+        const double x = m_vSlotSize.x;
+        const double y = m_vSlotSize.y;
+        const double z = m_vSlotSize.z;
+        position.x = static_cast<float>((x + x) * static_cast<double>(slot % 8) +
+                                        static_cast<double>(count) * x + static_cast<float>(x * -8.0));
+        position.y = static_cast<float>((y + y) * static_cast<double>(layer) + y);
         const int row = slot / 8;
-        position.z = m_vSlotSize.z * -4.0f + m_vSlotSize.z * 8.0f + 2.5f -
-                     (static_cast<float>(row) * (m_vSlotSize.z + m_vSlotSize.z) + m_vSlotSize.z);
+        position.z = static_cast<float>(z * 8.0 + 2.5 -
+                                        (static_cast<double>(row) * (z + z) + z) + z * -4.0);
     }
     void sStorageGrid::FindConsecutiveFreeSlots(int count, int& layer, int& slot) const
     {
@@ -94,6 +201,7 @@ namespace Hitman
     }
     bool ZHitmanWeaponStorage::AddWeapon(ZHM3ItemWeapon* weapon)
     {
+        // VERIFIED WITH PC AT 0x657060
         const int count = m_iNrOfRiflesInBox + m_iNrOfPistolsInBox;
         if (count >= 28) return false;
         m_aWeapons[count] = weapon;
@@ -103,6 +211,7 @@ namespace Hitman
     }
     bool ZHitmanWeaponStorage::RemoveWeapon(ZHM3ItemWeapon* weapon)
     {
+        // VERIFIED WITH PC AT 0x6570C0
         int index = 0;
         for (; index < 28; ++index) if (m_aWeapons[index] == weapon) break;
         if (index == 28) return false;
@@ -119,6 +228,7 @@ namespace Hitman
     }
     int ZHitmanWeaponStorage::GetCustomWeaponCount() const
     {
+        // VERIFIED WITH PC AT 0x6571C0
         int count = 0;
         for (int i = 0; i < m_iNrOfRiflesInBox + m_iNrOfPistolsInBox; ++i)
         {
@@ -144,7 +254,8 @@ namespace Hitman
         for (int i = 0; i < m_iNrOfRiflesInBox + m_iNrOfPistolsInBox; ++i)
         {
             auto* weapon = m_aWeapons[i];
-            bool remove = weapon->GetItemOwner() != nullptr || (weapon->BaseGeom()->m_lControl & 0x800u);
+            const auto control = weapon->BaseGeom()->m_lControl;
+            bool remove = weapon->GetItemOwner() != nullptr || (control & 0x800u);
             if (!remove)
             {
                 Glacier::ZVector3 center;
@@ -152,7 +263,8 @@ namespace Hitman
                 weapon->GetRootPoint(center);
                 ZASSERT(m_pBaseGeom);
                 m_pBaseGeom->GetLocalPoint(center);
-                remove = m_vSize.x + 1.0f < std::fabs(center.x) || m_vSize.z + 1.0f < std::fabs(center.z);
+                remove = !(static_cast<double>(m_vSize.x) + 1.0 >= std::fabs(center.x) &&
+                           static_cast<double>(m_vSize.z) + 1.0 >= std::fabs(center.z));
             }
             if (remove) { RemoveWeapon(weapon); changed = true; }
         }
@@ -179,7 +291,8 @@ namespace Hitman
             Glacier::ZVector3 center, size;
             ItemBounds(weapon, center, size, true);
             const float extent = (std::max)({std::fabs(size.x), std::fabs(size.y), std::fabs(size.z)});
-            const int count = (std::min)(static_cast<int>(extent / m_Storage.m_vSlotSize.x + 0.9f), 8);
+            const double slots = static_cast<double>(extent) / m_Storage.m_vSlotSize.x + 0.9;
+            const int count = (std::min)(static_cast<int>(slots), 8);
             int layer, slot;
             m_Storage.FindConsecutiveFreeSlots(count, layer, slot);
             if (slot == -1) continue;

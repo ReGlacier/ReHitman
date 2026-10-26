@@ -1,6 +1,7 @@
 #include <BloodMoney/Game/ZHitman3.h>
 #include <BloodMoney/Game/Actions/ZHM3ActionControlActions.h>
 #include <BloodMoney/Game/Actions/ZHitmanActionDestroyDualWeapons.h>
+#include <BloodMoney/Game/Actions/ZHitmanFactoryNativeActions.h>
 #include <BloodMoney/Game/CInventory.h>
 #include <BloodMoney/Game/Items/ZHM3ItemTool.h>
 #include <BloodMoney/Game/Items/ZHM3ItemAmmo.h>
@@ -684,6 +685,41 @@ namespace Hitman
         }
         // Recognized camera-exit actions return true even if no pop was necessary.
         return true;
+    }
+
+    bool ZHitman3::StartActionPlaceBomb(Glacier::ZGEOM* hitmanPosition, Glacier::ZGEOM* itemPosition, Glacier::ZItem* item,
+                                      Glacier::Animation::Header* animation, int callbackFrame, bool enablePickup, bool mirror)
+    {
+        // VERIFIED WITH PC AT 0x602330
+        bool otherWeapon = false;
+        bSwapBack = false;
+        auto* left = GetLHandItem();
+        auto* right = GetRHandItem();
+        if (GetRHandWeapon())
+            otherWeapon = GetRHandWeapon() != item;
+        if (left == item)
+        {
+            AddAction(11, 0);
+        }
+        else if (right != item)
+        {
+            if (right)
+            {
+                if (!EmptyRHand(true)) return false;
+                if (otherWeapon && CheckActionQueueForId(11))
+                    bSwapBack = true;
+            }
+            AddAction(8, item->GetRef());
+        }
+        auto* action = FactoryAction<ZHitmanActionPlaceBomb>(*this, 0x1000001Cu);
+        action->m_pItem = item;
+        action->m_pHitmanPosition = hitmanPosition;
+        action->m_pAnimation = animation;
+        action->m_iCallbackFrame = callbackFrame;
+        action->m_pItemPosition = itemPosition;
+        action->m_bMirror = mirror;
+        action->m_bEnablePickup = enablePickup;
+        return RunLnkAction(action);
     }
 
     bool ZHitman3::EmptyRHand(bool allowSwap)

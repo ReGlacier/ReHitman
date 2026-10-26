@@ -370,8 +370,18 @@ namespace Glacier
                 }
             }
         }
-        const uint32_t metaChunkSize = static_cast<uint32_t>(firstLayer->m_iPosChunkSize) << 10;
-        const uint32_t waveChunkSize = static_cast<uint32_t>(firstLayer->m_iSoundChunkSize) << 10;
+        const SWaveHeader* metadataLayer = firstLayer;
+        // PC 0x4CFE20 selects the first layer that actually declares chunk geometry.
+        for (uint32_t i = 0; i < layerCount; ++i)
+        {
+            if (firstLayer[i].m_iPosChunkSize || firstLayer[i].m_iSoundChunkSize)
+            {
+                metadataLayer = &firstLayer[i];
+                break;
+            }
+        }
+        const uint32_t metaChunkSize = static_cast<uint32_t>(metadataLayer->m_iPosChunkSize) << 10;
+        const uint32_t waveChunkSize = static_cast<uint32_t>(metadataLayer->m_iSoundChunkSize) << 10;
         uint32_t numMetaChunks = 0;
         if (waveChunkSize)
         {

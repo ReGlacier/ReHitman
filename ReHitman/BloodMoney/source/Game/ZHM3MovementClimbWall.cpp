@@ -229,7 +229,7 @@ namespace Hitman
     {
         auto* hitman = Hitman();
         hitman->m_CurrentStatus |= 0x400000u;
-        hitman->DisableT1();
+        hitman->DisableCollision();
         hitman->m_bStrafeModeActive = true;
         hitman->m_pCameraControl->m_pCameraConsole->m_bFastSpring = true;
         hitman->DragBody(nullptr);
@@ -256,7 +256,7 @@ namespace Hitman
     {
         auto* hitman = Hitman();
         hitman->m_CurrentStatus &= ~0x400000u;
-        hitman->EnableT1();
+        hitman->EnableCollision();
         hitman->m_bStrafeModeActive = false;
         m_eClimbStatus = eInactive;
         m_eMovementStatus = eNoMovement;

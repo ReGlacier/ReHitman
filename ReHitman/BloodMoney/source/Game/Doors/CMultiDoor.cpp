@@ -1,6 +1,7 @@
 #include <BloodMoney/Game/Doors/CMultiDoor.h>
 
 #include <Glacier/RTP/VirtualTables.h>
+#include <Glacier/Geom/ZGROUP.h>
 #include <Glacier/ZUniAssert.h>
 
 namespace Hitman
@@ -20,15 +21,19 @@ namespace Hitman
     Glacier::ZGEOM& CMultiDoor::GetBaseGeom() { ZASSERT(m_pBaseGeom); return *m_pBaseGeom; }
     Glacier::ZEventBase* CMultiDoor::GetBaseEvent() { return this; }
     void CMultiDoor::FindRootNormal() { ZOpeningBase::FindRootNormal(); }
-    void CMultiDoor::CreateAnimations(EDoorType type) { CDoorBase::CreateAnimations(type); }
+    void CMultiDoor::CreateAnimations(EDoorType type)
+    {
+        for (auto* child = static_cast<Glacier::ZGROUP&>(GetBaseGeom()).FirstChild();
+            child; child = child->Next())
+            AddDoorPart(type, child->GetRef());
+    }
 
     void CMultiDoor::ExpandBounds(Glacier::ZMat3x3& mat, Glacier::ZVector3& center, Glacier::ZVector3& size, Glacier::ZBaseGeom* geom)
     {
         CDoorBase::ExpandBounds(mat, center, size, geom);
-        if (!m_pBaseGeom)
-            return;
+        ZASSERT(m_pBaseGeom);
 
-        for (Glacier::ZBaseGeom* child = m_pBaseGeom->m_baseGeom; child; child = child->Next())
+        for (auto* child = static_cast<Glacier::ZGROUP*>(m_pBaseGeom)->FirstChild(); child; child = child->Next())
             VerifyCollision(child);
     }
 
@@ -49,8 +54,8 @@ namespace Hitman
         static Glacier::ZEnumEntry OpenDirectionEntries[] = {
             {nullptr, static_cast<int>(EOpenDirection::Away), "AWAY"},
             {&OpenDirectionEntries[0], static_cast<int>(EOpenDirection::Towards), "TOWARDS"},
-            {&OpenDirectionEntries[1], static_cast<int>(EOpenDirection::In), "IN"},
-            {&OpenDirectionEntries[2], static_cast<int>(EOpenDirection::Out), "OUT"}};
+            {&OpenDirectionEntries[1], static_cast<int>(EOpenDirection::In), "_IN"},
+            {&OpenDirectionEntries[2], static_cast<int>(EOpenDirection::Out), "_OUT"}};
         static Glacier::ZEnumInfo OpenDirectionInfo{&OpenDirectionEntries[3], "EOpenDirection", sizeof(EOpenDirection)};
 
         static Glacier::ZEnumEntry LockPickableEntries[] = {

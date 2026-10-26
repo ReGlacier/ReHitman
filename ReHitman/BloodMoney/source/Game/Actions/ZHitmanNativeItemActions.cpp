@@ -175,15 +175,10 @@ namespace Hitman
     const char* ZHitmanActionDropItem::Name() const { return "ZHitmanActionDropItem"; }
     bool ZHitmanActionDropItem::SupportsLoadSave()
     { return (GetActionId() == 9 || GetActionId() == 10) && std::strcmp(Name(), "ZHitmanActionDropItem") == 0; }
-    // PC 0x520E50.
+    // PC 0x520E50 is shared with ZActionDropItem::Execute, including CALL_ALWAYS.
     bool ZHitmanActionDropItem::Execute()
     {
-        auto* item = m_pHand->GetItem();
-        ZASSERT(item && item->IsDerivedFrom<Glacier::ZItem>());
-        if (!m_pAnimDropItem) return CallBack();
-        auto* animation = m_pActor->ActivateAnim(m_pAnimDropItem, 1);
-        animation->AddCallBack(10.0f, BoneCallback, 0, 0, 0);
-        return true;
+        return Glacier::ZActionDropItem::Execute();
     }
     // PC 0x610C50.
     bool ZHitmanActionDropItem::CallBack()

@@ -34,6 +34,7 @@
 #include <Glacier/ZUniMemory.h>
 #include <gtest/gtest.h>
 
+#include <dsound.h>
 #include <cstring>
 #include <type_traits>
 
@@ -82,6 +83,49 @@ namespace
         bool m_bStarted = false;
     };
 
+    // Borrowed public libvorbis PCM storage: exercise Run's native continuation
+    // states without a device, encoded asset, or replacement codec implementation.
+    class VorbisPCMProbe
+    {
+    public:
+        VorbisPCMProbe()
+        {
+            for (int i = 0; i < 12; ++i)
+            {
+                Left[i] = static_cast<float>(i) / 16.0f;
+                Right[i] = -Left[i];
+            }
+            Decoder.m_pStream = &Input;
+            Decoder.m_VorbisInfo.channels = 2;
+            Decoder.m_VorbisInfo.rate = 44100;
+            auto& dsp = Decoder.m_VorbisDSPState;
+            dsp.vi = &Decoder.m_VorbisInfo;
+            dsp.pcm = Channels;
+            dsp.pcmret = Returned;
+            dsp.pcm_current = 12;
+            dsp.pcm_returned = 0;
+            Decoder.m_iPCMSamples = vorbis_synthesis_pcmout(&dsp, &Decoder.m_ppPCM);
+            Decoder.m_iDecodeState = 3;
+            Decoder.m_iPCMCount = 4;
+            Decoder.m_iPCMOffset = 3;
+            ogg_sync_init(&Decoder.m_OggSyncState);
+            ogg_stream_init(&Decoder.m_OggStreamState, 73);
+        }
+        ~VorbisPCMProbe()
+        {
+            ogg_stream_clear(&Decoder.m_OggStreamState);
+            ogg_sync_clear(&Decoder.m_OggSyncState);
+            // DSP PCM is borrowed; do not ask vorbis_dsp_clear to free these arrays.
+        }
+
+        ZVorbisStream Decoder{};
+        ZIOStream Input{};
+        float Left[12]{};
+        float Right[12]{};
+        float* Channels[2]{Left, Right};
+        float* Returned[2]{};
+    };
+
     class TestADPCMBuffer final : public ZSoundBufferWintel
     {
     public:
@@ -121,6 +165,104 @@ namespace
         int16_t* m_Output = nullptr;
         int m_FirstSize = 0;
         int m_SecondSize = 0;
+    };
+
+    // In-memory COM endpoint: exercise the real DS buffer methods without a device.
+    class BriefingDSBuffer final : public IDirectSoundBuffer
+    {
+    public:
+        HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void**) override { return E_NOINTERFACE; }
+        ULONG STDMETHODCALLTYPE AddRef() override { return 1; }
+        ULONG STDMETHODCALLTYPE Release() override { return 1; }
+        HRESULT STDMETHODCALLTYPE GetCaps(DSBCAPS*) override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE GetCurrentPosition(DWORD* play, DWORD* write) override
+        {
+            if (play) *play = Cursor;
+            if (write) *write = Cursor;
+            return DS_OK;
+        }
+        HRESULT STDMETHODCALLTYPE GetFormat(WAVEFORMATEX*, DWORD, DWORD*) override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE GetVolume(LONG* volume) override { *volume = Volume; return DS_OK; }
+        HRESULT STDMETHODCALLTYPE GetPan(LONG*) override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE GetFrequency(DWORD* frequency) override { *frequency = Frequency; return DS_OK; }
+        HRESULT STDMETHODCALLTYPE GetStatus(DWORD* status) override { *status = Status; return DS_OK; }
+        HRESULT STDMETHODCALLTYPE Initialize(IDirectSound*, const DSBUFFERDESC*) override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE Lock(DWORD offset, DWORD size, void** first, DWORD* firstSize,
+            void** second, DWORD* secondSize, DWORD flags) override
+        {
+            EXPECT_EQ(flags, 0u);
+            EXPECT_LE(offset + size, sizeof(PCM));
+            if (offset + size > sizeof(PCM)) return DSERR_INVALIDPARAM;
+            ++Locks;
+            LastLockOffset = offset;
+            LastLockSize = size;
+            *first = reinterpret_cast<char*>(PCM) + offset;
+            *firstSize = size;
+            *second = nullptr;
+            *secondSize = 0;
+            return DS_OK;
+        }
+        HRESULT STDMETHODCALLTYPE Play(DWORD reserved, DWORD priority, DWORD flags) override
+        {
+            EXPECT_EQ(reserved, 0u);
+            EXPECT_EQ(priority, 0u);
+            ++Plays;
+            PlayFlags = flags;
+            Status = DSBSTATUS_PLAYING | ((flags & DSBPLAY_LOOPING) ? DSBSTATUS_LOOPING : 0);
+            return DS_OK;
+        }
+        HRESULT STDMETHODCALLTYPE SetCurrentPosition(DWORD position) override
+        {
+            ++Positions;
+            Cursor = position;
+            return DS_OK;
+        }
+        HRESULT STDMETHODCALLTYPE SetFormat(const WAVEFORMATEX*) override { return E_NOTIMPL; }
+        HRESULT STDMETHODCALLTYPE SetVolume(LONG volume) override { Volume = volume; return DS_OK; }
+        HRESULT STDMETHODCALLTYPE SetPan(LONG) override { return DS_OK; }
+        HRESULT STDMETHODCALLTYPE SetFrequency(DWORD frequency) override { Frequency = frequency; return DS_OK; }
+        HRESULT STDMETHODCALLTYPE Stop() override { Status = 0; return DS_OK; }
+        HRESULT STDMETHODCALLTYPE Unlock(void*, DWORD, void*, DWORD) override { ++Unlocks; return DS_OK; }
+        HRESULT STDMETHODCALLTYPE Restore() override { return E_NOTIMPL; }
+
+        int16_t PCM[3552]{};
+        DWORD Cursor = 0;
+        DWORD Frequency = 0;
+        DWORD Status = 0;
+        DWORD PlayFlags = 0;
+        DWORD LastLockOffset = 0;
+        DWORD LastLockSize = 0;
+        LONG Volume = 0;
+        int Locks = 0;
+        int Unlocks = 0;
+        int Plays = 0;
+        int Positions = 0;
+    };
+
+    class BriefingIOStreamer final : public ZIOStreamer
+    {
+    public:
+        uint32_t GetFileHandle(const char*) override { return 1; }
+        bool Busy() override { return false; }
+        void IssueRead() override
+        {
+            auto& read = m_CurrentStream;
+            if (read.m_bMetaData)
+            {
+                // Deliberately non-audio bytes expose any metadata sent to IMA.
+                std::memset(read.m_pLoadBuffer, 0x7F, read.m_lLoadSize);
+                std::memcpy(read.m_pLoadBuffer, "LIP ", 4);
+                return;
+            }
+            std::memset(read.m_pLoadBuffer, 0, read.m_lLoadSize);
+            const uint32_t relative = read.m_lLoadOffset - 0x3C33EC00u;
+            const uint32_t audioOffset = relative / 0x9000 * 0x8000 + relative % 0x9000 - 0x1000;
+            for (int offset = 0; offset + 4 <= read.m_lLoadSize; offset += 1024)
+            {
+                const uint32_t predictor = ((audioOffset + offset) / 1024 % 2) ? 2000 : 1000;
+                std::memcpy(static_cast<uint8_t*>(read.m_pLoadBuffer) + offset, &predictor, sizeof(predictor));
+            }
+        }
     };
 
     class ProbeSynthDS final : public ZSynthDS
@@ -1214,6 +1356,74 @@ TEST(AudioStream, ReadFromStreamReportsNotReadyAndAlreadyAtEnd)
     EXPECT_EQ(bytesRead, 0);
 }
 
+TEST(AudioStreamer, LayeredPCMUsesLaterLayersLipChunksInsteadOfSendingMetadataToPCM)
+{
+    for (int selectedLayer = 0; selectedLayer < 2; ++selectedLayer)
+    {
+        SCOPED_TRACE(selectedLayer);
+        // M13_main.WHD +0x1AC30/+0x1AC64 (Tosca playback + male voice).
+        SWaveHeader waves[2]{};
+        for (auto& wave : waves)
+        {
+            wave.m_iDataType = 1;
+            wave.m_iFlags = 0x80;
+            wave.m_lSampleRate = 44100;
+            wave.m_lBitsPerSample = 16;
+            wave.m_lDataOffset = 1752896000;
+        }
+        waves[0].m_iLayerInfo = 0x82;
+        waves[0].m_lNumChannels = 2;
+        waves[0].m_lDataSize = waves[0].m_lPackedSize = 36085508;
+        waves[0].m_lNumSamples = 18042754;
+        waves[1].m_iLayerInfo = 1;
+        waves[1].m_lNumChannels = 1;
+        waves[1].m_lDataSize = waves[1].m_lPackedSize = 18042754;
+        waves[1].m_lNumSamples = 9021377;
+        waves[1].m_iPosChunkSize = 4;
+        waves[1].m_iSoundChunkSize = 1152;
+        TestIOStreamer streamer;
+        ASSERT_TRUE(streamer.Create(64, 0x4000, 300));
+        ASSERT_TRUE(streamer.SetAudioStreamFile("test.wav", nullptr));
+        char metadata[0x8000]{};
+        streamer.SetMetaMem(metadata);
+        ZBufferGroup groups[4]{};
+        for (int i = 0; i < 4; ++i)
+            streamer.m_Streams[i].m_pUserData = &groups[i];
+        ZSynthDS synth;
+        synth.m_pStreamer = &streamer;
+        TestSoundBuffer buffer(&synth);
+        ASSERT_TRUE(buffer.Create(&waves[selectedLayer], 0, 0));
+        SStartSoundBase command{};
+        ASSERT_TRUE(buffer.AllocateWaveResource(nullptr, &command));
+        auto* stream = buffer.m_pStream;
+        ASSERT_NE(stream, nullptr);
+        EXPECT_EQ(stream->m_lMetaChunkSize, 4096);
+        EXPECT_EQ(stream->m_lDataChunks, 72);
+        EXPECT_EQ(stream->m_lNumMetaChunks, 46);
+        EXPECT_EQ(stream->m_lSizeOfStream, 54316678);
+        EXPECT_EQ(stream->m_lBytesLeftInStream, 54128262);
+        EXPECT_EQ(groups[0].m_pFirstHeader, waves);
+        EXPECT_EQ(groups[0].m_lSampleSize, 6);
+        EXPECT_EQ(groups[0].m_Layers[0].m_lByteOffset, 0);
+        EXPECT_EQ(groups[0].m_Layers[1].m_lByteOffset, 4);
+        EXPECT_TRUE(streamer.Update());
+        EXPECT_TRUE(streamer.m_CurrentStream.m_bMetaData);
+        EXPECT_EQ(streamer.m_CurrentStream.m_lLoadOffset, 1752896000u);
+        EXPECT_EQ(streamer.m_CurrentStream.m_lLoadSize, 4096);
+        EXPECT_EQ(streamer.m_CurrentStream.m_pLoadBuffer, metadata);
+        EXPECT_TRUE(streamer.Update());
+        EXPECT_TRUE(stream->m_bMetaDataReady);
+        EXPECT_EQ(stream->m_lBytesReady, 0);
+        EXPECT_FALSE(streamer.m_CurrentStream.m_bMetaData);
+        EXPECT_EQ(streamer.m_CurrentStream.m_lLoadOffset, 1752900096u);
+        EXPECT_EQ(streamer.m_CurrentStream.m_lLoadSize, 0x4000);
+        EXPECT_EQ(stream->GetMetaData(), metadata);
+        buffer.Free();
+        synth.m_pStreamer = nullptr;
+        streamer.Destroy();
+    }
+}
+
 TEST(AudioStreamer, AddAudioStreamInitializesExtractionGeometry)
 {
     TestIOStreamer streamer;
@@ -1306,6 +1516,109 @@ TEST(AudioStreamer, LoopRestartsLoadedPositionAtLoopOffset)
     EXPECT_EQ(stream->m_lFilePointer, 104u);
 }
 
+TEST(AudioVorbis, SoundBufferConstructorClearsDecoderStateInReusedStorage)
+{
+    SWaveHeader wave = MakeADPCMWave(9);
+    alignas(TestADPCMBuffer) unsigned char storage[sizeof(TestADPCMBuffer)];
+    std::memset(storage, 0x7F, sizeof(storage));
+    auto* buffer = znew_placement(reinterpret_cast<TestADPCMBuffer*>(storage), nullptr, &wave, nullptr);
+    EXPECT_EQ(buffer->m_VorbisStream.m_iDecodeState, 0);
+    EXPECT_FALSE(buffer->m_VorbisStream.m_bInitialized);
+    buffer->~TestADPCMBuffer();
+}
+
+TEST(AudioVorbis, ExactPCMChunkBoundaryRefreshesPointersBeforeNextOutput)
+{
+    VorbisPCMProbe probe;
+    probe.Left[3] = 1.5f;
+    probe.Right[3] = -1.5f;
+    int16_t first[2]{};
+    probe.Decoder.m_pOutputBuffer = first;
+    int written = -1;
+    EXPECT_EQ(probe.Decoder.Run(sizeof(first), written), 2);
+    EXPECT_EQ(written, sizeof(first));
+    EXPECT_EQ(first[0], 32767);
+    EXPECT_EQ(first[1], -32768);
+    EXPECT_EQ(probe.Decoder.m_VorbisDSPState.pcm_returned, 4);
+    EXPECT_EQ(probe.Decoder.m_iDecodeState, 3);
+    EXPECT_EQ(probe.Decoder.m_iPCMOffset, 0);
+    EXPECT_EQ(probe.Decoder.m_ppPCM[0], probe.Left + 4);
+    EXPECT_EQ(probe.Decoder.m_ppPCM[1], probe.Right + 4);
+
+    int16_t next[4]{};
+    probe.Decoder.m_pOutputBuffer = next;
+    EXPECT_EQ(probe.Decoder.Run(sizeof(next), written), 2);
+    EXPECT_EQ(written, sizeof(next));
+    EXPECT_EQ(next[0], 8192);
+    EXPECT_EQ(next[1], -8192);
+    EXPECT_EQ(next[2], 10240);
+    EXPECT_EQ(next[3], -10240);
+    EXPECT_EQ(probe.Decoder.m_VorbisDSPState.pcm_returned, 4);
+    EXPECT_EQ(probe.Decoder.m_iPCMOffset, 2);
+}
+
+TEST(AudioVorbis, ExhaustedPCMReturnsStreamStatusEvenWhenOutputWasFilledExactly)
+{
+    VorbisPCMProbe probe;
+    probe.Decoder.m_VorbisDSPState.pcm_current = 4;
+    int16_t output[2]{};
+    probe.Decoder.m_pOutputBuffer = output;
+    int written = -1;
+    EXPECT_EQ(probe.Decoder.Run(sizeof(output), written), 0);
+    EXPECT_EQ(written, sizeof(output));
+    EXPECT_EQ(output[0], 6144);
+    EXPECT_EQ(output[1], -6144);
+    EXPECT_EQ(probe.Decoder.m_VorbisDSPState.pcm_returned, 4);
+    EXPECT_EQ(probe.Decoder.m_iDecodeState, 0);
+}
+
+TEST(AudioVorbis, EmptyPCMDrainsQueuedPacketsBeforeRequestingAnotherPage)
+{
+    VorbisPCMProbe probe;
+    probe.Decoder.m_iDecodeState = 1;
+    probe.Decoder.m_VorbisDSPState.pcm_current = 0;
+    ogg_stream_state encoder{};
+    ASSERT_EQ(ogg_stream_init(&encoder, 73), 0);
+    struct StreamCleanup
+    {
+        ogg_stream_state* Stream;
+        ~StreamCleanup() { ogg_stream_clear(Stream); }
+    } cleanup{&encoder};
+    unsigned char byte = 1;
+    ogg_packet packet{};
+    packet.packet = &byte;
+    packet.bytes = 1;
+    packet.b_o_s = 1;
+    ASSERT_EQ(ogg_stream_packetin(&encoder, &packet), 0);
+    ogg_page page{};
+    ASSERT_EQ(ogg_stream_flush(&encoder, &page), 1);
+    ASSERT_EQ(ogg_stream_pagein(&probe.Decoder.m_OggStreamState, &page), 0);
+    ogg_packet bos{};
+    ASSERT_EQ(ogg_stream_packetout(&probe.Decoder.m_OggStreamState, &bos), 1);
+    ASSERT_EQ(bos.packetno, 0);
+    // Continue the same stream with packets 1 and 2 on one page, without a sequence hole.
+    packet.b_o_s = 0;
+    packet.packetno = 1;
+    ASSERT_EQ(ogg_stream_packetin(&encoder, &packet), 0);
+    packet.packetno = 2;
+    ASSERT_EQ(ogg_stream_packetin(&encoder, &packet), 0);
+    ASSERT_EQ(ogg_stream_flush(&encoder, &page), 1);
+    ASSERT_EQ(page.header[26], 2);
+    ASSERT_EQ(ogg_stream_pagein(&probe.Decoder.m_OggStreamState, &page), 0);
+    int16_t output[2]{123, 456};
+    probe.Decoder.m_pOutputBuffer = output;
+    int written = -1;
+    EXPECT_EQ(probe.Decoder.Run(sizeof(output), written), 0);
+    EXPECT_EQ(written, 0);
+    EXPECT_EQ(output[0], 123);
+    EXPECT_EQ(output[1], 456);
+    ogg_packet pending{};
+    EXPECT_EQ(ogg_stream_packetout(&probe.Decoder.m_OggStreamState, &pending), 0);
+    EXPECT_EQ(probe.Decoder.m_OggPacket.packetno, packet.packetno);
+    EXPECT_EQ(probe.Decoder.m_OggPacket.packetno, 2);
+    EXPECT_EQ(probe.Decoder.m_OggStreamState.packetno, 3);
+}
+
 TEST(AudioADPCM, ResidentDataDecodesWithoutAnIOStream)
 {
     ZSynthDS synth;
@@ -1323,6 +1636,34 @@ TEST(AudioADPCM, ResidentDataDecodesWithoutAnIOStream)
     EXPECT_EQ(buffer.m_Inf.m_dwSampleCnt, 9);
     EXPECT_EQ(buffer.m_Inf.m_lBytesLeft, 0);
     synth.m_pWaveData = nullptr;
+}
+
+TEST(AudioADPCM, M13MonoStreamGeometryKeepsPredictorBlocksIndependentOfSampleRate)
+{
+    // Geometry from M13_main.WHD +0x8430; samples are synthetic constant blocks.
+    uint32_t packed[512]{};
+    packed[0] = 1000;
+    packed[256] = 2000;
+    ZBlockAlloc allocator;
+    allocator.Create(1, sizeof(packed));
+    ZIOStream stream;
+    PrepareStream(stream, allocator, sizeof(packed));
+    std::memcpy(allocator.m_pBlockMemAligned, packed, sizeof(packed));
+    SWaveHeader wave = MakeADPCMWave(4082, 2041);
+    wave.m_lSampleRate = 36832;
+    wave.m_lBitsPerSample = 4;
+    ASSERT_EQ(wave.m_lBlockAlign, 1024u);
+    TestADPCMBuffer buffer(nullptr, &wave, &stream);
+    int16_t output[2043]{};
+    buffer.SetOutput(output, 2043);
+    EXPECT_EQ(buffer.CopyWaveData(), 1);
+    for (int i = 0; i < 2041; ++i)
+        EXPECT_EQ(output[i], 1000);
+    EXPECT_EQ(output[2041], 2000);
+    EXPECT_EQ(output[2042], 2000);
+    EXPECT_EQ(buffer.m_Inf.m_dwSampleCnt, 2043);
+    EXPECT_EQ(stream.m_lBytesReady, 1016);
+    EXPECT_EQ(stream.m_lCurrentReadPointer, 1032);
 }
 
 TEST(AudioADPCM, RefillUsesSamplesPerBlockAndLeavesFollowingDataUnread)
@@ -1980,11 +2321,229 @@ TEST(AudioDll, SynthResultsUpdateSoundObjectState)
     result.value = 2;
     ASSERT_TRUE(soundDll.ProcessSynthCmd(reinterpret_cast<const char*>(&result)));
     EXPECT_EQ(object->GetPoseData(), soundDll.m_pMetaMemory + 0x2000);
+    EXPECT_NE(object->m_lSoundFlags & 0x10000000u, 0u);
+
+    // Later chunks refresh the pointer, not the first-pose acknowledgement.
+    object->m_lSoundFlags &= ~0x10000000u;
+    result.value = 3;
+    ASSERT_TRUE(soundDll.ProcessSynthCmd(reinterpret_cast<const char*>(&result)));
+    EXPECT_EQ(object->GetPoseData(), soundDll.m_pMetaMemory + 0x3000);
+    EXPECT_EQ(object->m_lSoundFlags & 0x10000000u, 0u);
 
     object->m_eState = STATE_PLAYING;
     result.command.m_lType = 0x1002;
     ASSERT_TRUE(soundDll.ProcessSynthCmd(reinterpret_cast<const char*>(&result)));
     EXPECT_EQ(object->m_eState, STATE_DEPRICATED);
+}
+
+TEST_F(AudioSoundObjectTest, M00BriefingFirstPoseReleasesSynthMetadataWait)
+{
+    // Dump M00-climb-44760: MB_04D is ready ADPCM, but still waiting for lip sync.
+    ZDllSoundWintel soundDll;
+    soundDll.m_ObjectManager.Initialize();
+    ZSoundObject* object = soundDll.AllocateObject();
+    ASSERT_NE(object, nullptr);
+    object->m_eSourceType = ZSoundObject::SOURCE_2D_PURE;
+    object->m_eState = STATE_PLAYING;
+    object->m_lSoundFlags = 0x4C066u;
+    ASSERT_EQ(object->GetPoseData(), nullptr);
+
+    SWaveHeader header{};
+    header.m_iDataType = 17;
+    header.m_iFlags = 0x80;
+    header.m_lSampleRate = 17732;
+    header.m_lBitsPerSample = 4;
+    header.m_lDataSize = 312986;
+    header.m_lPackedSize = 78848;
+    header.m_lNumChannels = 1;
+    header.m_lNumSamples = 156493;
+    header.m_lBlockAlign = 1024;
+    header.m_lSamplesPerBlock = 2041;
+    header.m_iPosChunkSize = 4;
+    header.m_iSoundChunkSize = 32;
+    ZSynthDS synth;
+    TestSoundBuffer buffer(&synth);
+    ASSERT_TRUE(buffer.Create(&header, 2, 0));
+    ZIOStream stream;
+    buffer.m_pStream = &stream;
+    buffer.m_bReady = true;
+    synth.RenderBuffer(&buffer);
+    EXPECT_TRUE(buffer.WaitingForMetaSync());
+    EXPECT_FALSE(buffer.m_bStarted);
+
+    struct Result
+    {
+        SSynthCmdBase command;
+        uint32_t reference;
+        int32_t segment;
+    } result{{0x1008, sizeof(Result)}, object->m_lKey, 0};
+    ASSERT_TRUE(soundDll.ProcessSynthCmd(reinterpret_cast<const char*>(&result)));
+    SWave wave{};
+    soundDll.InitFrame();
+    soundDll.AppendSourceCommand(object, object->m_lKey, &wave);
+    auto* command = reinterpret_cast<SStartSoundBase*>(soundDll.m_pSynthCmdBuffer);
+    EXPECT_EQ(command->m_lFlags & 3, 2);
+    buffer.Update(command);
+    EXPECT_FALSE(buffer.WaitingForMetaSync());
+    synth.RenderBuffer(&buffer);
+    EXPECT_TRUE(buffer.m_bStarted);
+    EXPECT_TRUE(buffer.m_bPlaying);
+    buffer.m_pStream = nullptr;
+}
+
+TEST_F(AudioSoundObjectTest, M00MetadataDecodeAndFirstPoseStartOnceWithoutChangingPitch)
+{
+    ZDllSoundWintel soundDll;
+    soundDll.m_ObjectManager.Initialize();
+    ZSoundObject* object = soundDll.AllocateObject();
+    ASSERT_NE(object, nullptr);
+    object->m_eSourceType = ZSoundObject::SOURCE_2D_PURE;
+    object->m_eState = STATE_PLAYING;
+    object->m_lSoundFlags = 0x4C066u;
+    object->m_lPitch = 0;
+    object->m_lDeltaPitch = 0;
+    object->m_iVolume = 79;
+    object->m_lNumPathes = 0;
+
+    struct Headers
+    {
+        uint32_t reserved;
+        SWaveHeader wave;
+    } headers{};
+    auto& header = headers.wave;
+    header.m_iDataType = 17;
+    header.m_iFlags = 0x80;
+    header.m_lSampleRate = 17732;
+    header.m_lBitsPerSample = 4;
+    header.m_lDataSize = 312986;
+    header.m_lPackedSize = 78848;
+    header.m_lNumChannels = 1;
+    header.m_lDataOffset = 0x3C33EC00;
+    header.m_lNumSamples = 156493;
+    header.m_lBlockAlign = 1024;
+    header.m_lSamplesPerBlock = 2041;
+    header.m_iPosChunkSize = 4;
+    header.m_iSoundChunkSize = 32;
+
+    BriefingIOStreamer streamer;
+    ASSERT_TRUE(streamer.Create(8, 0x4000, 300));
+    ASSERT_TRUE(streamer.SetAudioStreamFile("synthetic-briefing.str", nullptr));
+    char metadata[8 * 0x1000]{};
+    streamer.SetMetaMem(metadata);
+    ZSynthDS synth;
+    synth.m_pStreamer = &streamer;
+    synth.m_pPoseDestAddr = soundDll.m_pMetaMemory;
+    for (int i = 0; i < 4; ++i)
+        streamer.m_Streams[i].m_pUserData = &synth.m_BufferGroups[i];
+    BriefingDSBuffer device;
+    _ZSoundBufferDS buffer(&synth);
+    // Only device creation is substituted; decoding, locking, updates and Start are real.
+    ASSERT_TRUE(buffer.ZSoundBufferWintel::Create(&header, 2, 0));
+    buffer.m_pDSBuffer = &device;
+    SStartSoundBase allocation{};
+    ASSERT_TRUE(buffer.AllocateWaveResource(nullptr, &allocation));
+    ZIOStream* stream = buffer.m_pStream;
+    ASSERT_NE(stream, nullptr);
+    EXPECT_EQ(buffer.m_lBufferSize, 7104u);
+    EXPECT_EQ(stream->m_lMetaChunkSize, 4096);
+    EXPECT_EQ(stream->m_lDataChunks, 2);
+    EXPECT_EQ(stream->m_lNumMetaChunks, 3);
+    EXPECT_EQ(stream->m_lBytesLeftInStream, 78848);
+
+    ASSERT_TRUE(streamer.Update());
+    EXPECT_TRUE(streamer.m_CurrentStream.m_bMetaData);
+    EXPECT_EQ(streamer.m_CurrentStream.m_lLoadOffset, 0x3C33EC00u);
+    ASSERT_TRUE(streamer.Update());
+    EXPECT_TRUE(stream->m_bMetaDataReady);
+    EXPECT_EQ(stream->m_lBytesReady, 0);
+    EXPECT_EQ(streamer.m_CurrentStream.m_lLoadOffset, 0x3C33FC00u);
+    for (int i = 0; i < 8 && !stream->m_bPreloadReady; ++i)
+        ASSERT_TRUE(streamer.Update());
+    ASSERT_TRUE(stream->m_bPreloadReady);
+    EXPECT_EQ(stream->m_lBytesReady, 32768);
+
+    SWave wave{};
+    wave.m_lHeaderOffset = sizeof(headers.reserved);
+    auto emitSource = [&]()
+    {
+        char packet[sizeof(SStartSound2D) + sizeof(SSynthCmdBase)]{};
+        soundDll.m_pSynthCmd = packet;
+        soundDll.AppendSourceCommand(object, object->m_lKey, &wave);
+        auto* end = reinterpret_cast<SSynthCmdBase*>(soundDll.m_pSynthCmd);
+        end->m_lType = 0x10000;
+        end->m_lSize = sizeof(SSynthCmdBase);
+        std::memcpy(synth.GetInputFrameBuffer(), packet, sizeof(packet));
+        soundDll.m_pSynthCmd = soundDll.m_pSynthCmdBuffer;
+        synth.CommitFrame();
+    };
+    buffer.m_rSndObj = object->m_lKey;
+    _ZSoundBuffer* buffers[]{&buffer};
+    synth.m_pBuffers = buffers;
+    synth.m_lNumBuffers = 1;
+    synth.m_pWaveHeaders = reinterpret_cast<char*>(&headers);
+    synth.m_lWaveHeadersSize = sizeof(headers);
+    emitSource();
+    EXPECT_EQ(device.Frequency, 17732u);
+    EXPECT_EQ(device.Volume, -204);
+    synth.RenderBuffer(&buffer);
+    ASSERT_TRUE(buffer.m_bReady);
+    EXPECT_TRUE(buffer.WaitingForMetaSync());
+    EXPECT_EQ(device.Plays, 0);
+    EXPECT_EQ(device.Locks, 1);
+    EXPECT_EQ(device.Unlocks, 1);
+    EXPECT_EQ(device.LastLockSize, 7104u);
+    for (int i = 0; i < 3552; ++i)
+        EXPECT_EQ(device.PCM[i], i < 2041 ? 1000 : 2000);
+    EXPECT_EQ(buffer.m_Inf.m_dwSampleCnt, 3552);
+    EXPECT_EQ(stream->m_lBytesReady, 30984);
+    EXPECT_EQ(synth.m_lPosesLoadedCnt, 1);
+    EXPECT_FALSE(stream->m_bMetaDataReady);
+
+    synth.InitFrame();
+    synth.BuildFrame();
+    EXPECT_EQ(synth.m_lTransferRequestCnt, 1u);
+    synth.ExecuteTransferRequests();
+    auto* pose = reinterpret_cast<SSynthCmdBase*>(synth.GetResultFrameBuffer());
+    ASSERT_EQ(pose->m_lType, 0x1008u);
+    ASSERT_TRUE(soundDll.ProcessSynthCmd(reinterpret_cast<const char*>(pose)));
+    ASSERT_NE(object->GetPoseData(), nullptr);
+    EXPECT_EQ(std::memcmp(object->GetPoseData(), metadata, 4096), 0);
+    EXPECT_NE(object->m_lSoundFlags & 0x10000000u, 0u);
+
+    emitSource();
+    EXPECT_FALSE(buffer.WaitingForMetaSync());
+    synth.RenderBuffer(&buffer);
+    EXPECT_EQ(device.Plays, 1);
+    EXPECT_EQ(device.Positions, 1);
+    EXPECT_EQ(device.Cursor, 0u);
+    EXPECT_EQ(device.PlayFlags, static_cast<DWORD>(DSBPLAY_LOOPING));
+    EXPECT_EQ(synth.m_lStartedBuffersCnt, 1);
+    for (int frame = 0; frame < 3; ++frame)
+    {
+        emitSource();
+        synth.RenderBuffer(&buffer);
+    }
+    EXPECT_EQ(device.Frequency, 17732u);
+    EXPECT_EQ(device.Plays, 1);
+    EXPECT_EQ(device.Positions, 1);
+    EXPECT_EQ(device.Locks, 1);
+    EXPECT_EQ(buffer.m_Inf.m_dwSampleCnt, 3552);
+
+    device.Cursor = 3552;
+    synth.RenderBuffer(&buffer);
+    EXPECT_EQ(device.Locks, 2);
+    EXPECT_EQ(device.LastLockOffset, 0u);
+    EXPECT_EQ(device.LastLockSize, 3552u);
+    EXPECT_EQ(buffer.m_Inf.m_dwSampleCnt, 5328);
+    EXPECT_EQ(device.Plays, 1);
+    EXPECT_EQ(device.Positions, 1);
+
+    buffer.Free();
+    synth.m_pBuffers = nullptr;
+    synth.m_lNumBuffers = 0;
+    synth.m_pWaveHeaders = nullptr;
+    synth.m_pStreamer = nullptr;
+    streamer.Destroy();
 }
 
 TEST(AudioDll, PackedSoundResolvesItsWaveByByteOffset)
