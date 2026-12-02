@@ -1,59 +1,60 @@
 #pragma once
 
-#include <Glacier/EventBase/ZEventBase.h>
+#include <Glacier/CBaseEvent.h>
+#include <Glacier/Runtime/Macro.h>
+#include <Glacier/ScriptEngine/Common.h>
+#include <Glacier/ZSTL/REFTAB32.h>
+#include <Glacier/ZSTL/ZMath.h>
 
-namespace Hitman::BloodMoney {
-    class ZGuardQuarterController : public Glacier::ZEventBase {
+namespace Glacier
+{
+    class ZBoxPrimitive;
+}
+
+namespace Hitman
+{
+    class ZWeaponStorage;
+
+    class ZGuardQuarterController : public Glacier::CBaseEvent<Glacier::ZBoxPrimitive>
+    {
     public:
-        // vftable (no changes)
-        // api
-        void RegisterActor(Glacier::ZREF rActorREF);
+        DECLARE_ROUT_CLASS(ZGuardQuarterController, ZBoxPrimitive, ZGuardQuarterController, 0, 0);
 
-        // data (total size is 0xE8, base size is 0x30)
-        int m_field30;
-        int m_field34;
-        int m_field38;
-        int m_field3C;
-        int m_field40;
-        int m_field44;
-        int m_field48;
-        int m_field4C;
-        int m_field50;
-        int m_field54;
-        int m_field58;
-        int m_field5C;
-        int m_field60;
-        int m_field64;
-        int m_field68;
-        int m_field6C;
-        int m_field70;
-        int m_field74;
-        int m_field78;
-        int m_field7C;
-        int m_field80;
-        int m_field84;
-        int m_field88;
-        int m_field8C;
-        int m_field90;
-        int m_field94;
-        int m_field98;
-        int m_field9C;
-        int m_fieldA0;
-        int m_fieldA4;
-        int m_fieldA8;
-        int m_fieldAC;
-        int m_fieldB0;
-        int m_fieldB4;
-        int m_fieldB8;
-        int m_fieldBC;
-        int m_fieldC0;
-        int m_fieldC4;
-        int m_fieldC8;
-        int m_fieldCC;
-        int m_fieldE0;
-        int m_fieldE4;
+        ZGuardQuarterController();
+        ~ZGuardQuarterController() override;
+        const Glacier::RTP::ZPropertyInfo& GetProperties() const override;
+        void Init() override;
 
-        // public instance controlled by internal patch
+        void RegisterActor(Glacier::ZREF actorRef);
+        void DelegateTask(Glacier::sGQCTask task);
+        void AcceptTask(Glacier::sGQCTask task);
+        void TaskDone(Glacier::ZREF actorRef);
+        void ActorNotAvailable(Glacier::ZREF actorRef);
+        bool CanAddWeaponToStorage(Glacier::ZREF weaponRef);
+        void GetStoragePosDirRef(Glacier::ZVector3& position, Glacier::ZVector3& direction, Glacier::ZREF& storageRef);
+        bool IsWeaponInStorage(Glacier::ZREF weaponTemplateRef);
+        Glacier::ZREF GetWeaponRefFromStorage(Glacier::ZREF weaponTemplateRef);
+        Glacier::ZREF GetClosestBodyBagBox(Glacier::ZGEOM* geom);
+        void DecreaseBodyBagBoxCapacity(Glacier::ZREF bodyBagBoxRef);
+        void PlaceWeaponInStorage(Glacier::ZREF weaponRef);
+        void RemoveWeaponFromStorage(Glacier::ZREF weaponRef);
+        void InitializeWeaponStorage(Glacier::ZREF weaponTemplateRef);
+
+        Glacier::REFTAB32 m_Actors;
+        char m_cAvailableActors;
+        char m_cActorCount;
+        bool m_bTaskAccepted;
+        Glacier::ZREF m_rWeaponStorage;
+        ZWeaponStorage* m_pWeaponStorage;
+
+        // Public instance controlled by the external patch, not by native construction.
         static ZGuardQuarterController* g_pCurrentLevelGuardControl;
     };
+    RE_VERIFY_SIZE(ZGuardQuarterController, 0xE8);
+    RE_VERIFY_OFFSET(ZGuardQuarterController, m_Actors, 0x30);
+    RE_VERIFY_OFFSET(ZGuardQuarterController, m_cAvailableActors, 0xDC);
+    RE_VERIFY_OFFSET(ZGuardQuarterController, m_cActorCount, 0xDD);
+    RE_VERIFY_OFFSET(ZGuardQuarterController, m_bTaskAccepted, 0xDE);
+    RE_VERIFY_OFFSET(ZGuardQuarterController, m_rWeaponStorage, 0xE0);
+    RE_VERIFY_OFFSET(ZGuardQuarterController, m_pWeaponStorage, 0xE4);
 }

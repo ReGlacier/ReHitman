@@ -1,0 +1,20 @@
+#pragma once
+
+#include <Glacier/ScriptEngine/Common.h>
+
+namespace Glacier
+{
+    void Coverlist__Releasecover(ZREF rCoverList, sCover& cover);
+    sCover Coverlist__Checkcoverfrompos(ZREF rCoverList, ZREF rCover, v3 position, float distance, eDirection direction);
+    sCover Coverlist__Getbestcoverfrompos(ZREF rCoverList, ZREF rCover, v3 position, float distance, eDirection direction);
+    sCover Coverlist__Getbestcover(ZREF rCoverList, ZREF rCover, ZREF rPosition, float distance, eDirection direction);
+    int Coverlist__Getcoverindexesaroundpos(ZREF rCoverList, v3 position, float distance, int maxCount, int& coverIndex);
+    sCover Coverlist__Getpisscover(ZREF rCoverList, ZREF rCover, float distance);
+    void Coverlist__Getpissposdir(ZREF rCoverList, ZREF rCover, sCover& cover);
+    void Coverlist__Getcoverposdir(ZREF rCoverList, sCover& cover);
+    void Coverlist__Getcoverposdir_Pos(ZREF rCoverList, sCover& cover, v3 position);
+    v3 Coverlist__Getcoverposition(ZREF rCoverList, int coverIndex, ZREF rPosition, v3 position);
+    void Coverlist__Getshootposdir(ZREF rCoverList, sCover& cover, bool alternate);
+    void Coverlist__Getshootposdir_Pos(ZREF rCoverList, sCover& cover, v3 position, bool alternate);
+    v3 Coverlist__Getintermediateposition(ZREF rCoverList, sCover cover, v3 position, v3 target, float distance);
+}

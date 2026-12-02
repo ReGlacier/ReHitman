@@ -1,246 +1,108 @@
 #pragma once
 
-#include <Glacier/GlacierFWD.h>
+#include <Glacier/EventBase/ZBaseConRout.h>
+#include <Glacier/Runtime/Macro.h>
 #include <Glacier/ZSTL/ZMath.h>
-#include <Glacier/EventBase/ZEventBase.h>
+#include <Glacier/ZSTL/ZRTStringObject.h>
+#include <Glacier/ZSTL/ZStackArray.h>
 
-namespace Glacier {
+namespace Glacier
+{
     class ZLNKWHANDS;
 }
 
-namespace Hitman::BloodMoney {
-    class ZHM3DialogControl : public Glacier::ZEventBase
+namespace Hitman
+{
+    class ZHM3DialogControl : public Glacier::ZBaseConRout
     {
     public:
-        struct TPair {
-            int m_field0;
-            int m_field4;
+        DECLARE_ROUT_CLASS(ZHM3DialogControl, ZGEOM, DialogControl, 48, 0);
+
+        struct SpeechHistoryEntry
+        {
+            uint32_t m_lOriginalSound;
+            int32_t m_lLastPlayedTicks;
         };
 
-        // vftable (unchanged)
+        enum EDialogFlags : uint16_t
+        {
+            Playing = 0x001,
+            OneLiner = 0x002,
+            AnimateFirst = 0x004,
+            AnimateSecond = 0x008,
+            AdvancePending = 0x010,
+            Skippable = 0x020,
+            HMPositionSpecified = 0x040,
+            TrackFirstLookAt = 0x080,
+            TrackSecondLookAt = 0x100,
+            CameraSetupPending = 0x200,
+            WaitingForReady = 0x400,
+        };
 
-        // custom API
-        void StartDialog(Glacier::ZLNKWHANDS* pFirstPerson, Glacier::ZLNKWHANDS* pSecondPerson, const char* pDialogBaseName, const char* pFirstPersonRoleName, const char* pSecondPersonRoleName, int startRole, bool, bool, bool, bool);
+        ZHM3DialogControl();
+        ~ZHM3DialogControl() override = default;
+
+        void PostSave(Glacier::ISerializerStream& stream) override;
+        bool PostLoad(Glacier::ISerializerStream& stream) override;
+        void LoadSave(Glacier::ISerializerStream& stream, bool bSaving) override;
+        const Glacier::RTP::ZPropertyInfo& GetProperties() const override;
+        void Init() override;
+        void FrameUpdate() override;
+        int Command(Glacier::ZMSGID command, Glacier::ZDATA data) override;
+
+        void StartDialog(Glacier::ZLNKWHANDS* first, Glacier::ZLNKWHANDS* second,
+            const char* baseName, const char* firstRoleSuffix, const char* secondRoleSuffix,
+            int firstLine, bool turnFirst, bool turnSecond, bool animateFirst, bool animateSecond);
+        void StopDialog();
+        void DoStopDialog();
+        bool Next();
+        void SetLookAt(Glacier::ZLNKWHANDS* first, Glacier::ZLNKWHANDS* second);
+        void TurnActor(Glacier::ZLNKWHANDS* first, Glacier::ZLNKWHANDS* second);
         void SetDialogSkipable(bool value);
         bool IsPlaying() const;
+        uint32_t GetDialogFlags() const;
+        void NotifyOnEnd(Glacier::ZREF target, Glacier::ZMSGID event);
+        void SetHMPositionBeforeDialog(const Glacier::ZVector3& position);
+        int32_t GetLastTimeOfSpeech(uint32_t originalSound) const;
+        void SetLastTimeOfSpeech(uint32_t originalSound, int32_t ticks);
 
-        // data (total size is 0x6B4)
-        int m_field30;
-        int m_field34;
-        int m_field38;
-        int m_field3C;
-        int m_field40;
-        int m_field44;
-        int m_field48;
-        int m_field4C;
-        int m_field50;
-        int m_flags; //+0x54
-        Glacier::ZVector3 m_posBeforeDialog;
-        Glacier::ZMSGID m_MSG_DIALOGPLAYING;
-        Glacier::ZMSGID m_field66;
-        Glacier::ZREF m_targetRef;
-        int m_notifyTargetEvent;
-        int m_field70;
-        ZHM3DialogControl::TPair m_unknownPairs74[100];
-        int m_field394;
-        int m_field398;
-        int m_field39C;
-        int m_field3A0;
-        int m_field3A4;
-        int m_field3A8;
-        int m_field3AC;
-        int m_field3B0;
-        int m_field3B4;
-        int m_field3B8;
-        int m_field3BC;
-        int m_field3C0;
-        int m_field3C4;
-        int m_field3C8;
-        int m_field3CC;
-        int m_field3D0;
-        int m_field3D4;
-        int m_field3D8;
-        int m_field3DC;
-        int m_field3E0;
-        int m_field3E4;
-        int m_field3E8;
-        int m_field3EC;
-        int m_field3F0;
-        int m_field3F4;
-        int m_field3F8;
-        int m_field3FC;
-        int m_field400;
-        int m_field404;
-        int m_field408;
-        int m_field40C;
-        int m_field410;
-        int m_field414;
-        int m_field418;
-        int m_field41C;
-        int m_field420;
-        int m_field424;
-        int m_field428;
-        int m_field42C;
-        int m_field430;
-        int m_field434;
-        int m_field438;
-        int m_field43C;
-        int m_field440;
-        int m_field444;
-        int m_field448;
-        int m_field44C;
-        int m_field450;
-        int m_field454;
-        int m_field458;
-        int m_field45C;
-        int m_field460;
-        int m_field464;
-        int m_field468;
-        int m_field46C;
-        int m_field470;
-        int m_field474;
-        int m_field478;
-        int m_field47C;
-        int m_field480;
-        int m_field484;
-        int m_field488;
-        int m_field48C;
-        int m_field490;
-        int m_field494;
-        int m_field498;
-        int m_field49C;
-        int m_field4A0;
-        int m_field4A4;
-        int m_field4A8;
-        int m_field4AC;
-        int m_field4B0;
-        int m_field4B4;
-        int m_field4B8;
-        int m_field4BC;
-        int m_field4C0;
-        int m_field4C4;
-        int m_field4C8;
-        int m_field4CC;
-        int m_field4D0;
-        int m_field4D4;
-        int m_field4D8;
-        int m_field4DC;
-        int m_field4E0;
-        int m_field4E4;
-        int m_field4E8;
-        int m_field4EC;
-        int m_field4F0;
-        int m_field4F4;
-        int m_field4F8;
-        int m_field4FC;
-        int m_field500;
-        int m_field504;
-        int m_field508;
-        int m_field50C;
-        int m_field510;
-        int m_field514;
-        int m_field518;
-        int m_field51C;
-        int m_field520;
-        int m_field524;
-        int m_field528;
-        int m_field52C;
-        int m_field530;
-        int m_field534;
-        int m_field538;
-        int m_field53C;
-        int m_field540;
-        int m_field544;
-        int m_field548;
-        int m_field54C;
-        int m_field550;
-        int m_field554;
-        int m_field558;
-        int m_field55C;
-        int m_field560;
-        int m_field564;
-        int m_field568;
-        int m_field56C;
-        int m_field570;
-        int m_field574;
-        int m_field578;
-        int m_field57C;
-        int m_field580;
-        int m_field584;
-        int m_field588;
-        int m_field58C;
-        int m_field590;
-        int m_field594;
-        int m_field598;
-        int m_field59C;
-        int m_field5A0;
-        int m_field5A4;
-        int m_field5A8;
-        int m_field5AC;
-        int m_field5B0;
-        int m_field5B4;
-        int m_field5B8;
-        int m_field5BC;
-        int m_field5C0;
-        int m_field5C4;
-        int m_field5C8;
-        int m_field5CC;
-        int m_field5D0;
-        int m_field5D4;
-        int m_field5D8;
-        int m_field5DC;
-        int m_field5E0;
-        int m_field5E4;
-        int m_field5E8;
-        int m_field5EC;
-        int m_field5F0;
-        int m_field5F4;
-        int m_field5F8;
-        int m_field5FC;
-        int m_field600;
-        int m_field604;
-        int m_field608;
-        int m_field60C;
-        int m_field610;
-        int m_field614;
-        int m_field618;
-        int m_field61C;
-        int m_field620;
-        int m_field624;
-        int m_field628;
-        int m_field62C;
-        int m_field630;
-        int m_field634;
-        int m_field638;
-        int m_field63C;
-        int m_field640;
-        int m_field644;
-        int m_field648;
-        int m_field64C;
-        int m_field650;
-        int m_field654;
-        int m_field658;
-        int m_field65C;
-        int m_field660;
-        int m_field664;
-        int m_field668;
-        int m_field66C;
-        int m_field670;
-        int m_field674;
-        int m_field678;
-        int m_field67C;
-        int m_field680;
-        int m_field684;
-        int m_field688;
-        int m_field68C;
-        int m_field690;
-        int m_field694;
-        int m_field698;
-        int m_field69C;
-        int m_field6A0;
-        int m_field6A4;
-        int m_field6A8;
-        int m_field6AC;
-        int m_field6B0;
+        Glacier::ZLNKWHANDS* m_pFirstActor;                  // 0x30
+        Glacier::ZLNKWHANDS* m_pSecondActor;                 // 0x34
+        Glacier::ZLNKWHANDS* m_pCurrentSpeaker;              // 0x38
+        Glacier::ZRTString m_FirstRoleSuffix;               // 0x3C
+        Glacier::ZRTString m_SecondRoleSuffix;              // 0x40
+        Glacier::ZRTString m_DialogBaseName;                // 0x44
+        int m_iNextLine;                                   // 0x48
+        float m_fAdvanceDelay;                             // 0x4C
+        Glacier::SREF m_rDialogSound;                       // 0x50
+        uint16_t m_lDialogFlags;                           // 0x54
+        RE_ADD_PADDING(2);
+        Glacier::ZVector3 m_vHMPositionBeforeDialog;        // 0x58
+        Glacier::ZMSGID m_msgDialogPlaying;                // 0x64
+        RE_ADD_PADDING(2);
+        Glacier::ZREF m_rEndNotifyTarget;                   // 0x68
+        Glacier::ZMSGID m_msgEndNotify;                    // 0x6C
+        RE_ADD_PADDING(2);
+        Glacier::ZStackArray<200, SpeechHistoryEntry> m_SpeechHistory; // 0x70
     };
+
+    RE_VERIFY_SIZE(ZHM3DialogControl::SpeechHistoryEntry, 0x8);
+    RE_VERIFY_OFFSET(ZHM3DialogControl::SpeechHistoryEntry, m_lOriginalSound, 0x0);
+    RE_VERIFY_OFFSET(ZHM3DialogControl::SpeechHistoryEntry, m_lLastPlayedTicks, 0x4);
+    RE_VERIFY_SIZE(ZHM3DialogControl, 0x6B4);
+    RE_VERIFY_OFFSET(ZHM3DialogControl, m_pFirstActor, 0x30);
+    RE_VERIFY_OFFSET(ZHM3DialogControl, m_pSecondActor, 0x34);
+    RE_VERIFY_OFFSET(ZHM3DialogControl, m_pCurrentSpeaker, 0x38);
+    RE_VERIFY_OFFSET(ZHM3DialogControl, m_FirstRoleSuffix, 0x3C);
+    RE_VERIFY_OFFSET(ZHM3DialogControl, m_SecondRoleSuffix, 0x40);
+    RE_VERIFY_OFFSET(ZHM3DialogControl, m_DialogBaseName, 0x44);
+    RE_VERIFY_OFFSET(ZHM3DialogControl, m_iNextLine, 0x48);
+    RE_VERIFY_OFFSET(ZHM3DialogControl, m_fAdvanceDelay, 0x4C);
+    RE_VERIFY_OFFSET(ZHM3DialogControl, m_rDialogSound, 0x50);
+    RE_VERIFY_OFFSET(ZHM3DialogControl, m_lDialogFlags, 0x54);
+    RE_VERIFY_OFFSET(ZHM3DialogControl, m_vHMPositionBeforeDialog, 0x58);
+    RE_VERIFY_OFFSET(ZHM3DialogControl, m_msgDialogPlaying, 0x64);
+    RE_VERIFY_OFFSET(ZHM3DialogControl, m_rEndNotifyTarget, 0x68);
+    RE_VERIFY_OFFSET(ZHM3DialogControl, m_msgEndNotify, 0x6C);
+    RE_VERIFY_OFFSET(ZHM3DialogControl, m_SpeechHistory, 0x70);
 }

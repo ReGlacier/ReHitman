@@ -1,10 +1,49 @@
 #pragma once
 
+#include <Glacier/ReGlacier.h>
 #include <Glacier/Geom/ZGEOM.h>
+#include <cstdint>
 
 namespace Glacier
 {
     class ZSTDOBJ : public ZGEOM
-    { // no changes, same size, same vftable size (maybe something overridden)
+    {
+    public:
+        // RTTI
+        DECLARE_GEOM_CLASS(ZSTDOBJ, 0x200002u);
+
+        // vtbl
+        ~ZSTDOBJ() override;
+
+        // ZSerializable
+        // RTP::cBase
+        const RTP::ZPropertyInfo& GetProperties() const override;
+
+        // ZGEOM
+        uint32_t GetObjectId() const override;
+        void GetObjectIdAndMask(uint32_t& id, uint32_t& mask) const override;
+        ZGEOMCLASSINFO* GetOldClassInfo() const override;
+        void CalcCenSize() override;
+        void Select(bool OnOff) override;
+        bool RequestCustomDraw() override;
+        eGlobalTreeType GetBoundTreeType() const override;
+        void DispBound(bool OnOff) override;
+        void ClassInit() override;
+        bool ChkLineColi(COLI* pColi, bool bWantInvisible) override;
+        bool CheckPointInside(ZVector3& pPoint, float fDotDist) override;
+        bool CheckBoxInside(const ZMat3x3& mMat, const ZVector3& vPos, const float* s0) override;
+
+        // ZSTDOBJ
+
+        // methods
+        ZSTDOBJ(const char* psName, ZBaseGeom* pBaseGeom);
+
+        static uint32_t GetClassId();
+
+#       pragma region " --- RTTI Methods --- "
+        void SetInvisible(const bool&);
+        void GetInvisible(bool&);
+#       pragma endregion
     };
+    RE_VERIFY_SIZE(ZSTDOBJ, 0x10); // Verified
 }

@@ -1,15 +1,23 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 4.0)
 project(BloodMoney)
+
 set(CMAKE_CXX_STANDARD 20)
 
-file(GLOB_RECURSE HITMAN_BM_SOURCES
-        ${CMAKE_CURRENT_SOURCE_DIR}/source/*.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/source/*.cc
-        ${CMAKE_CURRENT_SOURCE_DIR}/source/*.c
-        ${CMAKE_CURRENT_SOURCE_DIR}/source/*.cxx
-        ${CMAKE_CURRENT_SOURCE_DIR}/source/*.asm)
+# Glacier and BloodMoney form a single module: both source trees are compiled into the one
+# `Glacier` static library. Only the namespaces remain split (Glacier = engine, Hitman = game),
+# so either half may call into the other.
+file(GLOB_RECURSE HITMAN_BM_SOURCES CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/source/*.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/source/*.c
+)
+target_sources(Glacier PRIVATE ${HITMAN_BM_SOURCES})
+target_include_directories(Glacier PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
-add_library(BloodMoney STATIC ${HITMAN_BM_SOURCES})
-add_library(Hitman::BloodMoney ALIAS BloodMoney)
-target_include_directories(BloodMoney PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(BloodMoney G1::Core HF::Core ReHitman::IClient ImGui::Core ImGui::DX9 spdlog)
+if(TARGET GlacierTest)
+    target_sources(GlacierTest PRIVATE ${HITMAN_BM_SOURCES})
+    target_include_directories(GlacierTest PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+endif()
+
+# Kept as aliases so existing link statements keep resolving to the merged module.
+add_library(BloodMoney ALIAS Glacier)
+add_library(Hitman ALIAS Glacier)

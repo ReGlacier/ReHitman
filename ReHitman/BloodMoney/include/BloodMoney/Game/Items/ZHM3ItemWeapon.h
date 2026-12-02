@@ -2,60 +2,105 @@
 
 #include <Glacier/GlacierFWD.h>
 #include <Glacier/Items/ZItemWeapon.h>
+#include <Glacier/ZSTL/ZStackArray.h>
+#include <Glacier/ZMessageResolver.h>
 #include <BloodMoney/Game/Items/EHM3ItemType.h>
 
-namespace Hitman::BloodMoney
+namespace Hitman
 {
+    using ZStackArrayItemWeaponMetaKeyEvents = Glacier::ZStackArrayInsert<5, int, float>;
+    RE_VERIFY_SIZE(ZStackArrayItemWeaponMetaKeyEvents, 0x2C);
+
     class ZHM3ItemWeapon : public Glacier::ZItemWeapon
     {
     public:
-        //vftable
+        DECLARE_GEOM_CLASS(ZHM3ItemWeapon, 0x10042Bu);
+        STATIC_CLASS_VAR(ZHM3ItemWeapon, Glacier::ZMessageResolver, s_msgActivatePianoWire);
+        STATIC_CLASS_VAR(ZHM3ItemWeapon, Glacier::ZMessageResolver, s_msgDeactivatePianoWire);
+
+        ZHM3ItemWeapon(const char* psName, Glacier::ZBaseGeom* pBaseGeom);
+        ~ZHM3ItemWeapon() override;
+        const Glacier::RTP::ZPropertyInfo& GetProperties() const override;
+        uint32_t GetObjectId() const override;
+        void GetObjectIdAndMask(uint32_t& id, uint32_t& mask) const override;
+        Glacier::ZGEOMCLASSINFO* GetOldClassInfo() const override;
+        void LoadObject(Glacier::IInputSerializerStream& stream) override;
+        void SaveObject(Glacier::IOutputSerializerStream& stream) override;
+        int AnimCallBackToId(ActiveAnimCB callback) override;
+        ActiveAnimCB AnimCallBackFromId(int id) override;
+        bool WantViewPrimHide(uint8_t lLODControl, bool bFirstPersonCamera) const override;
+        void ClassInit2() override;
+        void PostClassInit() override;
+        void PostClassInit2() override;
+        void ClassFrameUpdate() override;
+        int32_t ClassCommand(Glacier::ZMSGID message, void* data) override;
+        void CopyData(const Glacier::ZGEOM* source) override;
+        void CreateFromTemplate() override;
+        bool GetTarget(Glacier::ZVector3* targetPos) override;
+        void* Target() override;
+        void ReloadStart() override;
+        void ReloadEnd() override;
+        void ReloadStartActivateAnimation() override;
+        void FireRound() override;
+        void EmptyFire() override;
+        void FireRoundActivateAnimation() override;
+
+        // Own PC slots [206, 218), in their original order.
         virtual EHM3ItemType GetHM3ItemType();
         virtual void ChamberActivateAnimation();
         virtual void UseItemActivateAnimation();
-        virtual const char* GetAnimNameActorReload();
+        virtual const char* GetAnimNameActorReload(int nNumOfReloads = 0);
         virtual const char* GetAnimNameActorChamber();
         virtual int GetClipBoneNr();
-        virtual void InitializeMetaKeyEvents(Glacier::Animation::Header* );
+        virtual void InitializeMetaKeyEvents(Glacier::Animation::Header* pAnim);
         virtual void UpdateMetaKeyEvents();
         virtual void UpdateReloadShellAnim();
         virtual void UpdateReloadShellAnimMetaKeys();
-        virtual void FireAnimCallback(Glacier::Animation::ActiveAnimation*, float, float, unsigned int);
-        virtual bool IsDetectable(); //always true
+        virtual bool FireAnimCallback(Glacier::Animation::ActiveAnimation*, float, float, uint32_t lBoneNr);
+        virtual bool IsDetectable();
 
-        //data (total size is 0x15C, ZItemWeapon size is 0xDC)
-        int m_fieldDC;
-        int m_fieldE0;
-        int m_fieldE4;
-        int m_fieldE8;
-        int m_fieldEC;
-        int m_fieldF0;
-        int m_fieldF4;
-        int m_fieldF8;
-        int m_fieldFC;
-        int m_field100;
-        int m_field104;
-        int m_field108;
-        int m_clipBoneNr;
-        int m_field110;
-        int m_field114;
-        int m_field118;
-        int m_field11C;
-        int m_field120;
-        Glacier::ZGEOM* m_pRootGeom;
-        int m_field128;
-        int m_field12C;
-        int m_field130;
-        int m_field134;
-        int m_field138;
-        int m_field13C;
-        int m_field140;
-        int m_field144;
-        int m_field148;
-        int m_field14C;
-        int m_field150;
-        int m_field154;
-        int m_field158;
+        Glacier::ZItem* GetBloodyVersionOfWeapon();
+        Glacier::SREF PlayWeaponSound(uint8_t enumIndex, int soundEvent);
+        void StartReloadSound(float startOffset);
+        void ActivateReloadAnimSegment(float fromFrame);
+        bool ReloadSoundCallback(Glacier::Animation::ActiveAnimation*, float, float, uint32_t);
+        bool FireShellCallback(Glacier::Animation::ActiveAnimation*, float, float, uint32_t);
+        bool IsSyringeOrFiberWire();
+        void UpdateRecoil();
+        void GetRecoil(Glacier::ZVector2& recoil);
+
+        float m_fRecoilValues[5];
+        float m_fRecoilDamping;
+        float m_fRecoilShotImpact;
+        float m_fRecoilMasterValue;
+        Glacier::Animation::Header* m_pAnimReload;
+        Glacier::Animation::Header* m_pAnimFire;
+        Glacier::Animation::Header* m_pAnimChamber;
+        Glacier::Animation::Header* m_pAnimUse;
+        int32_t m_iClipBoneNr;
+        int32_t m_nCurFrame;
+        Glacier::ZVector3 m_vClipPosOld;
+        bool m_bDualWeapon;
+        bool m_bBeingReloaded;
+        bool m_bSixShooter;
+        RE_ADD_PADDING(1);
+        Glacier::ZLNKOBJ* m_pGround;
+        Glacier::ZREF m_rCurrentSound;
+        Glacier::Animation::ActiveAnimation* m_pBoneAnim;
+        ZStackArrayItemWeaponMetaKeyEvents m_MetaKeyEvents;
     };
-
+    RE_VERIFY_SIZE(ZHM3ItemWeapon, 0x15C);
+    RE_VERIFY_OFFSET(ZHM3ItemWeapon, m_fRecoilValues, 0xDC);
+    RE_VERIFY_OFFSET(ZHM3ItemWeapon, m_fRecoilDamping, 0xF0);
+    RE_VERIFY_OFFSET(ZHM3ItemWeapon, m_fRecoilMasterValue, 0xF8);
+    RE_VERIFY_OFFSET(ZHM3ItemWeapon, m_pAnimReload, 0xFC);
+    RE_VERIFY_OFFSET(ZHM3ItemWeapon, m_iClipBoneNr, 0x10C);
+    RE_VERIFY_OFFSET(ZHM3ItemWeapon, m_vClipPosOld, 0x114);
+    RE_VERIFY_OFFSET(ZHM3ItemWeapon, m_bDualWeapon, 0x120);
+    RE_VERIFY_OFFSET(ZHM3ItemWeapon, m_bBeingReloaded, 0x121);
+    RE_VERIFY_OFFSET(ZHM3ItemWeapon, m_bSixShooter, 0x122);
+    RE_VERIFY_OFFSET(ZHM3ItemWeapon, m_pGround, 0x124);
+    RE_VERIFY_OFFSET(ZHM3ItemWeapon, m_rCurrentSound, 0x128);
+    RE_VERIFY_OFFSET(ZHM3ItemWeapon, m_pBoneAnim, 0x12C);
+    RE_VERIFY_OFFSET(ZHM3ItemWeapon, m_MetaKeyEvents, 0x130);
 }

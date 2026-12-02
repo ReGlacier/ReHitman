@@ -1,10 +1,11 @@
 #pragma once
 
-namespace Hitman::BloodMoney
+namespace Hitman
 {
     enum class ZLnkActionType
     {
         /// Hitman actions
+        HitmanActionChangeClothesFromBundle      = 0x10000001u,
         HitmanActionChangeClothesFromBody		= 0x10000002u,
         HitmanActionPushActor					= 0x10000003u,
         HitmanActionThrowItem					= 0x10000004u,

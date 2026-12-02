@@ -1,118 +1,84 @@
 #pragma once
 
 #include <BloodMoney/Engine/ZHM3CameraBase.h>
+#include <BloodMoney/Engine/ZHM3CameraColi.h>
+#include <BloodMoney/Engine/ZHM3CameraSpring.h>
 
-namespace Hitman::BloodMoney
+namespace Hitman
 {
+	class ZHM3LevelCamAngles;
+
+	/// Third person "console" camera mode (PC hm3cameraconsole.cpp).
+	/// PC layout: ZHM3CameraBase [0x0..0x20), ZHM3CameraColi @0x20 (0x124),
+	/// ZHM3CameraSpring @0x144 (0x2C), focal/boom state @0x170..0x1A0 and two five slot
+	/// stacks at the tail. Constructed directly by ZHM3Camera (PC 0x5DF600) - there is no
+	/// ZROUTCLASSINFO registrar for it.
 	class ZHM3CameraConsole : public ZHM3CameraBase
 	{
 	public:
-		//vftable
-		virtual void GetCameraFocalPoint(Glacier::Vector3* pvFocalPoint, bool a2);
+		//static
+		STATIC_CLASS_VAR(ZHM3CameraConsole, Glacier::RTP::ZPropertyInfo, Info); // PC 0x81002C
+		static const Glacier::RTP::ZPropertyInfo& Properties();
 
-		//data (base size is 0x24, current size is 0x1D0)
-		int m_field24;
-		int m_field28;
-		int m_field2C;
-		int m_field30;
-		int m_field34;
-		int m_field38;
-		int m_field3C;
-		int m_field40;
-		int m_field44;
-		int m_field48;
-		int m_field4C;
-		int m_field50;
-		int m_field54;
-		int m_field58;
-		int m_field5C;
-		int m_field60;
-		int m_field64;
-		int m_field68;
-		int m_field6C;
-		int m_field70;
-		int m_field74;
-		int m_field78;
-		int m_field7C;
-		int m_field80;
-		int m_field84;
-		int m_field88;
-		int m_field8C;
-		int m_field90;
-		int m_field94;
-		int m_field98;
-		int m_field9C;
-		int m_fieldA0;
-		int m_fieldA4;
-		int m_fieldA8;
-		int m_fieldAC;
-		int m_fieldB0;
-		int m_fieldB4;
-		int m_fieldB8;
-		int m_fieldBC;
-		int m_fieldC0;
-		int m_fieldC4;
-		int m_fieldC8;
-		int m_fieldCC;
-		int m_fieldD0;
-		int m_fieldD4;
-		int m_fieldD8;
-		int m_fieldDC;
-		int m_fieldE0;
-		int m_fieldE4;
-		int m_fieldE8;
-		int m_fieldEC;
-		int m_fieldF0;
-		int m_fieldF4;
-		int m_fieldF8;
-		int m_fieldFC;
-		int m_field100;
-		int m_field104;
-		int m_field108;
-		int m_field10C;
-		int m_field110;
-		int m_field114;
-		int m_field118;
-		int m_field11C;
-		int m_field120;
-		int m_field124;
-		int m_field128;
-		int m_field12C;
-		int m_field130;
-		int m_field134;
-		int m_field138;
-		int m_field13C;
-		int m_field140;
-		int m_field144;
-		int m_field148;
-		int m_field14C;
-		int m_field150;
-		int m_field154;
-		int m_field158;
-		int m_field15C;
-		int m_field160;
-		int m_field164;
-		int m_field168;
-		int m_field16C;
-		Glacier::Vector3 m_vFocalPoint;
-		Glacier::Vector3 m_vField17C;
-		int m_field188;
-		int m_field18C;
-		int m_field190;
-		int m_field194;
-		int m_field198;
-		int m_field19C;
-		int m_field1A0;
-		int m_field1A4;
-		int m_field1A8;
-		int m_field1AC;
-		int m_field1B0;
-		int m_field1B4;
-		int m_field1B8;
-		int m_field1BC;
-		int m_field1C0;
-		int m_field1C4;
-		int m_field1C8;
-		int m_field1CC;
+		//vftable
+		void Update() override;               // PC 0x4715C0, empty body
+		void UpdateCameraPosition(Glacier::Matrix3x3& mMat, Glacier::Vector3& vPos) override; // PC 0x5E5370
+		void Activate() override;             // PC 0x5E5210
+		void Deactivate() override;           // PC 0x5E42A0
+		void UpdateInput() override;          // PC 0x5E47A0
+		// New terminal virtual slot [11]. Shadows the non-virtual base helper of the same
+		// name (PC keeps both: ZHM3CameraBase::GetCameraFocalPoint 0x5E12F0 stays
+		// non-virtual, this override lives in the extra vtable slot).
+		virtual void GetCameraFocalPoint(Glacier::Vector3& vFocalPoint, bool bApplyPoseOffset); // PC 0x5E4890
+		// RTP::cBase
+		const Glacier::RTP::ZPropertyInfo& GetProperties() const override; // PC 0x5E51B0
+
+		//methods
+		ZHM3CameraConsole(ZHM3Camera* pMainCamera); // PC 0x5E5060
+		void CalculateCameraPosition(Glacier::Vector3& vOutPos, Glacier::Vector3& vOutFocal); // PC 0x5E48D0
+		void UpdateFocalPoint();                                                              // PC 0x5E4A80
+
+	private:
+		void ActivateLevelSpecific();                             // PC 0x5E4740 (mode 0)
+		bool TryApplyLevelCamAngles(const char* pLevelName);      // PC 0x5E43C0
+		static const ZHM3LevelCamAngles* FindLevelCamAngles();
+		void ActivateFollowAngles();                              // PC 0x5E4380 (mode 1)
+		void ActivateFollowGeomAngles();                          // PC 0x5E42B0 (modes 5/7/8 + fallback)
+		void ActivateLookAtPoint();                               // PC 0x5E4670 (everything else)
+
+	public:
+		//data
+		ZHM3CameraColi m_Coli;              //0x020
+		ZHM3CameraSpring m_Spring;          //0x144
+		Glacier::Vector3 m_vFocalPoint;     //0x170 smoothed focal point returned by GetCameraFocalPoint
+		Glacier::Vector3 m_vShoulderTarget; //0x17C hitman-space shoulder offset target {0, 180, +-25}
+		float m_fBoomHeight;                //0x188 vertical boom (17.0 normal / -1.0 special)
+		float m_fBoomDist;                  //0x18C horizontal boom (7.0 normal / 15.0 special)
+		float m_fZoomCurrent;               //0x190 eased zoom stack top (ctor 1.0)
+		float m_fFocalLength;               //0x194 eased focal length (ctor 250.0)
+		float m_fModeBlend;                 //0x198 0 = pose focal, 1 = shoulder target
+		bool m_bFastSpring;                 //0x19C selects the 0.085 spring factor
+		bool m_bActive;                     //0x19D
+		RE_ADD_PADDING(2);
+		int m_nZoomStackCount;              //0x1A0
+		float m_afZoomStack[5];             //0x1A4 (ctor pushes 1.0)
+		int m_nFocalStackCount;             //0x1B8
+		float m_afFocalLenStack[5];         //0x1BC (ctor pushes 250.0)
 	};
+	RE_VERIFY_SIZE(ZHM3CameraConsole, 0x1D0);
+	RE_VERIFY_OFFSET(ZHM3CameraConsole, m_Coli, 0x020);
+	RE_VERIFY_OFFSET(ZHM3CameraConsole, m_Spring, 0x144);
+	RE_VERIFY_OFFSET(ZHM3CameraConsole, m_vFocalPoint, 0x170);
+	RE_VERIFY_OFFSET(ZHM3CameraConsole, m_vShoulderTarget, 0x17C);
+	RE_VERIFY_OFFSET(ZHM3CameraConsole, m_fBoomHeight, 0x188);
+	RE_VERIFY_OFFSET(ZHM3CameraConsole, m_fBoomDist, 0x18C);
+	RE_VERIFY_OFFSET(ZHM3CameraConsole, m_fZoomCurrent, 0x190);
+	RE_VERIFY_OFFSET(ZHM3CameraConsole, m_fFocalLength, 0x194);
+	RE_VERIFY_OFFSET(ZHM3CameraConsole, m_fModeBlend, 0x198);
+	RE_VERIFY_OFFSET(ZHM3CameraConsole, m_bFastSpring, 0x19C);
+	RE_VERIFY_OFFSET(ZHM3CameraConsole, m_bActive, 0x19D);
+	RE_VERIFY_OFFSET(ZHM3CameraConsole, m_nZoomStackCount, 0x1A0);
+	RE_VERIFY_OFFSET(ZHM3CameraConsole, m_afZoomStack, 0x1A4);
+	RE_VERIFY_OFFSET(ZHM3CameraConsole, m_nFocalStackCount, 0x1B8);
+	RE_VERIFY_OFFSET(ZHM3CameraConsole, m_afFocalLenStack, 0x1BC);
 }

@@ -1,346 +1,239 @@
 #pragma once
 
-#include <Glacier/Glacier.h>
+#include <Glacier/Runtime/Macro.h>
+#include <Glacier/RTP/PropertyTypes.h>
 #include <BloodMoney/Engine/ZHM3CameraClass.h>
+#include <BloodMoney/Engine/ZHM3CameraBaseFunc.h>
 
-namespace Hitman::BloodMoney
+namespace Glacier::Animation
 {
-    enum class _eEventCameraType : int {};
+    struct ActiveAnimation;
+}
 
-    struct EventCamera {
-        enum class EViewPosition : int {
-        };
+namespace Hitman
+{
+    class ZHM3OverlayCameraClass;
+
+    enum EEventCameraType : int32_t
+    {
+        eEventCamera_TwoActor = 1,
+        eEventCamera_OrbitLeft = 2,
+        eEventCamera_Follow = 3,
+        eEventCamera_OrbitRight = 4,
+        eEventCamera_Overlay = 5,
+        eEventCamera_GeomTransform = 6,
+        eEventCamera_LookBetween = 7,
+        eEventCamera_TimedFollow = 8,
+        eEventCamera_Descending = 9,
+        eEventCamera_Forward = 10,
+        eEventCamera_FollowCenter = 11,
     };
 
-    class ZHM3CameraEventCameraClass : public ZHM3CameraClass
+    enum EViewPosition : uint8_t
+    {
+        eViewPosition_Default = 0,
+        eViewPosition_Horizontal = 1,
+        eViewPosition_Vertical = 2,
+    };
+
+    struct SEventCamEntry
+    {
+        EEventCameraType m_eType;       //0x00
+        int32_t m_iId;                  //0x04
+        Glacier::ZGEOM* m_pGeom;        //0x08
+        Glacier::ZGEOM* m_pGeom2;       //0x0C
+        Glacier::ZVector3 m_vPosition;  //0x10
+        int32_t m_iBoneId;              //0x1C
+        EViewPosition m_eViewPosition;  //0x20
+        RE_ADD_PADDING(3);
+        float m_fEventActivateTime;     //0x24
+        float m_fEventDeactivateTime;   //0x28
+        float m_fCurDist;               //0x2C
+        float m_fAnglePitch;            //0x30
+        float m_fAngleYaw;              //0x34
+        float m_fFov;                   //0x38
+        bool m_bSecOverlay;             //0x3C
+        RE_ADD_PADDING(3);
+        Glacier::ZVector3 m_vCamera;     //0x40
+        Glacier::ZMat3x3 m_mCamera;     //0x4C
+    };
+
+    RE_VERIFY_SIZE(SEventCamEntry, 0x70);
+    RE_VERIFY_OFFSET(SEventCamEntry, m_eType, 0x00);
+    RE_VERIFY_OFFSET(SEventCamEntry, m_iId, 0x04);
+    RE_VERIFY_OFFSET(SEventCamEntry, m_pGeom, 0x08);
+    RE_VERIFY_OFFSET(SEventCamEntry, m_pGeom2, 0x0C);
+    RE_VERIFY_OFFSET(SEventCamEntry, m_vPosition, 0x10);
+    RE_VERIFY_OFFSET(SEventCamEntry, m_iBoneId, 0x1C);
+    RE_VERIFY_OFFSET(SEventCamEntry, m_eViewPosition, 0x20);
+    RE_VERIFY_OFFSET(SEventCamEntry, m_fEventActivateTime, 0x24);
+    RE_VERIFY_OFFSET(SEventCamEntry, m_fEventDeactivateTime, 0x28);
+    RE_VERIFY_OFFSET(SEventCamEntry, m_fCurDist, 0x2C);
+    RE_VERIFY_OFFSET(SEventCamEntry, m_fAnglePitch, 0x30);
+    RE_VERIFY_OFFSET(SEventCamEntry, m_fAngleYaw, 0x34);
+    RE_VERIFY_OFFSET(SEventCamEntry, m_fFov, 0x38);
+    RE_VERIFY_OFFSET(SEventCamEntry, m_bSecOverlay, 0x3C);
+    RE_VERIFY_OFFSET(SEventCamEntry, m_vCamera, 0x40);
+    RE_VERIFY_OFFSET(SEventCamEntry, m_mCamera, 0x4C);
+
+    class ZHM3CameraEventCameraClass : public ZHM3CameraClass, public ZHM3CameraBaseFunc
     {
     public:
-        //vftable
-        virtual void InitializeViewPostNormalInit();
-        virtual void PushEvent(ZGEOM*, _eEventCameraType, Glacier::Animation::ActiveAnimation*, ZGEOM*, float*, EventCamera::EViewPosition); //allowed default (1, nullptr, nullptr, nullptr, 0)
-        virtual void PushEvent(ZGEOM*);
-        virtual void PopEvent(int);
-        virtual ZGEOM* CameraGeom();
+        DECLARE_GEOM_CLASS(ZHM3CameraEventCameraClass, 0x400443u);
 
-        //data (total size is 0x6A8, ZHM3CameraClass size is 0x1AC)
-        int m_field1AC;
-        int m_field1B0;
-        int m_field1B4;
-        int m_field1B8;
-        int m_field1BC;
-        int m_field1C0;
-        int m_field1C4;
-        int m_field1C8;
-        int m_field1CC;
-        int m_field1D0;
-        int m_field1D4;
-        int m_field1D8;
-        int m_field1DC;
-        int m_field1E0;
-        int m_field1E4;
-        int m_field1E8;
-        int m_field1EC;
-        int m_field1F0;
-        int m_field1F4;
-        int m_field1F8;
-        int m_field1FC;
-        int m_field200;
-        int m_field204;
-        int m_field208;
-        int m_field20C;
-        int m_field210;
-        int m_field214;
-        int m_field218;
-        int m_field21C;
-        int m_field220;
-        int m_field224;
-        int m_field228;
-        int m_field22C;
-        int m_field230;
-        int m_field234;
-        int m_field238;
-        int m_field23C;
-        int m_field240;
-        int m_field244;
-        int m_field248;
-        int m_field24C;
-        int m_field250;
-        int m_field254;
-        int m_field258;
-        int m_field25C;
-        int m_field260;
-        int m_field264;
-        int m_field268;
-        int m_field26C;
-        int m_field270;
-        int m_field274;
-        int m_field278;
-        int m_field27C;
-        int m_field280;
-        int m_field284;
-        int m_field288;
-        int m_field28C;
-        int m_field290;
-        int m_field294;
-        int m_field298;
-        int m_field29C;
-        int m_field2A0;
-        int m_field2A4;
-        int m_field2A8;
-        int m_field2AC;
-        int m_field2B0;
-        int m_field2B4;
-        int m_field2B8;
-        int m_field2BC;
-        int m_field2C0;
-        int m_field2C4;
-        int m_field2C8;
-        int m_field2CC;
-        int m_field2D0;
-        int m_field2D4;
-        int m_field2D8;
-        int m_field2DC;
-        int m_field2E0;
-        int m_field2E4;
-        int m_field2E8;
-        int m_field2EC;
-        int m_field2F0;
-        int m_field2F4;
-        int m_field2F8;
-        int m_field2FC;
-        int m_field300;
-        int m_field304;
-        int m_field308;
-        int m_field30C;
-        int m_field310;
-        int m_field314;
-        int m_field318;
-        int m_field31C;
-        int m_field320;
-        int m_field324;
-        int m_field328;
-        int m_field32C;
-        int m_field330;
-        int m_field334;
-        int m_field338;
-        int m_field33C;
-        int m_field340;
-        int m_field344;
-        int m_field348;
-        int m_field34C;
-        int m_field350;
-        int m_field354;
-        int m_field358;
-        int m_field35C;
-        int m_field360;
-        int m_field364;
-        int m_field368;
-        int m_field36C;
-        int m_field370;
-        int m_field374;
-        int m_field378;
-        int m_field37C;
-        int m_field380;
-        int m_field384;
-        int m_field388;
-        int m_field38C;
-        int m_field390;
-        int m_field394;
-        int m_field398;
-        int m_field39C;
-        int m_field3A0;
-        int m_field3A4;
-        int m_field3A8;
-        int m_field3AC;
-        int m_field3B0;
-        int m_field3B4;
-        int m_field3B8;
-        int m_field3BC;
-        int m_field3C0;
-        int m_field3C4;
-        int m_field3C8;
-        int m_field3CC;
-        int m_field3D0;
-        int m_field3D4;
-        int m_field3D8;
-        int m_field3DC;
-        int m_field3E0;
-        int m_field3E4;
-        int m_field3E8;
-        int m_field3EC;
-        int m_field3F0;
-        int m_field3F4;
-        int m_field3F8;
-        int m_field3FC;
-        int m_field400;
-        int m_field404;
-        int m_field408;
-        int m_field40C;
-        int m_field410;
-        int m_field414;
-        int m_field418;
-        int m_field41C;
-        int m_field420;
-        int m_field424;
-        int m_field428;
-        int m_field42C;
-        int m_field430;
-        int m_field434;
-        int m_field438;
-        int m_field43C;
-        int m_field440;
-        int m_field444;
-        int m_field448;
-        int m_field44C;
-        int m_field450;
-        int m_field454;
-        int m_field458;
-        int m_field45C;
-        int m_field460;
-        int m_field464;
-        int m_field468;
-        int m_field46C;
-        int m_field470;
-        int m_field474;
-        int m_field478;
-        int m_field47C;
-        int m_field480;
-        int m_field484;
-        int m_field488;
-        int m_field48C;
-        int m_field490;
-        int m_field494;
-        int m_field498;
-        int m_field49C;
-        int m_field4A0;
-        int m_field4A4;
-        int m_field4A8;
-        int m_field4AC;
-        int m_field4B0;
-        int m_field4B4;
-        int m_field4B8;
-        int m_field4BC;
-        int m_field4C0;
-        int m_field4C4;
-        int m_field4C8;
-        int m_field4CC;
-        int m_field4D0;
-        int m_field4D4;
-        int m_field4D8;
-        int m_field4DC;
-        int m_field4E0;
-        int m_field4E4;
-        int m_field4E8;
-        int m_field4EC;
-        int m_field4F0;
-        int m_field4F4;
-        int m_field4F8;
-        int m_field4FC;
-        int m_field500;
-        int m_field504;
-        int m_field508;
-        int m_field50C;
-        int m_field510;
-        int m_field514;
-        int m_field518;
-        int m_field51C;
-        int m_field520;
-        int m_field524;
-        int m_field528;
-        int m_field52C;
-        int m_field530;
-        int m_field534;
-        int m_field538;
-        int m_field53C;
-        int m_field540;
-        int m_field544;
-        int m_field548;
-        int m_field54C;
-        int m_field550;
-        int m_field554;
-        int m_field558;
-        int m_field55C;
-        int m_field560;
-        int m_field564;
-        int m_field568;
-        int m_field56C;
-        int m_field570;
-        int m_field574;
-        int m_field578;
-        int m_field57C;
-        int m_field580;
-        int m_field584;
-        int m_field588;
-        int m_field58C;
-        int m_field590;
-        int m_field594;
-        int m_field598;
-        int m_field59C;
-        int m_field5A0;
-        int m_field5A4;
-        int m_field5A8;
-        int m_field5AC;
-        int m_field5B0;
-        int m_field5B4;
-        int m_field5B8;
-        int m_field5BC;
-        int m_field5C0;
-        int m_field5C4;
-        int m_field5C8;
-        int m_field5CC;
-        int m_field5D0;
-        int m_field5D4;
-        int m_field5D8;
-        int m_field5DC;
-        int m_field5E0;
-        int m_field5E4;
-        int m_field5E8;
-        int m_field5EC;
-        int m_field5F0;
-        int m_field5F4;
-        int m_field5F8;
-        int m_field5FC;
-        int m_field600;
-        int m_field604;
-        int m_field608;
-        int m_field60C;
-        int m_field610;
-        int m_field614;
-        int m_field618;
-        int m_field61C;
-        int m_field620;
-        int m_field624;
-        int m_field628;
-        int m_field62C;
-        int m_field630;
-        int m_field634;
-        int m_field638;
-        int m_field63C;
-        int m_field640;
-        int m_field644;
-        int m_field648;
-        int m_field64C;
-        int m_field650;
-        int m_field654;
-        int m_field658;
-        int m_field65C;
-        int m_field660;
-        int m_field664;
-        int m_field668;
-        int m_field66C;
-        int m_field670;
-        int m_field674;
-        int m_field678;
-        int m_field67C;
-        int m_field680;
-        int m_field684;
-        int m_field688;
-        int m_field68C;
-        int m_field690;
-        int m_field694;
-        int m_field698;
-        int m_field69C;
-        int m_field6A0;
-        int m_field6A4;
+        ~ZHM3CameraEventCameraClass() override;
+        void LoadSave(Glacier::ISerializerStream& stream, bool bSaving) override;
+        const Glacier::RTP::ZPropertyInfo& GetProperties() const override;
+        uint32_t GetObjectId() const override;
+        void GetObjectIdAndMask(uint32_t& id, uint32_t& mask) const override;
+        Glacier::ZGEOMCLASSINFO* GetOldClassInfo() const override;
+        void CopyData(const Glacier::ZGEOM* Source) override;
+        void ClassInit2() override;
+        void PostClassInit2() override;
+        void ClassFrameUpdate() override;
+        void InitializeView() override;
+        bool IsActive() override;
+        void AddAlwaysDrawGeom(const Glacier::ZBaseGeom* pBaseGeom) override;
+        Glacier::ZGEOM* CameraGeom() override;
+
+        virtual void PushEvent();
+        virtual int32_t PushEvent(Glacier::ZGEOM* pGeom);
+        virtual int32_t PushEvent(Glacier::ZGEOM* pGeom, EEventCameraType eType,
+            Glacier::Animation::ActiveAnimation* pAnim, Glacier::ZGEOM* pGeom2,
+            const Glacier::ZVector3* pPosition, EViewPosition eViewPosition);
+        virtual int32_t PopEventById(int32_t iEventId);
+
+        ZHM3CameraEventCameraClass(const char* psName, Glacier::ZBaseGeom* pBaseGeom);
+        void HideEventCamera();
+        void ClearEvents(); // PC 0x5E9BF0 thunk / 0x5E9B80 body
+        void ShowEventCamera();
+        bool IsEventCameraActive() const;
+        void SetPipCamEnabled(bool bEnabled);
+
+        void GetOverlayCameraProperty(Glacier::ZGEOMREF& rOverlayCamera);
+        void SetOverlayCameraProperty(const Glacier::ZGEOMREF& rOverlayCamera);
+
+    private:
+        void ActivateEventCamera();
+        void ApplyPipViewport(float fX, float fY, float fWidth, float fHeight);
+        void ApplyStackEntry(const SEventCamEntry& entry);
+        void ApplyPreparedStackEntry(SEventCamEntry& entry);
+        void PrepareStackEntry(SEventCamEntry& entry);
+        bool AvoidCameraCollision(Glacier::ZGEOM* pGeom, const Glacier::ZVector3& vLookAt,
+            Glacier::ZVector3& vCamera, int32_t iDepth);
+        void CleanupPoppedEntry(const SEventCamEntry& entry);
+        void DebugDrawPipRect(float fX, float fY, float fWidth, float fHeight);
+        void ExchangeStackEntry(Glacier::ISerializerStream& stream, SEventCamEntry& entry);
+        void HideAllEvents();
+        int32_t FindStackEntryById(int32_t iId) const;
+        int32_t PushStackEntry(const SEventCamEntry& entry, float fPriority);
+        void RemoveStackEntryAt(int32_t iIndex);
+        void RepushActiveEvent();
+        void SetCameraTransform(const Glacier::ZMat3x3& mMat, const Glacier::ZVector3& vPos);
+        void SetCameraLookAt(const Glacier::ZVector3& vCamera, const Glacier::ZVector3& vLookAt);
+        void UpdatePipAnimation();
+        bool EventAnimationFinished(Glacier::Animation::ActiveAnimation* pAnimation,
+            float fTime, float fWeight, unsigned int iEventId);
+
+    public:
+        union
+        {
+            struct
+            {
+                uint8_t m_bEventCameraActive;  //0x1BC
+                bool m_bPipCamEnabled;         //0x1BD
+                RE_ADD_PADDING(2);
+            };
+            int32_t m_lEventCameraState;
+        };
+        int32_t m_lNextEventId;        //0x1C0
+        union
+        {
+            Glacier::IView* m_pEventView;  //0x1C4
+            int32_t m_lEventViewHandle;
+        };
+        union
+        {
+            uint32_t m_ViewPort[4];        //0x1C8
+            struct
+            {
+                int32_t m_iViewportX;
+                int32_t m_iViewportY;
+                int32_t m_iViewportRight;
+                int32_t m_iViewportBottom;
+            };
+        };
+        int32_t m_lPipAnimStartTime;       //0x1D8
+        int32_t m_lEventDeactivateTime;    //0x1DC
+        float m_fCurrentDistance;          //0x1E0
+        ZHM3OverlayCameraClass* m_pOverlayCamera; //0x1E4
+        Glacier::ZBaseGeom* m_pCameraAddAlwaysDrawGeom; //0x1E8
+        EViewPosition m_ePipAnimMode;  //0x1EC
+        RE_ADD_PADDING(3);
+        int32_t m_lStackSize;          //0x1F0
+        SEventCamEntry m_Stack[10];    //0x1F4
+        union
+        {
+            float m_fStackPrio[10];        //0x654
+            struct
+            {
+                float m_aStackPriorityPrefix[9];
+                float m_fLastStackPriority;
+            };
+        };
+        union
+        {
+            float m_vPipRect[4];           //0x67C
+            struct
+            {
+                float m_fPipLeft;
+                float m_fPipTop;
+                float m_fPipRight;
+                float m_fPipBottom;
+            };
+        };
+        float m_fPipAnimProgress;      //0x68C
+        uint8_t m_bDebugShowPipRect;   //0x690
+        bool m_bHidden;                //0x691
+        RE_ADD_PADDING(2);
+        int32_t m_lHiddenCounter;      //0x694
+        uint32_t m_ScissorRect[4];     //0x698
     };
+
+    RE_VERIFY_SIZE(ZHM3CameraEventCameraClass, 0x6A8);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_fAngleYaw, 0x1B0);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_fAnglePitch, 0x1B4);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_fAngleRoll, 0x1B8);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_lEventCameraState, 0x1BC);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_bEventCameraActive, 0x1BC);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_bPipCamEnabled, 0x1BD);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_lNextEventId, 0x1C0);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_pEventView, 0x1C4);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_lEventViewHandle, 0x1C4);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_ViewPort, 0x1C8);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_iViewportX, 0x1C8);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_iViewportY, 0x1CC);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_iViewportRight, 0x1D0);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_iViewportBottom, 0x1D4);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_lPipAnimStartTime, 0x1D8);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_lEventDeactivateTime, 0x1DC);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_fCurrentDistance, 0x1E0);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_pOverlayCamera, 0x1E4);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_pCameraAddAlwaysDrawGeom, 0x1E8);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_ePipAnimMode, 0x1EC);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_lStackSize, 0x1F0);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_Stack, 0x1F4);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_fStackPrio, 0x654);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_aStackPriorityPrefix, 0x654);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_fLastStackPriority, 0x678);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_vPipRect, 0x67C);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_fPipLeft, 0x67C);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_fPipTop, 0x680);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_fPipRight, 0x684);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_fPipBottom, 0x688);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_fPipAnimProgress, 0x68C);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_bDebugShowPipRect, 0x690);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_bHidden, 0x691);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_lHiddenCounter, 0x694);
+    RE_VERIFY_OFFSET(ZHM3CameraEventCameraClass, m_ScissorRect, 0x698);
 }

@@ -1,8 +1,9 @@
 #pragma once
 
 #include <Glacier/GlacierFWD.h>
+#include <Glacier/ReGlacier.h>
 
-namespace Hitman::BloodMoney
+namespace Hitman
 {
     struct SBriefObjective
     {
@@ -17,64 +18,58 @@ namespace Hitman::BloodMoney
     class ZHM3BriefingControl
     {
     public:
-        //vftable
-        virtual void LoadSave(Glacier::ZPackedInput* packedInput, bool a2);
+        ZHM3BriefingControl();
+        ~ZHM3BriefingControl();
+        virtual void LoadSave(Glacier::ISerializerStream& stream, bool saving);
 
-        //api
-        void CompleteObjective(unsigned int iObjectiveId, bool bShowOSDNotification);
+    public: //api
+        void CompleteObjective(int iObjectiveId, bool bShowOSDNotification);
+        void UnCompleteObjective(int objectiveId);
+        void HideObjective(int objectiveId);
+        void UnHideObjective(int objectiveId);
+        bool ObjectiveExists(int objectiveId, bool includeHidden);
+        bool ObjectiveExists(int objectiveId, int level, bool includeHidden);
+        bool IsObjectiveCompleted(int objectiveId);
+        bool HintExists(int hintId);
+        int8_t GetNumberOfTargetObjectives(int level);
+        void HideInitialObjectives();
+        void ChangeObjectiveText(int objectiveId, const char* text);
+        void ClearChangedObjectiveText(int objectiveId);
+        const char* GetChangedObjectiveText(int objectiveId);
+        void ChangeObjectivePath(int objectiveId, const char* path);
+        void ClearChangedObjectivePath(int objectiveId);
+        const char* GetChangedObjectivePath(int objectiveId);
         void PlaySpeech(bool bRegisterSpeechAsSpoken);
         void StopSpeech();
+        void Update();
+        const char* GetBriefingSpeechText(int8_t speechId);
 
-        //data (total size is
-        int m_field4;
-        int m_field8;
-        int m_fieldC;
-        int m_field10;
-        int m_field14;
-        int m_field18;
-        int m_field1C;
-        int m_field20;
-        int m_field24;
-        int m_field28;
-        int m_field2C;
-        int m_field30;
-        Glacier::SREF m_rSpeechSoundObjectSREF;
-        int m_field38;
-        int m_field3C;
-        int m_field40;
-        int m_field44;
-        int m_field48;
-        int m_field4C;
-        int m_field50;
-        int m_field54;
-        int m_field58;
-        int m_field5C;
-        int m_field60;
-        bool m_bIsSpeechPlaying;
-        bool m_field65;
-        bool m_field66;
-        bool m_field67;
-        int m_field68;
-        int m_field6C;
-        char m_bSpoken;
-        char m_lObjectiveHiddenFlags;
-        char m_lObjectiveCompletedFlags;
-        char field_73;
-        int m_field74;
-        int m_field78;
-        int m_field7C;
-        int m_field80;
-        int m_field84;
-        int m_field88;
-        int m_field8C;
-        int m_field90;
-        int m_field94;
-        int m_field98;
-        int m_field9C;
-        int m_fieldA0;
-        int m_fieldA4;
-        int m_fieldA8;
-        int m_fieldAC;
-        int m_fieldB0;
+    public: // members
+        char* m_aszChangedObjectiveTexts[6]; //0x0004
+        char* m_aszChangedObjectivePaths[6]; //0x001C
+        uint32_t m_aiSoundRefs[12]; //0x0034
+        int8_t m_iSpeaking; //0x0064
+        int8_t m_iCurrentSpeechIdx; //0x0065
+        int8_t m_iCurrentHint; //0x0066
+        int8_t m_PAD67; //0x0067
+        float m_fCurrentLength; //0x0068
+        float m_fStartTime; //0x006C
+        bool m_bSpoken; //0x0070
+        int8_t m_lObjectiveHiddenFlags; //0x0071
+        int8_t m_lObjectiveCompletedFlags; //0x0072
+        uint8_t m_PAD73; //0x0073
     };
+
+    RE_VERIFY_SIZE(ZHM3BriefingControl, 0x74);
+    RE_VERIFY_OFFSET(ZHM3BriefingControl, m_aszChangedObjectiveTexts, 0x04);
+    RE_VERIFY_OFFSET(ZHM3BriefingControl, m_aszChangedObjectivePaths, 0x1C);
+    RE_VERIFY_OFFSET(ZHM3BriefingControl, m_aiSoundRefs, 0x34);
+    RE_VERIFY_OFFSET(ZHM3BriefingControl, m_iSpeaking, 0x64);
+    RE_VERIFY_OFFSET(ZHM3BriefingControl, m_iCurrentSpeechIdx, 0x65);
+    RE_VERIFY_OFFSET(ZHM3BriefingControl, m_iCurrentHint, 0x66);
+    RE_VERIFY_OFFSET(ZHM3BriefingControl, m_fCurrentLength, 0x68);
+    RE_VERIFY_OFFSET(ZHM3BriefingControl, m_fStartTime, 0x6C);
+    RE_VERIFY_OFFSET(ZHM3BriefingControl, m_bSpoken, 0x70);
+    RE_VERIFY_OFFSET(ZHM3BriefingControl, m_lObjectiveHiddenFlags, 0x71);
+    RE_VERIFY_OFFSET(ZHM3BriefingControl, m_lObjectiveCompletedFlags, 0x72);
 }

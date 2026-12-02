@@ -1,42 +1,51 @@
 #pragma once
 
-#include <Glacier/EventBase/ZEventBase.h>
-#include <Glacier/Fysix/COLI.h>
+#include <Glacier/EventBase/ZBaseConRout.h>
+#include <Glacier/ZProjectileBase.h>
+#include <Glacier/Physics/COLI.h>
 #include <Glacier/ZSTL/ZMath.h>
-
+#include <Glacier/ReGlacier.h>
 #include <Glacier/CProjectileActivate.h>
+
 
 namespace Glacier
 {
-    class ZProjectile : public ZEventBase
+    class ZProjectile : public ZProjectileBase
     {
     public:
-        // vtable
-        virtual void SetTarget(ZVector3* pTarget);
-        virtual void SetProjectileInfo(CProjectileActivate* pActivationInfo);
-        virtual void ShotImpact(COLI* pColi);
+        // PC 0x7FD3FC / 0x7FD400: under-fire warning tuning.
+        STATIC_CLASS_VAR(ZProjectile, float, m_fWarningStartRadius);
+        STATIC_CLASS_VAR(ZProjectile, float, m_fWarningAngle);
 
-        // size is 0x84 (base size is 0x30)
-        int m_field30;
-        int m_field34;
-        int m_field38;
-        int m_field3C;
-        int m_field40;
-        int m_field44;
-        int m_field48;
-        int m_field4C;
-        int m_field50;
-        int m_field54;
-        int m_field58;
-        int m_field5C;
-        int m_field60;
-        int m_field64;
-        int m_field68;
-        int m_field6C;
-        int m_field70;
-        int m_field74;
-        int m_field78;
-        int m_field7C;
-        int m_field80;
+        DECLARE_ROUT_CLASS(ZProjectile, ZGEOM, Projectile, 48, 0);
+
+        ZProjectile();
+        const RTP::ZPropertyInfo& GetProperties() const override;
+        void SetProjectileInfo(CProjectileActivate const* pInfo) override;
+        void ShotImpact(COLI* pColi) override;
+        void FrameUpdate() override;
+        void Reset() override;
+
+        // RTP virtual can-penetrate accessors (PC 0x816BF0, bool).
+        void GetCanPenetrate(bool& value);
+        void SetCanPenetrate(const bool& value);
+
+        // PC 0x53EDC0: nearest door group owning SingleDoor/MultiDoor.
+        ZGEOM* GetDoorGeom(ZGEOM* pRoot);
+        // PC 0x53F580: warn actors inside the projectile's cone.
+        void SendUnderFireWarning(float fStartRadius, float fAngle);
+
+        // size is 0x84 (base size is 0x58)
+        uint32_t m_rFlyBySound;
+        float m_fMetersPerSecond;
+        float m_fTravelDistance;
+        float m_fMaxTravelDistance;
+        uint32_t m_rLastRefHit;
+        float m_fRemFrameTime;
+        ZVector3 m_vOrigin;
+        int32_t m_nHitCount;
+        uint16_t m_msgUnderFire;
+        RE_ADD_PADDING(2);
     };
+    RE_VERIFY_SIZE(ZProjectile, 0x84);
 }

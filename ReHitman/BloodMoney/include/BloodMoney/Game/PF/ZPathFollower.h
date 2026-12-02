@@ -1,46 +1,64 @@
 #pragma once
 
+#include <Glacier/CBaseEvent.h>
+#include <Glacier/Runtime/Macro.h>
 #include <Glacier/ZSTL/REFTAB.h>
-#include <Glacier/ZSTL/ZRTTI.h>
-#include <Glacier/EventBase/ZEventBase.h>
 
-namespace Hitman::BloodMoney
+namespace Hitman
 {
-    class ZEventBase;
-
-    enum EScriptPathType : int {}; //TODO: Reverse all possible values of enum
-
-    class ZPathFollower : public Glacier::ZEventBase
+    enum class EScriptPathType : int
     {
-    public:
-        /// === consts ===
-        static constexpr const char* Name = "PathFollower";
-
-        /// === api ===
-        int GetClosestWaypoint();
-        int GetRndUsePoint();
-        void SetExternalWaypointList(unsigned int REF);
-        void SetWaypointIndex(int index);
-
-        /// === members ===
-        // --> ZPathFollower
-        Glacier::REFTAB m_listsOfWaypoints; //0x30
-        int m_currentWaypointList;
-        int m_countOfWaypoints;
-        int m_totalWaypoints;
-        EScriptPathType m_pathType;
-        bool m_useWalk;
-        bool m_useClosestOnStart;
-        bool m_playAnimsWhileWalking;
-        bool m_field5F;
-        int field_60;
-        int m_waypointIndex;
-        bool m_isPathFollowerValid;
-        char field_69;
-        char field_6A;
-        char field_6B;
+        LOOPING = 0,
+        PINGPONG = 1,
+        RANDOM = 2,
+        ONEWAY = 3,
     };
 
-    // Stack checks
-    static_assert(offsetof(ZPathFollower, m_listsOfWaypoints) == 0x30, "ZPathFollower| Bad class entry point");
+    class ZPathFollower : public Glacier::CBaseEvent<Glacier::ZGEOM>
+    {
+    public:
+        static constexpr const char* Name = "PathFollower";
+        using ePathType = EScriptPathType;
+        DECLARE_ROUT_CLASS(ZPathFollower);
+
+        ZPathFollower();
+        ~ZPathFollower() override;
+        bool PostLoad(Glacier::ISerializerStream& stream) override;
+        const Glacier::RTP::ZPropertyInfo& GetProperties() const override;
+        void Init() override;
+        void CopyData(const Glacier::ZEventBase* source) override;
+
+        int GetClosestWaypoint();
+        int GetRndUsePoint();
+        Glacier::ZREF GetNextWaypoint();
+        void SetExternalWaypointList(Glacier::ZREF reference);
+        void SetWaypointIndex(int index);
+        void SetWaypointList(int listIndex);
+
+        Glacier::REFTAB m_WaypointLists;
+        Glacier::ZGEOM* m_pCurrentWaypointList;
+        int m_iWaypointListCount;
+        int m_iWaypointCount;
+        ePathType m_ePathType;
+        bool m_bUseWalk;
+        bool m_bUseClosestOnStart;
+        bool m_bPlayAnimsWhileWalking;
+        RE_ADD_PADDING(1);
+        int m_iWaypointDirection;
+        int m_iWaypointIndex;
+        bool m_bValid;
+        RE_ADD_PADDING(3);
+    };
+    RE_VERIFY_SIZE(ZPathFollower, 0x6C);
+    RE_VERIFY_OFFSET(ZPathFollower, m_WaypointLists, 0x30);
+    RE_VERIFY_OFFSET(ZPathFollower, m_pCurrentWaypointList, 0x4C);
+    RE_VERIFY_OFFSET(ZPathFollower, m_iWaypointListCount, 0x50);
+    RE_VERIFY_OFFSET(ZPathFollower, m_iWaypointCount, 0x54);
+    RE_VERIFY_OFFSET(ZPathFollower, m_ePathType, 0x58);
+    RE_VERIFY_OFFSET(ZPathFollower, m_bUseWalk, 0x5C);
+    RE_VERIFY_OFFSET(ZPathFollower, m_bUseClosestOnStart, 0x5D);
+    RE_VERIFY_OFFSET(ZPathFollower, m_bPlayAnimsWhileWalking, 0x5E);
+    RE_VERIFY_OFFSET(ZPathFollower, m_iWaypointDirection, 0x60);
+    RE_VERIFY_OFFSET(ZPathFollower, m_iWaypointIndex, 0x64);
+    RE_VERIFY_OFFSET(ZPathFollower, m_bValid, 0x68);
 }
