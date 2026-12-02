@@ -28,16 +28,7 @@ namespace Glacier
         if (!item || !level || !geom_cast<Hitman::ZHM3Actor>(actor) || duration == 0.0f)
             return;
 
-        for (int index = 0; index < 3; ++index)
-        {
-            if (!level->m_pColiCheckItem[index])
-            {
-                level->m_pColiCheckItem[index] = item;
-                level->m_fColiCheckLength[index] = duration;
-                level->m_pColiCheckActor[index] = static_cast<Hitman::ZHM3Actor*>(actor);
-                return;
-            }
-        }
+        level->AddItemForColiCheck(item, static_cast<Hitman::ZHM3Actor*>(actor), duration);
     }
 
     void M11Levelcontrol__Removeitemforcolicheck(ZREF rItem)
@@ -47,16 +38,7 @@ namespace Glacier
         if (!item || !level)
             return;
 
-        for (int index = 0; index < 3; ++index)
-        {
-            if (level->m_pColiCheckItem[index] == item)
-            {
-                level->m_pColiCheckItem[index] = nullptr;
-                level->m_pColiCheckActor[index] = nullptr;
-                level->m_fColiCheckLength[index] = 0.0f;
-                return;
-            }
-        }
+        level->RemoveItemForColiCheck(item);
     }
 
     void M11Levelcontrol__Activatecoliforactor(ZREF rActor)
@@ -65,10 +47,7 @@ namespace Glacier
         auto* level = LevelControlM11();
         if (level && geom_cast<Hitman::ZHM3Actor>(actor))
         {
-            if (actor == level->m_pArranger)
-                level->m_bColiCheckArranger = true;
-            else if (actor == level->m_pAngel)
-                level->m_bColiCheckAngel = true;
+            level->ActivateColiForActor(static_cast<Hitman::ZHM3Actor*>(actor));
         }
     }
 
@@ -78,10 +57,7 @@ namespace Glacier
         auto* level = LevelControlM11();
         if (level && geom_cast<Hitman::ZHM3Actor>(actor))
         {
-            if (actor == level->m_pArranger)
-                level->m_bColiCheckArranger = false;
-            else if (actor == level->m_pAngel)
-                level->m_bColiCheckAngel = false;
+            level->DeActivateColiForActor(static_cast<Hitman::ZHM3Actor*>(actor));
         }
     }
 
@@ -90,7 +66,7 @@ namespace Glacier
         auto* actor = ZGEOM::RefToPtr(rActor);
         auto* level = LevelControlM11();
         if (level && geom_cast<Hitman::ZHM3Actor>(actor))
-            level->m_pArranger = static_cast<Hitman::ZHM3Actor*>(actor);
+            level->SetArranger(static_cast<Hitman::ZHM3Actor*>(actor));
     }
 
     void M11Levelcontrol__Setangel(ZREF rActor)
@@ -98,7 +74,7 @@ namespace Glacier
         auto* actor = ZGEOM::RefToPtr(rActor);
         auto* level = LevelControlM11();
         if (level && geom_cast<Hitman::ZHM3Actor>(actor))
-            level->m_pAngel = static_cast<Hitman::ZHM3Actor*>(actor);
+            level->SetAngel(static_cast<Hitman::ZHM3Actor*>(actor));
     }
 
     void M11Levelcontrol__Usecomputer(ZREF rComputer, bool bEnabled)
@@ -111,32 +87,8 @@ namespace Glacier
 
     void M11Levelcontrol__Throwknife(ZREF rActor)
     {
-        if (!LevelControlM11())
-            return;
-        auto* item = static_cast<ZItem*>(ZGEOM::RefToPtr(rActor));
-        bool isKnife = false;
-        if (geom_cast<ZItemWeapon>(item))
-            isKnife = static_cast<ZItemTemplateWeapon*>(item->GetItemTemplate())->GetWeaponType() == WT_KNIFE;
-        auto* itemOwner = item->GetItemOwner();
-        const ZREF ownerRef = itemOwner ? itemOwner->GetRef() : 0;
-        auto* owner = ZGEOM::RefToPtr(ownerRef);
-        if (!isKnife || !geom_cast<Hitman::ZHM3Actor>(owner))
-            return;
-        auto* thrower = static_cast<Hitman::ZKnifeThrower*>(item->AddEvent("ZGEOM_KnifeThrower"));
-        if (!thrower)
-            return;
-        ZVector3 target{};
-        static_cast<Hitman::ZHM3GameData*>(g_pGameData)->m_Hitman3->GetRootPoint(target);
-        target.y += 100.0f;
-        ZMat3x3 matrix;
-        ZVector3 position;
-        item->GetMainItemRootTM(matrix.data, position.Get());
-        static_cast<Hitman::ZHM3Actor*>(owner)->AttachRHandItem(0);
-        item->SetItemOwner(0, owner->GetOwner(false), true, true);
-        item->SetState(eIS_NORMAL, nullptr);
-        item->SetWorldPosition(position);
-        thrower->InitializeThrow(target);
-        thrower->m_rOwner = ownerRef;
+        if (auto* level = LevelControlM11())
+            level->ThrowKnife(rActor);
     }
 
     void M11Levelcontrol__Operateprojector(ZREF rGeom)
@@ -151,27 +103,20 @@ namespace Glacier
     {
         auto* level = LevelControlM11();
         if (level && static_cast<Hitman::ZHM3GameData*>(g_pGameData)->m_Hitman3)
-            level->m_bProjectorRunning = bEnabled;
+            level->StartProjector(bEnabled);
     }
 
     void M11Levelcontrol__Removefromwaterbox(ZREF rGeom)
     {
         auto* level = LevelControlM11();
         if (level && rGeom)
-        {
-            auto* waterBox = static_cast<ZWaterBox*>(ZGEOM::RefToPtr(level->m_rWaterBox));
-            if (waterBox)
-                waterBox->Remove(rGeom);
-        }
+            level->RemoveFromWaterBox(rGeom);
     }
 
     float M11Levelcontrol__Karoketimeplayed()
     {
         auto* level = LevelControlM11();
-        if (!level || level->m_TimeKaraokeStarted == 0.0f)
-            return 0.0f;
-        return static_cast<float>(g_pSysInterface->FrameTime.secs * (1.0 / 1024.0) -
-            level->m_TimeKaraokeStarted);
+        return level ? level->KarokeTimePlayed() : 0.0f;
     }
 
     void M11Levelcontrol__Disablecrowdframeupdate(bool bDisabled)
@@ -179,13 +124,6 @@ namespace Glacier
         auto* level = LevelControlM11();
         if (!level)
             return;
-        auto* crowd = ZGEOM::RefToPtr(level->m_rCrowdController);
-        if (crowd)
-        {
-            if (bDisabled)
-                crowd->DisableClassCall(16);
-            else
-                crowd->EnableClassCall(16);
-        }
+        level->DisableCrowdFrameupdate(bDisabled);
     }
 }

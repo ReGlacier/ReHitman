@@ -335,7 +335,7 @@ namespace Hitman
                 DualWeaponsDestroyWeapons(master, false);
             }
             if (inventoryItem && inventoryItem->IsDerivedFrom<ZHM3ItemWeapon>() && !packed
-                && inventoryItem->GetItemTemplate()->GetItemHands() == Glacier::IH_TWOHANDED)
+                && inventoryItem->GetItemTemplate()->GetItemSize() == Glacier::ITEMSIZE_LARGE)
             {
                 if (game->m_LevelControl->HitmanWeaponStorageExists(true))
                 {

@@ -17,6 +17,8 @@
 namespace Hitman
 {
     class ZHM3HmAs;
+    class ZHM3Actor;
+    class ZHM3Item;
     class ZHM3ItemWeapon;
     class ZHM3CameraSpring;
     class ZHM3CameraColi;
@@ -111,6 +113,9 @@ namespace Glacier::RTP
         extern tVirtualTable<ZDataProperty<ZParticleEmitter*>> Data_ZParticleEmitter_ptr;
         extern tVirtualTable<ZDataProperty<Animation::Header*>> Data_Animation_Header_ptr;
         extern tVirtualTable<ZDataProperty<Hitman::ZHM3HmAs*>> Data_ZHM3HmAs_ptr;
+        extern tVirtualTable<ZDataProperty<Hitman::ZHM3Actor*>> Data_ZHM3Actor_ptr;
+        extern tVirtualTable<ZDataProperty<Hitman::ZHM3Actor*[3]>> Data_ZHM3Actor_ptr_3;
+        extern tVirtualTable<ZDataProperty<Hitman::ZHM3Item*[3]>> Data_ZHM3Item_ptr_3;
         extern tVirtualTable<ZDataProperty<Hitman::ZHM3ItemWeapon*>> Data_ZHM3ItemWeapon_ptr;
 
         extern tVirtualTable<ZVirtualProperty<bool>> Virtual_bool;

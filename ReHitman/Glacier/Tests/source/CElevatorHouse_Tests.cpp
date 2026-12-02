@@ -1,7 +1,12 @@
 #include <BloodMoney/Game/Elevator/CElevatorHouse.h>
+#include <BloodMoney/Game/Elevator/CElevatorButton.h>
+#include <BloodMoney/Game/Elevator/CElevatorPanel.h>
+#include <BloodMoney/Game/Elevator/CElevatorShaft.h>
+#include <BloodMoney/Game/Elevator/CElevatorTarget.h>
 #include "../../../BloodMoney/source/Game/Elevator/ElevatorSerialization.h"
 #include <Glacier/EventBase/ZEventBuffer.h>
 #include <Glacier/Geom/ZGeomBuffer.h>
+#include <Glacier/Geom/ZELEVATORBOUND.h>
 #include <Glacier/Geom/ZGeomEventList.h>
 #include <Glacier/Geom/ZSTDOBJ.h>
 #include <Glacier/Geom/ZROOM.h>
@@ -83,12 +88,17 @@ namespace
         const void* Table;
     };
 
+    void ExpectInfo(const RTP::ZPropertyInfo& info, const RTP::ZPropertyInfo* super)
+    {
+        EXPECT_EQ(info.Name, nullptr);
+        EXPECT_EQ(info.Super, super);
+    }
+
     template <typename T, size_t N>
     void ExpectSchema(T& object, const RTP::ZPropertyInfo& info,
         const ExpectedProperty (&expected)[N], const RTP::ZPropertyInfo* super)
     {
-        EXPECT_EQ(info.Name, nullptr);
-        EXPECT_EQ(info.Super, super);
+        ExpectInfo(info, super);
         auto* node = info.First;
         auto* owner = reinterpret_cast<uint8_t*>(&object);
         auto* serializable = reinterpret_cast<uint8_t*>(static_cast<ZSerializableBase*>(&object));
@@ -271,6 +281,21 @@ namespace
         bytes.insert(bytes.end(), raw, raw + sizeof(T));
     }
 
+    template <size_t N>
+    std::vector<char> ElevatorLevelWirePrefix(const char (&strings)[N], uint32_t lastToken)
+    {
+        static constexpr char signature[] = "IOPacked v0.1";
+        std::vector<char> bytes(signature, signature + sizeof(signature));
+        AppendElevatorBytes<uint8_t>(bytes, 0);
+        AppendElevatorBytes<uint32_t>(bytes, ISerializerStream::TYPE_LevelFile);
+        AppendElevatorBytes<uint32_t>(bytes, ISerializerStream::CONTENT_LevelFile);
+        AppendElevatorBytes<uint32_t>(bytes, lastToken);
+        AppendElevatorBytes<uint32_t>(bytes, N);
+        bytes.insert(bytes.end(), strings, strings + N);
+        AppendElevatorBytes<uint32_t>(bytes, 0); // LoadObject reads the RTP body, not an object wrapper.
+        return bytes;
+    }
+
     // Independent tagged PC level body: no production writer or RTP table is used
     // to choose its tags. In particular, +0x80 is a geometry-name String, not UInt32.
     std::vector<char> ElevatorLevelWire()
@@ -439,9 +464,9 @@ namespace
         }
         ZSTDOBJ* Host = nullptr;
         ZROOM* Root = nullptr;
+        std::vector<ZBaseConRout*> Events;
 
     private:
-        std::vector<ZBaseConRout*> Events;
         struct SavedResolver { ZMessageResolver* Resolver; uint32_t Id; };
         std::vector<SavedResolver> Resolvers;
         ZGeomBuffer* PreviousBuffer = nullptr;
@@ -550,6 +575,208 @@ namespace
         ExpectSchema(request, sRequest::Info, requests, nullptr);
         ExpectSchema(cell, sElevCell::Info, cells, nullptr);
         ExpectSchema(manager, CRequestElevatorManager::Info, managers, &RTP::cBase::Info);
+    }
+
+    TEST_F(ElevatorHouseTest, ButtonOwnSchemaMatchesFiveAnonymousPcNodes)
+    {
+        auto* event = ZBaseConRout::GetFactory().Create("ElevatorButton");
+        ASSERT_NE(event, nullptr);
+        Events.push_back(event);
+        auto* button = dynamic_cast<CElevatorButton*>(event);
+        ASSERT_NE(button, nullptr);
+        EXPECT_EQ(&button->GetProperties(), &CElevatorButton::Info);
+        // PC 0x8088B8; object offsets are encoded offsets + the serializable delta (4).
+        const ExpectedProperty expected[] = {
+            {0x30, 1, &RTP::VirtualTables::Data_ZMsg},
+            {0x34, 1, &RTP::VirtualTables::Data_uint},
+            {0x38, 1, &RTP::VirtualTables::Data_ZGEOMREF},
+            {0x3C, 1, &RTP::VirtualTables::Data_ZGEOMREF},
+            {0x48, 2, &RTP::VirtualTables::Data_ZAction_ptr},
+        };
+        ExpectSchema(*button, button->GetProperties(), expected, &ZEventBase::Info);
+    }
+
+    TEST_F(ElevatorHouseTest, TargetOwnSchemaMatchesAnonymousPcFilenameNode)
+    {
+        auto* event = ZBaseConRout::GetFactory().Create("ElevatorTarget");
+        ASSERT_NE(event, nullptr);
+        Events.push_back(event);
+        auto* target = dynamic_cast<CElevatorTarget*>(event);
+        ASSERT_NE(target, nullptr);
+        EXPECT_EQ(&target->GetProperties(), &CElevatorTarget::Info);
+        // PC 0x808920 uses ZFILENAME even though the storage member is ZRTString.
+        const ExpectedProperty expected[] = {{0x30, 1, &RTP::VirtualTables::Data_ZFILENAME}};
+        ExpectSchema(*target, target->GetProperties(), expected, &ZEventBase::Info);
+    }
+
+    TEST_F(ElevatorHouseTest, ShaftOwnSchemaIncludesAnonymousSavedGameHouseReference)
+    {
+        auto* event = ZBaseConRout::GetFactory().Create("ElevatorShaft");
+        ASSERT_NE(event, nullptr);
+        Events.push_back(event);
+        auto* shaft = dynamic_cast<CElevatorShaft*>(event);
+        ASSERT_NE(shaft, nullptr);
+        EXPECT_EQ(&shaft->GetProperties(), &CElevatorShaft::Info);
+        // PC 0x808940 has one own node, not an empty property chain.
+        const ExpectedProperty expected[] = {{0x30, 2, &RTP::VirtualTables::Data_ZGEOMREF}};
+        ExpectSchema(*shaft, shaft->GetProperties(), expected, &ZEventBase::Info);
+    }
+
+    TEST_F(ElevatorHouseTest, ElevatorBoundPcInfoIsAnonymousWithoutOwnProperties)
+    {
+        // PC 0x80FE3C inherits geometry serialization, not event serialization.
+        ExpectInfo(ZELEVATORBOUND::Info, &ZSTDOBJ::Info);
+        EXPECT_EQ(ZELEVATORBOUND::Info.First, nullptr);
+    }
+
+    TEST_F(ElevatorHouseTest, RealPackedButtonLevelLoadsGeometryNamesAfterUnsignedSound)
+    {
+        auto* event = ZBaseConRout::GetFactory().Create("ElevatorButton");
+        ASSERT_NE(event, nullptr);
+        Events.push_back(event);
+        auto* button = dynamic_cast<CElevatorButton*>(event);
+        ASSERT_NE(button, nullptr);
+        button->m_dwCallMsg.m_Value = 0;
+        button->m_rSound = 0;
+        button->m_rTarget = button->m_rElevatorHouse = 0;
+        button->m_pszActionName = "unchanged action";
+        button->m_rKeyCardReader = 0x12345678u;
+        button->m_pAction = nullptr;
+        ASSERT_EQ(EngineData().GetREFByName("elevator test host"), Host->GetRef());
+        ASSERT_EQ(EngineData().GetREFByName("ROOT"), Root->GetRef());
+        ASSERT_NE(Host->GetRef(), Root->GetRef());
+
+        static constexpr char strings[] = "\0TestElevatorButtonCall\0elevator test host\0ROOT";
+        auto wire = ElevatorLevelWirePrefix(strings, 3);
+        AppendElevatorBytes<uint8_t>(wire, ZPackedStream::TAG_String);
+        AppendElevatorBytes<uint32_t>(wire, 1); // ZMsg name.
+        AppendElevatorBytes<uint8_t>(wire, ZPackedStream::TAG_Int32);
+        AppendElevatorBytes<uint32_t>(wire, 0xFEDCBA98u); // Sound index is UInt32.
+        AppendElevatorBytes<uint8_t>(wire, ZPackedStream::TAG_String);
+        AppendElevatorBytes<uint32_t>(wire, 2); // Target geometry, not UInt32.
+        AppendElevatorBytes<uint8_t>(wire, ZPackedStream::TAG_String);
+        AppendElevatorBytes<uint32_t>(wire, 3); // House geometry, not UInt32.
+        ElevatorPackedBytes bytes(std::move(wire));
+        ZPackedInput input(&bytes);
+        button->LoadObject(input);
+        EXPECT_EQ(bytes.Offset, bytes.Bytes.size());
+        EXPECT_EQ(button->m_dwCallMsg.m_Value,
+            EngineData().RegisterZMsg("TestElevatorButtonCall", 0, __FILE__, __LINE__));
+        EXPECT_EQ(button->m_rSound, 0xFEDCBA98u);
+        EXPECT_EQ(button->m_rTarget, Host->GetRef());
+        EXPECT_EQ(button->m_rElevatorHouse, Root->GetRef());
+        EXPECT_STREQ(button->m_pszActionName, "unchanged action");
+        EXPECT_EQ(button->m_rKeyCardReader, 0x12345678u);
+        EXPECT_EQ(button->m_pAction, nullptr);
+        EXPECT_EQ(button->m_pBaseGeom, nullptr);
+        input.End();
+    }
+
+    TEST_F(ElevatorHouseTest, RealPackedTargetLevelLoadsFilenameWithoutRunningInit)
+    {
+        auto* event = ZBaseConRout::GetFactory().Create("ElevatorTarget");
+        ASSERT_NE(event, nullptr);
+        Events.push_back(event);
+        auto* target = dynamic_cast<CElevatorTarget*>(event);
+        ASSERT_NE(target, nullptr);
+        target->m_szName = "stale filename";
+        target->m_dwGetNameMsg.m_Value = 0x7EED;
+        static constexpr char strings[] = "\0elevators/floor_02.target";
+        auto wire = ElevatorLevelWirePrefix(strings, 1);
+        AppendElevatorBytes<uint8_t>(wire, ZPackedStream::TAG_String);
+        AppendElevatorBytes<uint32_t>(wire, 1);
+        ElevatorPackedBytes bytes(std::move(wire));
+        ZPackedInput input(&bytes);
+        target->LoadObject(input);
+        EXPECT_EQ(bytes.Offset, bytes.Bytes.size());
+        EXPECT_STREQ(target->m_szName.c_str(), "elevators/floor_02.target");
+        EXPECT_EQ(target->m_dwGetNameMsg.m_Value, 0x7EED);
+        EXPECT_EQ(target->m_pBaseGeom, nullptr);
+        input.End();
+    }
+
+    TEST_F(ElevatorHouseTest, RealPackedPanelLevelLoadsVirtualTargetsThenHouseAndMessage)
+    {
+        auto* event = ZBaseConRout::GetFactory().Create("ElevatorPanel");
+        ASSERT_NE(event, nullptr);
+        Events.push_back(event);
+        auto* panel = dynamic_cast<CElevatorPanel*>(event);
+        ASSERT_NE(panel, nullptr);
+        panel->m_rSound = 0;
+        panel->m_pTargetList = nullptr;
+        panel->m_rElevatorHouse = 0;
+        panel->m_dwCallMsg.m_Value = 0;
+        ASSERT_EQ(EngineData().GetREFByName("elevator test host"), Host->GetRef());
+        static constexpr char strings[] = "\0elevator test host\0TestElevatorPanelCall";
+        auto wire = ElevatorLevelWirePrefix(strings, 2);
+        AppendElevatorBytes<uint8_t>(wire, ZPackedStream::TAG_Int32);
+        AppendElevatorBytes<uint32_t>(wire, 0xFEDCBA98u);
+        AppendElevatorBytes<uint8_t>(wire, ZPackedStream::TAG_String);
+        AppendElevatorBytes<uint32_t>(wire, 0); // Empty virtual Targets reference, not a container.
+        AppendElevatorBytes<uint8_t>(wire, ZPackedStream::TAG_String);
+        AppendElevatorBytes<uint32_t>(wire, 1); // House follows the virtual setter.
+        AppendElevatorBytes<uint8_t>(wire, ZPackedStream::TAG_String);
+        AppendElevatorBytes<uint32_t>(wire, 2); // ZMsg follows the house reference.
+        ElevatorPackedBytes bytes(std::move(wire));
+        ZPackedInput input(&bytes);
+        panel->LoadObject(input);
+        EXPECT_EQ(bytes.Offset, bytes.Bytes.size());
+        EXPECT_EQ(panel->m_rSound, 0xFEDCBA98u);
+        EXPECT_EQ(panel->m_pTargetList, nullptr);
+        EXPECT_EQ(panel->m_Targets.Count(), 0);
+        EXPECT_EQ(panel->m_rElevatorHouse, Host->GetRef());
+        EXPECT_EQ(panel->m_dwCallMsg.m_Value,
+            EngineData().RegisterZMsg("TestElevatorPanelCall", 0, __FILE__, __LINE__));
+        EXPECT_EQ(panel->m_pBaseGeom, nullptr);
+        input.End();
+    }
+
+    TEST_F(ElevatorHouseTest, ShaftHouseReferenceRoundTripsOnlyInSavedGames)
+    {
+        auto* sourceEvent = ZBaseConRout::GetFactory().Create("ElevatorShaft");
+        ASSERT_NE(sourceEvent, nullptr);
+        Events.push_back(sourceEvent);
+        auto* targetEvent = ZBaseConRout::GetFactory().Create("ElevatorShaft");
+        ASSERT_NE(targetEvent, nullptr);
+        Events.push_back(targetEvent);
+        auto* source = dynamic_cast<CElevatorShaft*>(sourceEvent);
+        auto* target = dynamic_cast<CElevatorShaft*>(targetEvent);
+        ASSERT_NE(source, nullptr);
+        ASSERT_NE(target, nullptr);
+        source->m_rElevatorHouse = Host->GetRef();
+        target->m_rElevatorHouse = Root->GetRef();
+        ASSERT_NE(source->m_rElevatorHouse, target->m_rElevatorHouse);
+        RTP::ZPropertyInfo own{CElevatorShaft::Info.First, nullptr, nullptr};
+        ElevatorStream<true> output(ISerializerStream::CONTENT_SavedGame);
+        RTP::SaveSerializable(source, &own, output);
+        EXPECT_EQ(output.Numbers, (std::vector<double>{static_cast<double>(Host->GetRef())}));
+        EXPECT_EQ(output.Names, (std::vector<std::string>{"<anonymous>"}));
+        EXPECT_EQ(output.Types, (std::vector<ISerializerStream::EPropertyType>{ISerializerStream::PT_UInt32}));
+        EXPECT_EQ(output.Footers, output.Types);
+        EXPECT_TRUE(output.Strings.empty());
+        EXPECT_TRUE(output.Counts.empty());
+
+        ElevatorStream<false> input(ISerializerStream::CONTENT_SavedGame);
+        input.Numbers = output.Numbers;
+        RTP::LoadSerializable(target, &own, input);
+        EXPECT_EQ(target->m_rElevatorHouse, source->m_rElevatorHouse);
+        EXPECT_EQ(input.NumberCursor, input.Numbers.size());
+        EXPECT_EQ(input.Names, output.Names);
+        EXPECT_EQ(input.Types, output.Types);
+        EXPECT_EQ(input.Footers, input.Types);
+        EXPECT_EQ(input.StringCursor, 0u);
+        EXPECT_EQ(input.CountCursor, 0u);
+
+        target->m_rElevatorHouse = Root->GetRef();
+        ElevatorStream<false> level(ISerializerStream::CONTENT_LevelFile);
+        RTP::LoadSerializable(target, &own, level);
+        EXPECT_EQ(target->m_rElevatorHouse, Root->GetRef());
+        EXPECT_TRUE(level.Names.empty());
+        EXPECT_TRUE(level.Types.empty());
+        EXPECT_TRUE(level.Footers.empty());
+        EXPECT_EQ(level.NumberCursor, 0u);
+        EXPECT_EQ(level.StringCursor, 0u);
+        EXPECT_EQ(level.CountCursor, 0u);
     }
 
     TEST_F(ElevatorHouseTest, LevelPropertyLoadUsesIndependentWireAndDoesNotRunInit)

@@ -115,8 +115,26 @@ namespace Hitman
         int GetMusicFromSound(int sound) const;
         bool FadeVolume(float target, float fadeIn, float fadeOut, float delta);
         void SetCurrentFade(float fade);
+        void StallLocation(float duration);
+        bool Stop3DMusic(float fade);
+        bool Resume3DMusic(float fade);
+        int TimesPlayed(int music) const;
+        float Duration(int music) const;
+        void SetVolume(float volume, float fade);
+        int SelectLocationMusic(int music, uint8_t priority, float fadeIn, float fadeOut);
         bool FadeParameter(float target, float interval);
         void Update3DSources();
+        void Register3DMusicObject(Glacier::ZREF object, unsigned channel);
+        Glacier::ZSoundObject* Start3DMusicObject(unsigned channel, float fade, float wait, float offset);
+        bool Stop3DMusicObject(unsigned channel, float fade);
+        void Begin3DMusicObject(unsigned channel);
+        void End3DMusicObject(unsigned channel);
+        Glacier::ZSoundObject* Get3DMusicObjectSound(unsigned channel) const;
+        bool HasBegun3DMusicObject(unsigned channel) const;
+        bool Is3DMusicObjectPlaying(unsigned channel) const;
+        bool IsAny3DMusicObjectPlaying() const;
+        void StopInactive3DMusicObjects();
+        void ExitActionModeAtOnce();
         bool Fade();
         bool ControlMix();
         void StopMusic();
@@ -216,7 +234,7 @@ namespace Hitman
         int (*m_onAmbient)(ZMusicController*); // +0x1C34
         int (*m_onStart)(ZMusicController*, SPlayListEntry*, int); // +0x1C38
         int (*m_onStop)(ZMusicController*, int); // +0x1C3C
-        int (*m_on3DStarted)(ZMusicController*, int); // +0x1C40
+        int (*m_on3DStopped)(ZMusicController*, int); // +0x1C40
         bool m_bActionFadeout; // +0x1C44
         bool m_bAreaControlled; // +0x1C45
         RE_ADD_PADDING(2);
@@ -230,8 +248,8 @@ namespace Hitman
         float m_f3DMusicStartTimes[k3DMusicChannels]; // +0x1C70
         bool m_b3DMusicStarted[k3DMusicChannels]; // +0x1C7C
         RE_ADD_PADDING(1);
-        int32_t m_lUnknown3DMusicParameter; // +0x1C80, purpose not established
-        bool m_b3DStartNotified[k3DMusicChannels]; // +0x1C84, PC start-notification latch
+        int32_t m_lPending3DMusicTransition; // +0x1C80, M11 stop-callback transition selector
+        bool m_b3DStopNotified[k3DMusicChannels]; // +0x1C84, PC one-shot stop-notification latch
         bool m_bEventCalled; // +0x1C87
     };
 
@@ -259,13 +277,13 @@ namespace Hitman
     RE_VERIFY_OFFSET(ZMusicController, m_LocationMusicBeforeEvent, 0x1B08);
     RE_VERIFY_OFFSET(ZMusicController, m_LocationTimeout, 0x1C04);
     RE_VERIFY_OFFSET(ZMusicController, m_onAction, 0x1C28);
-    RE_VERIFY_OFFSET(ZMusicController, m_on3DStarted, 0x1C40);
+    RE_VERIFY_OFFSET(ZMusicController, m_on3DStopped, 0x1C40);
     RE_VERIFY_OFFSET(ZMusicController, m_bEnabled, 0x1C50);
     RE_VERIFY_OFFSET(ZMusicController, m_r3DMusicObjects, 0x1C58);
     RE_VERIFY_OFFSET(ZMusicController, m_r3DMusicSounds, 0x1C64);
     RE_VERIFY_OFFSET(ZMusicController, m_f3DMusicStartTimes, 0x1C70);
     RE_VERIFY_OFFSET(ZMusicController, m_b3DMusicStarted, 0x1C7C);
-    RE_VERIFY_OFFSET(ZMusicController, m_lUnknown3DMusicParameter, 0x1C80);
-    RE_VERIFY_OFFSET(ZMusicController, m_b3DStartNotified, 0x1C84);
+    RE_VERIFY_OFFSET(ZMusicController, m_lPending3DMusicTransition, 0x1C80);
+    RE_VERIFY_OFFSET(ZMusicController, m_b3DStopNotified, 0x1C84);
     RE_VERIFY_OFFSET(ZMusicController, m_bEventCalled, 0x1C87);
 }

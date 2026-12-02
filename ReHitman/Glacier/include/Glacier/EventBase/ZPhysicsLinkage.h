@@ -4,7 +4,7 @@
 #include <Glacier/CBaseEvent.h>
 #include <Glacier/Runtime/Macro.h>
 #include <Glacier/Serializer/ZSerializable.h>
-#include <Glacier/ZSTL/MYSTR.h>
+#include <Glacier/ZSTL/ZRTStringObject.h>
 
 namespace Glacier
 {
@@ -30,7 +30,7 @@ namespace Glacier
 
         static constexpr const char* NAME = "PhysicsLinkage";
 
-        DECLARE_ROUT_CLASS(ZPhysicsLinkage, ZGEOM, PhysicsLinkage, 0, 0);
+        DECLARE_ROUT_CLASS(ZPhysicsLinkage, ZGEOM, PhysicsLinkage, 48, 0);
 
         ~ZPhysicsLinkage() override;
         const RTP::ZPropertyInfo& GetProperties() const override;
@@ -49,7 +49,7 @@ namespace Glacier
         uint8_t m_Status;
         RE_ADD_PADDING(3);
         uint32_t m_verify;
-        const char* m_sName;
+        ZRTString m_sName;
     };
 
     RE_VERIFY_SIZE(ZPhysicsLinkage, 0x74);

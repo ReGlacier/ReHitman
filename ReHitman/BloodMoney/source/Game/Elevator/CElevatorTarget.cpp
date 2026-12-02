@@ -9,10 +9,10 @@ namespace Hitman
 {
     namespace ElevatorTargetProperties
     {
-        static Glacier::RTP::ZDataProperty<Glacier::ZRTString> Name{
-            .m_Node = {.m_Next = nullptr, .m_Name = "m_szName", .m_Filter = 2},
-            .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_ZRTString,
-            .m_Offset = CLASS_PROPERTY(CElevatorTarget, m_szName)};
+        static Glacier::RTP::ZDataProperty<Glacier::ZFILENAME> Name{
+            .m_Node = {.m_Next = nullptr, .m_Name = nullptr, .m_Filter = 1},
+            .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_ZFILENAME,
+            .m_Offset = reinterpret_cast<Glacier::ZFILENAME*>(CLASS_PROPERTY(CElevatorTarget, m_szName))};
     }
 
     const Glacier::RTP::ZPropertyInfo& CElevatorTarget::GetProperties() const
@@ -34,6 +34,6 @@ namespace Hitman
         return 0;
     }
 
-    DEFINE_ROUT_CLASS(CElevatorTarget, ZGEOM, ElevatorTarget, 32, 10,
-        0x00808920, ElevatorTargetProperties::Name, Glacier::ZEventBase);
+    DEFINE_ROUT_CLASS_NAMED(CElevatorTarget, ZGEOM, ElevatorTarget, 32, 10,
+        0x00808920, ElevatorTargetProperties::Name, Glacier::ZEventBase, nullptr);
 }

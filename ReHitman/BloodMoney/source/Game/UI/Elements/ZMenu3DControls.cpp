@@ -84,7 +84,7 @@ namespace Glacier
         m_pGeom = geom;
         m_pCamera->BaseGeom()->ParentGroup()->AttachGeom(geom, true);
         m_pCamera->ActivateCam();
-        geom->BaseGeom()->GetRootMat(m_DefaultMat);
+        m_DefaultMat = geom->Mat();
     }
 
     void ZMenu3DCam::DetachGeom(ZGROUP* destination)
@@ -129,8 +129,7 @@ namespace Hitman
         if (vertical > distance) distance = static_cast<float>(vertical);
         Glacier::ZVector3 cameraPosition;
         camera->GetPos(cameraPosition);
-        Glacier::ZMat3x3 transform;
-        camera->BaseGeom()->GetRootMat(transform);
+        const Glacier::ZMat3x3 transform = camera->Mat();
         Glacier::ZVector3 direction{0.0f, 0.0f, 1.0f};
         Glacier::TransformRootVector(direction, transform);
         position = direction * (distance * scale) + cameraPosition;

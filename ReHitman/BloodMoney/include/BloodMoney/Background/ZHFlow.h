@@ -42,13 +42,12 @@ namespace Hitman
             ZFlowInstance* m_pSchedulerNext;
         };
 
-        // PC state vtables have six slots and no virtual destructor. The bone-array
-        // output/storage remains opaque; this API never reads or constructs it.
+        // PC state vtables have six slots and no virtual destructor.
         class ZStateBase
         {
         public:
-            virtual void VisibleUpdate(void* pBoneArrayInstance, const ZHFlow* pFlow,
-                const ZFlowInstance* pInstance) const;
+            virtual void VisibleUpdate(const ZHFlow* pFlow, const ZFlowInstance* pInstance,
+                void* pBoneArrayInstance) const;
             virtual uint8_t ScheduledUpdate(ZHFlow* pFlow, ZFlowInstance* pInstance,
                 uint8_t interval, float time);
             virtual bool AcceptStateLeave(ZFlowInstance* pInstance, State state) const;
@@ -76,14 +75,22 @@ namespace Hitman
         virtual void CalculateNewState(ZFlowInstance* pInstance) const;
         virtual void CreateStates();
 
+        bool ChkLineColi(Glacier::COLI* pColi, bool bWantInvisible) override;
+
         void RootToMap(Glacier::ZVector3& result, const float* pRootPosition,
             int32_t sizeX, int32_t sizeY) const;
         uint32_t GetInstancesFromMap(const ZFlowInstance** pInstances, uint32_t capacity,
             const Glacier::ZVector3& position, int32_t range, const ZFlowInstance* pExclude);
         void ChangeState(ZFlowInstance* pInstance, State state) const;
+        ZFlowInstance* FindLineCollision(float& fraction, const Glacier::ZVector3& start,
+            const Glacier::ZVector3& end) const;
+        float IntersectInstance(const Glacier::ZVector3& start, const Glacier::ZVector3& end,
+            const ZFlowInstance* instance, const float* boneMatrices) const;
 
         // Unknown regions retain their PC extents; no PS2 field offsets are used.
-        RE_ADD_PADDING(0xF4);
+        RE_ADD_PADDING(0xB0);
+        uint32_t m_iNumberOfGeomTypes;             // 0xC0
+        Glacier::ZLNKOBJ* m_pGeomTypes[16];        // 0xC4
         ZFlowData* m_pFlowData;                  // 0x104
         RE_ADD_PADDING(4);
         Glacier::ZMat3x3 m_mMapTransform;         // 0x10C
@@ -102,6 +109,8 @@ namespace Hitman
     };
 
     RE_VERIFY_SIZE(ZHFlow, 0x1B60);
+    RE_VERIFY_OFFSET(ZHFlow, m_iNumberOfGeomTypes, 0xC0);
+    RE_VERIFY_OFFSET(ZHFlow, m_pGeomTypes, 0xC4);
     RE_VERIFY_OFFSET(ZHFlow, m_pFlowData, 0x104);
     RE_VERIFY_OFFSET(ZHFlow, m_mMapTransform, 0x10C);
     RE_VERIFY_OFFSET(ZHFlow, m_vMapOrigin, 0x130);

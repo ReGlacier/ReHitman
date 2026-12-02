@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Glacier/GlacierFWD.h>
+#include <Glacier/ZSTL/ZMath.h>
 
 #include <BloodMoney/Game/Items/EHM3ItemCategory.h>
 #include <BloodMoney/Game/Items/EHM3ItemType.h>
@@ -32,6 +33,10 @@ namespace Hitman
         // PC 0x64D190. Resolves the HM3 item type of an item instance (template, weapon or
         // container).
         static EHM3ItemType GetHM3Type(Glacier::ZItem* pItem);
+
+        // PC 0x64B650 / 0x64B500. Bounds of the item's main-state primitive.
+        static void GetLocalCenSize(Glacier::ZGEOM* pGeom, Glacier::ZVector3& center, Glacier::ZVector3& size);
+        static void GetRootCenSize(Glacier::ZGEOM* pGeom, Glacier::ZVector3& center, Glacier::ZVector3& size);
 
         // PC 0x649400. Looks a script/editor item name up in the HM3 name table.
         static EHM3ItemType GetHM3Type(const char* pszName);

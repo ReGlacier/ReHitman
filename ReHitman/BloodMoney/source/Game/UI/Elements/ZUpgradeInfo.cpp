@@ -87,7 +87,7 @@ namespace Hitman
             m_vViewportPos.y + position[1] + parentPosition.y}, m_vViewportSize);
         m_pCamera->ClearBackground(m_bShowViewSpace);
         m_pCamera->m_pCamera->GetPos(m_vSavedCameraPosition);
-        m_pCamera->m_pCamera->BaseGeom()->GetRootMat(m_mSavedCameraTransform);
+        m_mSavedCameraTransform = m_pCamera->m_pCamera->Mat();
         auto* locale = Glacier::g_pSysInterface->m_pEngineData->m_pLocaleResources;
         m_apText[9]->SetText(locale->GetResourceText("AllLevels/Interface", "NotAvailable"));
         Glacier::zstring description;
@@ -179,7 +179,7 @@ namespace Hitman
         modelPosition.z = 0.0f;
         model->SetPos(modelPosition);
         camera->GetPos(m_vSavedCameraPosition);
-        camera->BaseGeom()->GetRootMat(m_mSavedCameraTransform);
+        m_mSavedCameraTransform = camera->Mat();
         auto cameraPosition = m_vSavedCameraPosition - fitPosition;
         cameraPosition.y = static_cast<float>(std::tan(0.1745329350233078) * -cameraPosition.z + cameraPosition.y);
         camera->SetPos(cameraPosition);

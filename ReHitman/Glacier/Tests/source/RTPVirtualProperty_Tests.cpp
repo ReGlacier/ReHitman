@@ -5,6 +5,7 @@
 #include <Glacier/RTP/VirtualTables.h>
 #include <BloodMoney/Game/ZHM3HmAs.h>
 #include <BloodMoney/Engine/ZHM3Camera.h>
+#include <BloodMoney/Game/Elevator/CElevatorPanel.h>
 #include <gtest/gtest.h>
 
 #include <cstring>
@@ -106,6 +107,51 @@ TEST(RTPVirtualProperty, Hm3CameraMatchesPcPropertyChain)
         node = node->m_Next;
     }
     EXPECT_EQ(node, nullptr);
+}
+
+TEST(RTPVirtualProperty, ElevatorPanelMatchesPcPropertyChain)
+{
+    using Panel = Hitman::CElevatorPanel;
+    using ReferenceProperty = Glacier::RTP::ZVirtualProperty<Glacier::ZGEOMREF>;
+
+    EXPECT_EQ(Panel::Info.Super, &Glacier::ZEventBase::Info);
+    EXPECT_EQ(Panel::Info.Name, nullptr);
+
+    const auto* node = Panel::Info.First;
+    ASSERT_NE(node, nullptr);
+    const auto* sound = reinterpret_cast<const Glacier::RTP::ZDataProperty<uint32_t>*>(node);
+    EXPECT_EQ(sound->m_VirtualTable, &Glacier::RTP::VirtualTables::Data_uint);
+    EXPECT_EQ(reinterpret_cast<uintptr_t>(sound->m_Offset), 0x2Cu);
+
+    node = node->m_Next;
+    ASSERT_NE(node, nullptr);
+    const auto* targets = reinterpret_cast<const ReferenceProperty*>(node);
+    EXPECT_EQ(targets->m_VirtualTable, &Glacier::RTP::VirtualTables::Virtual_ZGEOMREF);
+    const ReferenceProperty::GetPMF expectedGet = &Panel::GetTargets;
+    const ReferenceProperty::SetPMF expectedSet = &Panel::SetTargets;
+    EXPECT_EQ(targets->m_Get.__pfn, expectedGet.__pfn);
+    EXPECT_EQ(targets->m_Get.__delta, expectedGet.__delta);
+    EXPECT_EQ(targets->m_Set.__pfn, expectedSet.__pfn);
+    EXPECT_EQ(targets->m_Set.__delta, expectedSet.__delta);
+
+    node = node->m_Next;
+    ASSERT_NE(node, nullptr);
+    const auto* house = reinterpret_cast<const Glacier::RTP::ZDataProperty<Glacier::ZGEOMREF>*>(node);
+    EXPECT_EQ(house->m_VirtualTable, &Glacier::RTP::VirtualTables::Data_ZGEOMREF);
+    EXPECT_EQ(reinterpret_cast<uintptr_t>(house->m_Offset), 0x60u);
+
+    node = node->m_Next;
+    ASSERT_NE(node, nullptr);
+    const auto* call = reinterpret_cast<const Glacier::RTP::ZDataProperty<Glacier::ZMsg>*>(node);
+    EXPECT_EQ(call->m_VirtualTable, &Glacier::RTP::VirtualTables::Data_ZMsg);
+    EXPECT_EQ(reinterpret_cast<uintptr_t>(call->m_Offset), 0x64u);
+    EXPECT_EQ(node->m_Next, nullptr);
+
+    for (node = Panel::Info.First; node; node = node->m_Next)
+    {
+        EXPECT_EQ(node->m_Name, nullptr);
+        EXPECT_EQ(node->m_Filter, 1u);
+    }
 }
 
 TEST(RTPVirtualProperty, PmfDeltaNegatesSerializableSubobjectOffset)

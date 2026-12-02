@@ -138,8 +138,7 @@ namespace Hitman
         auto* camera = m_pCamera->m_pCamera;
         Glacier::ZVector3 cameraPosition;
         camera->GetPos(cameraPosition);
-        Glacier::ZMat3x3 cameraTransform;
-        camera->BaseGeom()->GetRootMat(cameraTransform);
+        const Glacier::ZMat3x3 cameraTransform = camera->Mat();
         Glacier::ZVector3 forward{0.0f, 0.0f, 1.0f};
         Glacier::TransformRootVector(forward, cameraTransform);
         cameraPosition = cameraPosition + forward * (camera->Near + 5.0f);

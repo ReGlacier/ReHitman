@@ -240,8 +240,37 @@ namespace Glacier
             return true;
         }
 
+        bool TreeGetDynamicCallBackRecur(STreeGetDynamic* pData, ZBaseGeom* pGeom)
+        {
+            // VERIFIED WITH PC AT 0x4BD660
+            const auto control = pGeom->Control();
+            if ((control & pData->lGeomConMask) == 0 || (control & 0xC00u) != 0)
+                return false;
+
+            bool added = false;
+            if (pGeom->GetBoundTreeType() == pData->eGTT)
+            {
+                auto** output = pData->pGeomList + pData->lNrGeomsInList;
+                if (output < pData->pGeomListEnd)
+                {
+                    *output = pGeom;
+                    ++pData->lNrGeomsInList;
+                    added = true;
+                }
+            }
+
+            if (pGeom->IsDerivedFrom<ZGROUP>())
+            {
+                auto* group = static_cast<ZGROUP*>(pGeom->GetGeom());
+                for (auto* child = group->FirstChild(); child; child = child->Next())
+                    added = TreeGetDynamicCallBackRecur(pData, child) || added;
+            }
+            return added;
+        }
+
         bool TreeGetDynamicCallBack(uint32_t lID, SOctreeChk* pDat)
         {
+            // VERIFIED WITH PC AT 0x4BD700
             auto* pData = reinterpret_cast<STreeGetDynamic*>(pDat);
             auto* pGeom = ZGeomBuffer::Instance().GeomRefToBasePtr(lID);
             if (!pGeom || (pGeom->Control() & ZCTEMPDRAW) != 0)
@@ -249,19 +278,19 @@ namespace Glacier
 
             if (pData->pRoom)
             {
+                ZASSERT((pGeom->Control() & ZCDYNAMIC) != 0);
+                ZASSERT((pGeom->Control() & ZCHASDYNAMICPARENT) == 0);
                 auto* pRooms = pGeom->GetRoomListPtr();
                 if (!pRooms || !pRooms->Exists(pData->pRoom))
                     return false;
             }
 
-            if (pData->lNrGeomsInList < static_cast<uint32_t>(pData->pGeomListEnd - pData->pGeomList))
+            if (pData->lNrMarkedGeoms < STreeGetDynamic::MAX_MARKED_GEOMS_NR)
             {
                 pGeom->SetControl(ZCTEMPDRAW, 0);
-                pData->pGeomList[pData->lNrGeomsInList++] = pGeom;
-                if (pData->lNrMarkedGeoms < STreeGetDynamic::MAX_MARKED_GEOMS_NR)
-                    pData->pMarkedGeoms[pData->lNrMarkedGeoms++] = pGeom;
+                pData->pMarkedGeoms[pData->lNrMarkedGeoms++] = pGeom;
             }
-            return true;
+            return TreeGetDynamicCallBackRecur(pData, pGeom);
         }
 
         struct SInnerRooms : SRecurseInfoCompiled

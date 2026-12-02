@@ -17,6 +17,8 @@
 #include <Glacier/Geom/ZGeomBuffer.h>
 #include <Glacier/Geom/ZGeomEventList.h>
 #include <Glacier/Geom/ZGROUP.h>
+#include <Glacier/Geom/ZCAMERA.h>
+#include <Glacier/GUI/XMLInterface/ZResourceManager.h>
 #include <Glacier/Geom/ZSTDOBJ.h>
 #include <Glacier/GUI/ZWINGROUP.h>
 #include <Glacier/ResourceCollection.h>
@@ -27,6 +29,7 @@
 #include <Glacier/Render/Prim/SPrimObjectHeader.h>
 #include <Glacier/Render/Prim/ZPrimControlWintel.h>
 #include <Glacier/Render/ZRenderBaseDll.h>
+#include <Glacier/Render/ZRender.h>
 #include <Glacier/ZSTL/REFTAB.h>
 #include <Glacier/ZUniMemory.h>
 #include <Tests/EngineFixture.h>
@@ -405,6 +408,38 @@ namespace
         InventoryLocaleBytes LocaleBytes;
     };
 
+    class BriefingPreviewGroup final : public ZGROUP
+    {
+    public:
+        using ZGROUP::ZGROUP;
+        void AttachGeom(ZGEOM* geom, bool calcMinMax) override
+        {
+            Attached = geom;
+            CalcMinMax = calcMinMax;
+        }
+        ZGEOM* Attached = nullptr;
+        bool CalcMinMax = false;
+    };
+
+    class BriefingPreviewCamera final : public ZCAMERA
+    {
+    public:
+        using ZCAMERA::ZCAMERA;
+        void ActivateCam() override { Active = true; }
+        void DeactivateCam() override { Active = false; }
+        float GetFOV() override { return 90.0f; }
+        bool Active = false;
+    };
+
+    class BriefingPreviewRender final : public ZRender
+    {
+    public:
+        BriefingPreviewRender() : ZRender(0, nullptr) {}
+        void Flip() override { ADD_FAILURE() << "No preview GPU rendering expected"; }
+        void DrawMouse(int) override { ADD_FAILURE() << "No mouse rendering expected"; }
+        float PixelAspectXY() override { return 1.0f; }
+    };
+
     class InventoryBoundsItem final : public InventorySelectionItem<ZHM3Item>
     {
     public:
@@ -780,6 +815,60 @@ TEST_F(InventoryBoundsTest, GetCenSizeUnsupportedPrimitiveAssertsWithoutInventin
     EXPECT_THROW(ZGUITool::GetCenSize(geom, center, size), std::runtime_error);
     ExpectVector(center, ZVector3(-11.0f, -22.0f, -33.0f));
     ExpectVector(size, ZVector3(44.0f, 55.0f, 66.0f));
+}
+
+TEST_F(InventoryBoundsTest, BriefingPreviewAttachmentCopiesLocalMatrixOverPreviousStorage)
+{
+    auto* cameraParent = Make<BriefingPreviewGroup>("Menu3DCam");
+    auto* pool = Make<BriefingPreviewGroup>("preview pool");
+    auto* camera = Make<BriefingPreviewCamera>("Menu3DCam01");
+    auto* model = Make<ZSTDOBJ>("preview model");
+    camera->BaseGeom()->SetParent(cameraParent->BaseGeom());
+    model->BaseGeom()->SetParent(pool->BaseGeom());
+    mrotaxis(pool->BaseGeom()->m_mMat.Get(), 90.0f, 0.0f, 0.0f, 1.0f);
+    mrotaxis(model->BaseGeom()->m_mMat.Get(), 30.0f, 1.0f, 0.0f, 0.0f);
+    const ZMat3x3 local = model->Mat();
+    ZMenu3DCam preview;
+    preview.m_pCamera = camera;
+    // Native GetMat overwrites all nine floats; GetRootMat would transform these zeros.
+    preview.m_DefaultMat = ZMat3x3(0, 0, 0, 0, 0, 0, 0, 0, 0);
+    preview.AttachGeomToCamParent(model);
+    EXPECT_EQ(preview.m_pGeom, model);
+    EXPECT_EQ(cameraParent->Attached, model);
+    EXPECT_TRUE(cameraParent->CalcMinMax);
+    EXPECT_TRUE(camera->Active);
+    EXPECT_EQ(preview.m_DefaultMat, local);
+    preview.ForceRotation(0.0f);
+    EXPECT_EQ(model->Mat(), local);
+    preview.DetachGeom(pool);
+    EXPECT_EQ(pool->Attached, model);
+    EXPECT_TRUE(pool->CalcMinMax);
+    EXPECT_FALSE(camera->Active);
+    EXPECT_EQ(preview.m_pGeom, nullptr);
+    EXPECT_EQ(model->Mat(), local);
+}
+
+TEST_F(InventoryBoundsTest, BriefingPreviewFrustumFitUsesLocalCameraBasisNotParentTransform)
+{
+    BriefingPreviewRender render;
+    auto* parent = Make<ZGROUP>("Menu3DCam");
+    auto* camera = Make<BriefingPreviewCamera>("Menu3DCam01");
+    mrotaxis(parent->BaseGeom()->m_mMat.Get(), 90.0f, 0.0f, 1.0f, 0.0f);
+    camera->BaseGeom()->SetParent(parent->BaseGeom());
+    camera->BaseGeom()->m_mMat.Reset();
+    // Actual M01 premission camera position; the native fit is in this local space.
+    camera->BaseGeom()->m_vPos = ZVector3(0.0f, 0.0f, -70.0f);
+    for (bool rotate : {false, true})
+    {
+        SCOPED_TRACE(rotate);
+        ZVector3 position(111.0f, 222.0f, 333.0f);
+        ZGUITool::FitInFrustum(position, {10.0f, 5.0f, 2.0f}, camera,
+            {259.0f, 108.0f}, 1.6f, rotate);
+        const float distance = (259.0f / 108.0f * 5.0f + (rotate ? 10.0f : 2.0f)) * 1.6f;
+        EXPECT_NEAR(position.x, 0.0f, 0.0001f);
+        EXPECT_NEAR(position.y, 0.0f, 0.0001f);
+        EXPECT_NEAR(position.z, -70.0f + distance, 0.0001f);
+    }
 }
 
 TEST(ZHM3InventoryMenu, CycleClassificationMatchesEveryNativeItemId)

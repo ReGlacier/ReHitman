@@ -11,7 +11,39 @@ namespace Hitman
     class ZHM3LevelControlM02 : public ZHM3LevelControl
     {
     public:
-        // vtbl (no changes)
+        DECLARE_ROUT_CLASS(ZHM3LevelControlM02);
+        ZHM3LevelControlM02();
+        static const Glacier::RTP::ZPropertyInfo& Properties();
+        const Glacier::RTP::ZPropertyInfo& GetProperties() const override;
+        void Init() override;
+        void Init2() override;
+        void MusicInit() override;
+        int Command(Glacier::ZMSGID command, Glacier::ZDATA data) override;
+        void CharacterKilled(Glacier::ZREF actor) override;
+        void HitmanPickupItem(Glacier::ZItem* item) override;
+        void HitmanDropItem(Glacier::ZItem* item) override;
+        void HitmanThrowItem(Glacier::ZItem* item) override;
+        void DisguiseUsed(Glacier::ZREF disguise) override;
+        void OnHitmanBreakUtilBox(Glacier::ZGEOM* box) override;
+        void OnUtilBoxRepaired(Glacier::ZGEOM* box) override;
+        bool CanHitmanOperateGenericAction(Glacier::ZAction* action, bool& handled) override;
+        void LoadObject(Glacier::IInputSerializerStream& stream) override;
+        void SaveObject(Glacier::IOutputSerializerStream& stream) override;
+        void LoadSave(Glacier::ISerializerStream& stream, bool saving) override;
+        void CheckForObjectives();
+        void AddJacuzziPathfinderCutout();
+        Glacier::ZREF GetJacuzziWaterBox() const;
+        static int MusicCallBackLocation(ZMusicController* music, Glacier::ZREF location);
+        static int MusicCallBackStopped(ZMusicController* music, int track);
+        void ExchangeMusicState(Glacier::ISerializerStream& stream);
+        STATIC_CLASS_VAR(ZHM3LevelControlM02, bool, s_Music_FirstTimeInFilmRoom);
+        STATIC_CLASS_VAR(ZHM3LevelControlM02, bool, s_Music_PornBossKilled);
+        STATIC_CLASS_VAR(ZHM3LevelControlM02, bool, s_Music_GovenerSonKilled);
+        STATIC_CLASS_VAR(ZHM3LevelControlM02, bool, s_Music_JacuzziCrash);
+        STATIC_CLASS_VAR(ZHM3LevelControlM02, bool, s_Music_AlarmOn);
+        STATIC_CLASS_VAR(ZHM3LevelControlM02, bool, s_Music_LaserBeamFront);
+        STATIC_CLASS_VAR(ZHM3LevelControlM02, const uint8_t*, s_DropItemMarker);
+
         // data
         Glacier::ZREF m_rLaserBeamCheckInside;
         Glacier::ZREF m_rGovernorSon;
@@ -60,4 +92,5 @@ namespace Hitman
         bool m_bCompletedAfterMovie;
     };
     RE_VERIFY_SIZE(ZHM3LevelControlM02, 0x664); // Verified
+    RE_VERIFY_OFFSET(ZHM3LevelControlM02, m_rJacuzziWaterBox, 0x628); // PC 0x5D7650 / 0x5D7270
 }

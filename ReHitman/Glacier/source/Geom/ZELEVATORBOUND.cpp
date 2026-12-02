@@ -98,15 +98,9 @@ namespace Glacier
         }
     }
 
-    DECLARE_GEOM_CLASS_IMPL(
-        ZELEVATORBOUND,
-        ZSTDOBJ,
-        0x009B09A0,
-        "ZELEVATORBOUND",
-        0x0078D79C,
-        nullptr,
-        0x0080FE3C,
-        0x009B0948,
-        0x009B094C
-    );
+    STATIC_CLASS_VAR_IMPL(ZELEVATORBOUND, const char*, FactoryName, 0x0078D79C, "ZELEVATORBOUND");
+    STATIC_CLASS_VAR_IMPL(ZELEVATORBOUND, RTP::ZPropertyInfo, Info, 0x0080FE3C,
+        (RTP::ZPropertyInfo{nullptr, &ZSTDOBJ::Info, nullptr}));
+    DECLARE_ID_AND_MASK_IMPL(ZELEVATORBOUND, 0x009B0948, 0x009B094C);
+    REGISTER_GLACIER_GEOM_CLASS(ZELEVATORBOUND, ZSTDOBJ, ZELEVATORBOUND::m_TypeId, 0x009B09A0);
 }

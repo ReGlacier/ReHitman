@@ -50,7 +50,7 @@ namespace Hitman
         m_onAmbient = nullptr;
         m_onStart = nullptr;
         m_onStop = nullptr;
-        m_on3DStarted = nullptr;
+        m_on3DStopped = nullptr;
         m_bPlaying = 0;
         m_eControllerState = 0;
         m_rMusic = m_rAlienSource = 0;
@@ -97,7 +97,7 @@ namespace Hitman
         m_r3DMusicSounds[0] = m_r3DMusicSounds[1] = m_r3DMusicSounds[2] = 0;
         m_f3DMusicStartTimes[0] = m_f3DMusicStartTimes[1] = m_f3DMusicStartTimes[2] = 0;
         for (auto& started : m_b3DMusicStarted) started = false;
-        m_b3DStartNotified[0] = m_b3DStartNotified[1] = m_b3DStartNotified[2] = 1;
+        m_b3DStopNotified[0] = m_b3DStopNotified[1] = m_b3DStopNotified[2] = 1;
     }
 
     ZMusicController::~ZMusicController() = default;

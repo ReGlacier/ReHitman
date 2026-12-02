@@ -3,15 +3,18 @@
 #include <BloodMoney/Game/UI/Elements/ZButtonConfigurationList.h>
 #include <BloodMoney/Game/UI/Elements/ZLoadGameList.h>
 #include <BloodMoney/Game/UI/Elements/ZLoadProfile.h>
+#include <BloodMoney/Game/UI/Elements/ZMissionActions.h>
 #include <BloodMoney/Game/UI/Elements/ZQuitLevel.h>
 #include <BloodMoney/Game/UI/Elements/ZHeader.h>
 #include <BloodMoney/Game/UI/Elements/ZOnlineLevelStats.h>
 #include <BloodMoney/Game/UI/Elements/ZSaveGameList.h>
+#include <BloodMoney/Game/UI/Elements/ZWeaponSelector.h>
 #include <BloodMoney/Game/UI/ZHM3MenuElements.h>
 #include <BloodMoney/Game/UI/ZHM3MenuFactory.h>
 #include <BloodMoney/Game/UI/ZHM3Options.h>
 #include <BloodMoney/Game/UI/ZOnlineElements.h>
 #include <BloodMoney/Game/ZHM3GameData.h>
+#include <BloodMoney/Game/ZItemUpgrades.h>
 #include <BloodMoney/PC/ZSavePC.h>
 #include <Glacier/Action/ZActionManager.h>
 #include <Glacier/Audio/IAudioUserOptions.h>
@@ -25,7 +28,10 @@
 #include <Glacier/Geom/ZGeomEventList.h>
 #include <Glacier/Filesystem/ZSysFileWintel.h>
 #include <Glacier/ResourceCollection.h>
+#include <Glacier/Input/SysInput.h>
+#include <Glacier/Input/ZSysInput.h>
 #include <Glacier/GUI/XMLInterface/ZXMLGUISystem.h>
+#include <Glacier/GUI/XMLInterface/ZResourceManager.h>
 #include <Glacier/GUI/Control/ZBUTTON.h>
 #include <Glacier/GUI/Frame/ZCUSTOMFRAME.h>
 #include <Glacier/GUI/ZSlider.h>
@@ -40,6 +46,7 @@
 #include <Glacier/ZUniMemory.h>
 #include <gtest/gtest.h>
 
+#include <clocale>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -199,7 +206,7 @@ namespace
             SysInterface().m_pConfiguration = m_Configuration;
             m_Data = ZUniMemory::New<ZeroInitializedGameData>();
             GameData().m_LevelLinking.m_sProfile = {};
-            GameData().m_pMoneySystem = &m_Money;
+
             for (auto& binding : GameData().m_LevelLinking.m_sProfile.m_aBindings)
             {
                 binding.iDevice = -1;
@@ -228,6 +235,7 @@ namespace
         }
 
         Hitman::ZHM3GameData& GameData() { return m_Data->m_GameData; }
+        Hitman::ZMoneySystem& Money() { return *GameData().m_pMoneySystem; }
         Hitman::SLevelStats& Stats(int iDifficulty = 0)
         {
             return GameData().m_LevelLinking.m_sProfile.m_aDifficulties[iDifficulty].m_sStats;
@@ -240,7 +248,6 @@ namespace
             EXPECT_STREQ(text.c_str(), expected);
         }
 
-        Hitman::ZMoneySystem m_Money{};
 
     private:
         ScopedValue<bool> m_StartupSeed{Hitman::g_bAddDefaultWeapons, false};
@@ -252,6 +259,123 @@ namespace
         int m_PreviousNumOfSaves{};
         Hitman::SGameInfo m_PreviousGameInfo[3];
     };
+
+    class MoneyXMLFiles : public Glacier::ZSysFileWintel
+    {
+    public:
+        int GetSize(const char* name, bool noBig) override
+        {
+            EXPECT_FALSE(noBig);
+            if (std::strcmp(name, "DifficultySettings.xml") == 0)
+            {
+                ++DifficultySizeCalls;
+                EXPECT_EQ(MoneySizeCalls, 0);
+                return -1;
+            }
+            EXPECT_STREQ(name, "Money.xml");
+            ++MoneySizeCalls;
+            return Source ? static_cast<int>(std::strlen(Source)) : -1;
+        }
+
+        int Load(const char* name, void* data, int size, int offset, bool noBig) override
+        {
+            EXPECT_STREQ(name, "Money.xml");
+            EXPECT_FALSE(noBig);
+            EXPECT_EQ(offset, 0);
+            ++MoneyLoadCalls;
+            EXPECT_NE(Source, nullptr);
+            if (!Source)
+                return -1;
+            EXPECT_EQ(size, static_cast<int>(std::strlen(Source)));
+            std::memcpy(data, Source, size);
+            return size;
+        }
+
+        const char* Source{};
+        int MoneySizeCalls{};
+        int MoneyLoadCalls{};
+        int DifficultySizeCalls{};
+    };
+
+    class MoneySystemRegressionTest : public MenuListRegressionTest
+    {
+    protected:
+        void SetUp() override
+        {
+            MenuListRegressionTest::SetUp();
+            m_PreviousFiles = Glacier::g_pSysFile;
+            m_Files = ZUniMemory::New<MoneyXMLFiles>();
+            Glacier::g_pSysFile = m_Files;
+            ASSERT_NE(GameData().m_pMoneySystem, nullptr);
+        }
+
+        void TearDown() override
+        {
+            ZUniMemory::Delete(m_Files);
+            Glacier::g_pSysFile = m_PreviousFiles;
+            MenuListRegressionTest::TearDown();
+        }
+
+        MoneyXMLFiles* m_Files{};
+
+    private:
+        Glacier::ZSysFile* m_PreviousFiles{};
+    };
+
+    class MoneyLevelChangeInput final : public Glacier::ZSysInput
+    {
+    public:
+        void SetActiveController(int) override {}
+        uint8_t SetTimeoutCallback(Glacier::SysInput::TimeoutCallback, int) override { return 0; }
+        void UnSetTimeoutCallback() override {}
+        bool IsControllerConnected() override { return false; }
+        void ResetTables(bool clearKeys) override
+        {
+            EXPECT_TRUE(clearKeys);
+            ++ResetCalls;
+        }
+        int ResetCalls{};
+    };
+
+    const struct MoneyPriceField
+    {
+        const char* Tag;
+        int Hitman::sPricesStruct::* Field;
+    } s_MoneyPriceFields[]{
+        {"ExtraBriefing", &Hitman::sPricesStruct::iExtraBriefing},
+        {"AdditionalInfo", &Hitman::sPricesStruct::iAdditionalInfo},
+        {"PlaceClothbundle", &Hitman::sPricesStruct::iPlaceClothbundle},
+        {"PlaceHandgun", &Hitman::sPricesStruct::iPlaceHandgun},
+        {"PlaceSilencedHandgun", &Hitman::sPricesStruct::iPlaceSilencedHandgun},
+        {"PlaceSMG", &Hitman::sPricesStruct::iPlaceSMG},
+        {"PlaceExtraSyringes", &Hitman::sPricesStruct::iPlaceExtraSyringes},
+        {"DisablingAlarms", &Hitman::sPricesStruct::iDisablingAlarms},
+        {"GuardsNotFrisking", &Hitman::sPricesStruct::iGuardsNotFrisking},
+        {"RetrieveWeapons", &Hitman::sPricesStruct::iRetrieveWeapons},
+        {"ReplacementSuit", &Hitman::sPricesStruct::iReplacementSuit},
+        {"InnocentDamageControl", &Hitman::sPricesStruct::iInnocentDamageControl},
+        {"PoliceDamageControl", &Hitman::sPricesStruct::iPoliceDamageControl},
+        {"RetrieveVideotapes", &Hitman::sPricesStruct::iRetrieveVideotapes},
+        {"BribeInnocent", &Hitman::sPricesStruct::iBribeInnocent},
+        {"BribePolice", &Hitman::sPricesStruct::iBribePolice},
+        {"NewIdentity", &Hitman::sPricesStruct::iNewIdentity}
+    };
+
+    void ExpectMoneyPricesZero(const Hitman::sPricesStruct& prices)
+    {
+        for (const auto& level : prices.iObjectivePrices)
+            for (int reward : level)
+                EXPECT_EQ(reward, 0);
+        for (int price : prices.iTierPrices)
+            EXPECT_EQ(price, 0);
+        for (int price : prices.iTierUpgradePrice)
+            EXPECT_EQ(price, 0);
+        for (const auto& field : s_MoneyPriceFields)
+        {
+            SCOPED_TRACE(field.Tag);
+            EXPECT_EQ(prices.*field.Field, 0);
+        }
+    }
 
     class RecordingActionManager : public Glacier::ZActionManager
     {
@@ -452,6 +576,23 @@ namespace
         int CloseCalls = 0;
     };
 
+    // Complete resolves even a null monitor through ZGeomBuffer::Instance().
+    // Keep its geometry/event pools alive until the XML system and events die,
+    // then restore the process-wide pools for other tests in the same process.
+    class ScopedProfileCompletionPools
+    {
+    public:
+        ScopedProfileCompletionPools() = default;
+
+    private:
+        ScopedValue<Glacier::ZGeomBuffer*> m_PreviousGeometry{Glacier::ZGeomBuffer::m_Instance, nullptr};
+        ScopedValue<Glacier::ZEventBuffer*> m_PreviousEvents{Glacier::ZEventBuffer::m_Instance, nullptr};
+        ScopedValue<Glacier::ZGeomEventListBuffers*> m_PreviousLists{Glacier::ZGeomEventList::m_pGeomEventListBuffers, nullptr};
+        ScopedValue<uint32_t> m_PreviousDeleteType{Glacier::ZGeomBuffer::m_lDeleteGeomType,
+            Glacier::ZGeomBuffer::m_lDeleteGeomType};
+        Glacier::ZGeomBuffer m_Buffer{sizeof(Glacier::ZBaseGeom) * 4, 4096, 512, 4096};
+    };
+
     class ProfileLoadCompletion : public Hitman::ZLoadProfile
     {
     public:
@@ -472,6 +613,216 @@ namespace
         }
         RecordingActionManager* Action = nullptr;
         int SettingsCalls = 0;
+    };
+
+    // Use explicit instantiation rather than changing private to public: MSVC
+    // decorates private member functions differently. No production API change.
+    struct WeaponListAccess
+    {
+        using Member = void (Hitman::ZWeaponSelector::*)();
+        friend Member GetBuildListMember(WeaponListAccess);
+    };
+    template <WeaponListAccess::Member Member>
+    struct WeaponListMember
+    {
+        friend WeaponListAccess::Member GetBuildListMember(WeaponListAccess) { return Member; }
+    };
+    template struct WeaponListMember<&Hitman::ZWeaponSelector::BuildList>;
+
+    class RosterProfileReadFiles : public ProfileReadFiles
+    {
+    public:
+        void* Open(const char* path) override
+        {
+            // Exercise real ZSavePC::LoadSettings without consulting the host.
+            if (std::strstr(path, "\\23456\\Settings.dat"))
+            {
+                ++SettingsOpenCalls;
+                return nullptr;
+            }
+            return ProfileReadFiles::Open(path);
+        }
+        int SettingsOpenCalls{};
+    };
+
+    class SavedRosterMenuTest : public MenuControlListTest, public testing::WithParamInterface<int>
+    {
+    protected:
+        template <typename T>
+        static void Store(uint8_t* bytes, int offset, T value)
+        {
+            std::memcpy(bytes + offset, &value, sizeof(value));
+        }
+
+        static void ExpectBriefingList(Hitman::ZWeaponSelector& selector)
+        {
+            (selector.*GetBuildListMember(WeaponListAccess{}))();
+            // Standard equipment (including fiberwire/coins) is implicit, not a
+            // selectable briefing row. Type 12 keeps the non-custom section live.
+            const int kinds[] = {0, 2, 2, 2, 2, 2, 1, 2};
+            const int types[] = {0, 2, 7, 5, 6, 4, 0, 12};
+            ASSERT_EQ(selector.m_iEntryCount, 8);
+            for (int row = 0; row < 8; ++row)
+            {
+                SCOPED_TRACE(row);
+                EXPECT_EQ(selector.m_aEntries[row].m_iKind, kinds[row]);
+                EXPECT_EQ(static_cast<int>(selector.m_aEntries[row].m_eItemType), types[row]);
+            }
+        }
+
+        void CheckSavedRoster(bool missingDefaults)
+        {
+            const int active = GetParam();
+            SCOPED_TRACE(testing::Message() << "difficulty=" << active << ", missingDefaults=" << missingDefaults);
+            ScopedProfileCompletionPools pools;
+            uint8_t storage[0x8000]{};
+            Glacier::CGlobalCom com(storage, sizeof(storage));
+            ScopedValue<Glacier::CGlobalCom*> global(Glacier::g_pGlobalCOM, &com);
+            ScopedValue<Glacier::ZSysFile*> previousFiles(Glacier::g_pSysFile, Glacier::g_pSysFile);
+            RosterProfileReadFiles files;
+            ProfileLocale locale;
+            ScopedValue<Glacier::ResourceCollection*> resources(EngineData().m_pLocaleResources, &locale);
+
+            // Literal native file offsets, never sizeof/offsetof a typed profile
+            // or AddDefaultAvailableWeapons: a bad overlay must fail this fixture.
+            std::memcpy(files.Source, "23456", 6);
+            Store<int32_t>(files.Source, 0x5C04, active);
+            for (int binding = 0; binding < 32; ++binding)
+            {
+                Store<int32_t>(files.Source, 0x5C8C + binding * 8, -1);
+                Store<int32_t>(files.Source, 0x5C90 + binding * 8, -1);
+            }
+            const int types[] = {2, 7, 5, 6, 4, 265, 266, 1, 174, 9, 267, 8, 38, 61, 51, 54, 300, 12};
+            for (int difficulty = 0; difficulty < 4; ++difficulty)
+            {
+                const int stride = difficulty * 0x16F0;
+                Store<int32_t>(files.Source, stride + 0x64, difficulty + 1);
+                Store<uint32_t>(files.Source, stride + 0x6C, 2); // selected count
+                Store<uint32_t>(files.Source, stride + 0x74, 12345 + difficulty);
+                int count = 0;
+                for (int type : types)
+                {
+                    if (missingDefaults && difficulty == active && (type == 38 || type == 300))
+                        continue;
+                    const int record = stride + 0xE20 + count * 0x20;
+                    Store<int32_t>(files.Source, record, type);
+                    Store<int32_t>(files.Source, record + 4, 40 + difficulty * 100 + count);
+                    const uint64_t mask = 0x1234567800000600ull
+                        | (type == 265 ? 1ull : type == 267 ? 32ull : type == 174 ? 1160ull : 0ull);
+                    Store<uint64_t>(files.Source, record + 8, mask);
+                    Store<uint64_t>(files.Source, record + 0x10, 0xABCDEF0100004321ull + difficulty * 100 + count);
+                    files.Source[record + 0x18] = type == 2 || type == 12;
+                    std::memset(files.Source + record + 0x19, 0xA0 + difficulty, 7);
+                    ++count;
+                }
+                Store<int32_t>(files.Source, stride + 0x70, count);
+            }
+
+            auto& linking = GameData().m_LevelLinking;
+            std::strcpy(linking.m_sProfile.m_szName, "23456");
+            auto* save = static_cast<Hitman::ZSavePC*>(
+                static_cast<Hitman::ZHM3MenuElements*>(GameData().m_pMenuElements)->m_pSaveInterface);
+            ASSERT_NE(save, nullptr);
+            ASSERT_EQ(save->LoadProfile(true), 0);
+            EXPECT_EQ(files.OpenCalls, 0);
+            ASSERT_EQ(save->LoadProfile(false), 0);
+            EXPECT_EQ(files.OpenCalls, 1);
+            EXPECT_EQ(files.CloseCalls, 1);
+            ASSERT_EQ(std::memcmp(linking.m_Profile, files.Source, sizeof(files.Source)), 0);
+            EXPECT_FALSE(Hitman::g_bAddDefaultWeapons);
+
+            {
+                Glacier::ZXMLGUISystem xml;
+                xml.InitBaseConRout(&Glacier::ZXMLGUISystem::ZXMLGUISystem_Producer.m_Data);
+                xml.m_bInsideUpdate = true;
+                xml.m_iNumOfWindows = 0;
+                xml.m_iNumOfTRCWindows = 0;
+                ScopedValue<Glacier::ZXMLGUISystem*> gui(GameData().m_pMenuElements->m_pXMLGUISystem, &xml);
+                EngineData().GetSceneCom()->SetVal("rLoadProfileMonitor", 0);
+                ProfileLoadCompletion load;
+                load.m_pSaveInterface = save;
+                load.m_sWindow = "LoadedProfileWindow";
+                load.Complete();
+                EXPECT_EQ(m_Action->m_iResetCalls, 1);
+                EXPECT_EQ(files.SettingsOpenCalls, 1);
+                EXPECT_TRUE(xml.m_OpenWindowParams.bOpenWindow);
+                EXPECT_STREQ(xml.m_OpenWindowParams.sWindow.c_str(), "LoadedProfileWindow");
+            }
+            ASSERT_EQ(std::memcmp(linking.m_Profile, files.Source, sizeof(files.Source)), 0);
+            uint8_t published[24208]{};
+            char* output = reinterpret_cast<char*>(published);
+            ASSERT_EQ(com.GetVal("dataProfile", &output), sizeof(published));
+            ASSERT_EQ(std::memcmp(published, files.Source, sizeof(published)), 0);
+
+            // Recreate the owning game data as a scene transition does. The new
+            // linking must restore COM; neither it nor the selector gets a copy
+            // of the typed fixture or a manually injected roster.
+            ScopedValue<Glacier::ZGameData*> previousGame(Glacier::g_pGameData, Glacier::g_pGameData);
+            ZeroInitializedGameData scene;
+            auto& restored = scene.m_GameData.m_LevelLinking;
+            ASSERT_EQ(Glacier::g_pGameData, &scene.m_GameData);
+            ASSERT_EQ(std::memcmp(restored.m_Profile, files.Source, sizeof(files.Source)), 0);
+            ASSERT_EQ(restored.m_sProfile.m_iDifficulty, active);
+            ASSERT_EQ(restored.GetCurrentLevelNum(), active + 1);
+            EXPECT_TRUE(restored.IsProfileValid());
+            EXPECT_EQ(restored.GetHitmanMoney(), 12345u + active);
+            Hitman::ZWeaponSelector selector;
+            ExpectBriefingList(selector);
+            EXPECT_EQ(std::memcmp(restored.m_Profile, files.Source, sizeof(files.Source)), 0);
+
+            Hitman::sSuitcaseItem item{};
+            for (int type : {38, 300})
+            {
+                EXPECT_EQ(restored.GetAvailableItem(type, item) >= 0, !missingDefaults);
+                EXPECT_FALSE(restored.GetSuitcaseItem(static_cast<Hitman::EHM3ItemType>(type), item));
+            }
+            Hitman::ZHM3GameData::GiveDefaultWeapons();
+
+            // Only native default selections/count and the custom-weapon stats
+            // may change. Exact raw comparison retains ammo, both 64-bit masks,
+            // padding, roster order/count and every inactive difficulty.
+            uint8_t expected[24208];
+            std::memcpy(expected, files.Source, sizeof(expected));
+            const int stride = active * 0x16F0;
+            int count = 0;
+            for (int type : types)
+            {
+                if (missingDefaults && (type == 38 || type == 300))
+                    continue;
+                const bool selected = type == 2 || type == 12 || type == 38 || type == 266 || type == 300
+                    || type == 51 || type == 54 || type == 8 || type == 9 || type == 265 || type == 267 || type == 174;
+                expected[stride + 0xE20 + count * 0x20 + 0x18] = selected;
+                SCOPED_TRACE(type);
+                ASSERT_EQ(restored.GetAvailableItem(type, item), count);
+                EXPECT_EQ(item.m_eItemType, type);
+                EXPECT_EQ(item.m_lNumAmmo, 40 + active * 100 + count);
+                EXPECT_EQ(item.m_lUpgradeMask, 0x1234567800000600ull
+                    | (type == 265 ? 1ull : type == 267 ? 32ull : type == 174 ? 1160ull : 0ull));
+                EXPECT_EQ(item.m_lUpgradesAvailable, 0xABCDEF0100004321ull + active * 100 + count);
+                EXPECT_EQ(item.m_bInSuitcase, selected);
+                ++count;
+            }
+            Store<uint32_t>(expected, stride + 0x6C, missingDefaults ? 10 : 12);
+            // Selected type 2 has mask 0x600. Native failed custom lookups retain
+            // that last successful mask, so all five customization stats are 1.
+            for (int stat : {0xFC, 0xF8, 0x108, 0x104})
+                Store<uint32_t>(expected, stride + 0x80 + (active + 1) * 0x10C + stat, 1);
+            EXPECT_EQ(std::memcmp(restored.m_Profile, expected, sizeof(expected)), 0);
+            EXPECT_EQ(restored.GetNumAvailableItems(), missingDefaults ? 16 : 18);
+            for (int type : {38, 300})
+            {
+                SCOPED_TRACE(type);
+                EXPECT_EQ(restored.GetAvailableItem(type, item) >= 0, !missingDefaults);
+                EXPECT_EQ(restored.GetSuitcaseItem(static_cast<Hitman::EHM3ItemType>(type), item), !missingDefaults);
+            }
+            ExpectBriefingList(selector);
+            Hitman::ZHM3GameData::GiveDefaultWeapons();
+            EXPECT_EQ(std::memcmp(restored.m_Profile, expected, sizeof(expected)), 0);
+            EXPECT_FALSE(Hitman::g_bAddDefaultWeapons);
+            EXPECT_EQ(files.OpenCalls, 1);
+            EXPECT_EQ(files.CloseCalls, 1);
+            EXPECT_EQ(files.SettingsOpenCalls, 1);
+        }
     };
 
     class MenuListValueTest : public testing::Test {};
@@ -608,6 +959,408 @@ namespace
     };
 }
 
+TEST_F(MenuListRegressionTest, GameConstructorOwnsZeroedMoneyAndWeaponUpgradeUtils)
+{
+    ASSERT_NE(GameData().m_pMoneySystem, nullptr);
+    EXPECT_NE(GameData().m_pWeaponUpgradeUtils, nullptr);
+    ExpectMoneyPricesZero(Money().m_sPrices);
+}
+
+TEST_F(MenuListRegressionTest, MoneyConstructorClearsPoisonedStorage)
+{
+    class PoisonInitializedMoney
+    {
+    public:
+        PoisonInitializedMoney()
+        {
+            std::memset(storage, 0xCD, sizeof(storage));
+            znew_placement(&money);
+        }
+        ~PoisonInitializedMoney() { money.~ZMoneySystem(); }
+        union
+        {
+            uint8_t storage[sizeof(Hitman::ZMoneySystem)];
+            Hitman::ZMoneySystem money;
+        };
+    } owned;
+    ExpectMoneyPricesZero(owned.money.m_sPrices);
+}
+
+TEST_F(MoneySystemRegressionTest, MoneyXMLLoadsEveryPriceTierAndObjective)
+{
+    Glacier::zstring xml("<Money>");
+    for (int level = 0; level < 13; ++level)
+    {
+        Glacier::zstring fragment;
+        fragment.format("<Level name=\"%s\">", Hitman::ZLevelLinking::LevelNumToName(level));
+        xml.append(fragment.c_str(), fragment.length());
+        for (int objective = 1; objective <= 6; ++objective)
+        {
+            fragment.format("<Objective number=\"%d\" reward=\"%d\"/>",
+                objective, 1000 + level * 10 + objective);
+            xml.append(fragment.c_str(), fragment.length());
+        }
+        xml.append("</Level>", 8);
+    }
+    for (int tier = 1; tier <= 5; ++tier)
+    {
+        Glacier::zstring fragment;
+        fragment.format("<Tier number=\"%d\" value=\"%d\"><UpgradePrice value=\"%d\"/></Tier>",
+            tier, tier * 100, tier * 7);
+        xml.append(fragment.c_str(), fragment.length());
+    }
+    int price = 201;
+    for (const auto& field : s_MoneyPriceFields)
+    {
+        Glacier::zstring fragment;
+        fragment.format("<%s value=\"%d\"/>", field.Tag, price++);
+        xml.append(fragment.c_str(), fragment.length());
+    }
+    xml.append("</Money>", 8);
+    m_Files->Source = xml.c_str();
+
+    ASSERT_TRUE(Money().LoadSettings());
+    EXPECT_EQ(m_Files->MoneySizeCalls, 1);
+    EXPECT_EQ(m_Files->MoneyLoadCalls, 1);
+    const auto& prices = Money().m_sPrices;
+    for (int level = 0; level < 13; ++level)
+        for (int objective = 0; objective < 6; ++objective)
+            EXPECT_EQ(prices.iObjectivePrices[level][objective], 1001 + level * 10 + objective);
+    for (int tier = 0; tier < 5; ++tier)
+    {
+        EXPECT_EQ(prices.iTierPrices[tier], (tier + 1) * 100);
+        EXPECT_EQ(prices.iTierUpgradePrice[tier], (tier + 1) * 7);
+    }
+    price = 201;
+    for (const auto& field : s_MoneyPriceFields)
+    {
+        SCOPED_TRACE(field.Tag);
+        EXPECT_EQ(prices.*field.Field, price++);
+    }
+}
+
+TEST_F(MoneySystemRegressionTest, MoneyXMLPartialReloadPreservesOmittedFields)
+{
+    m_Files->Source =
+        "<Money><Level name=\"M02\"><Objective number=\"6\" reward=\"600\"/></Level>"
+        "<Tier number=\"1\" value=\"100\"><UpgradePrice value=\"10\"/></Tier>"
+        "<Tier number=\"2\" value=\"200\"><UpgradePrice value=\"20\"/></Tier>"
+        "<ExtraBriefing value=\"31\"/><NewIdentity value=\"99\"/></Money>";
+    ASSERT_TRUE(Money().LoadSettings());
+    m_Files->Source =
+        "<Money><Level name=\"M02\"><Objective number=\"1\" reward=\"101\"/></Level>"
+        "<Tier number=\"2\" value=\"250\"/><ExtraBriefing value=\"41\"/></Money>";
+    ASSERT_TRUE(Money().LoadSettings());
+    const auto& prices = Money().m_sPrices;
+    EXPECT_EQ(prices.iObjectivePrices[6][0], 101);
+    EXPECT_EQ(prices.iObjectivePrices[6][5], 600);
+    EXPECT_EQ(prices.iTierPrices[0], 100);
+    EXPECT_EQ(prices.iTierPrices[1], 250);
+    EXPECT_EQ(prices.iTierUpgradePrice[0], 10);
+    EXPECT_EQ(prices.iTierUpgradePrice[1], 20);
+    EXPECT_EQ(prices.iExtraBriefing, 41);
+    EXPECT_EQ(prices.iNewIdentity, 99);
+    EXPECT_EQ(m_Files->MoneyLoadCalls, 2);
+}
+
+TEST_F(MoneySystemRegressionTest, MoneyXMLMissingAndEmptyFilesDoNotClearPrices)
+{
+    EXPECT_FALSE(Money().LoadSettings());
+    ExpectMoneyPricesZero(Money().m_sPrices);
+    m_Files->Source = "";
+    EXPECT_FALSE(Money().LoadSettings());
+    ExpectMoneyPricesZero(Money().m_sPrices);
+    EXPECT_EQ(m_Files->MoneyLoadCalls, 0);
+
+    m_Files->Source = "<Money><NewIdentity value=\"73\"/></Money>";
+    ASSERT_TRUE(Money().LoadSettings());
+    const auto saved = Money().m_sPrices;
+    m_Files->Source = nullptr;
+    EXPECT_FALSE(Money().LoadSettings());
+    m_Files->Source = "";
+    EXPECT_FALSE(Money().LoadSettings());
+    EXPECT_EQ(std::memcmp(&saved, &Money().m_sPrices, sizeof(saved)), 0);
+    m_Files->Source = "<Money/>";
+    EXPECT_TRUE(Money().LoadSettings());
+    EXPECT_EQ(std::memcmp(&saved, &Money().m_sPrices, sizeof(saved)), 0);
+    EXPECT_EQ(m_Files->MoneySizeCalls, 6);
+    EXPECT_EQ(m_Files->MoneyLoadCalls, 2);
+}
+
+TEST_F(MoneySystemRegressionTest, MoneyXMLMissingAttributesAndUnknownNamesFollowNativeRules)
+{
+    auto& prices = Money().m_sPrices;
+    prices.iExtraBriefing = 91;
+    prices.iAdditionalInfo = 92;
+    prices.iNewIdentity = 93;
+    prices.iTierPrices[0] = 94;
+    prices.iTierUpgradePrice[0] = 95;
+    for (int& reward : prices.iObjectivePrices[0])
+        reward = 96;
+    m_Files->Source =
+        "<Money><Level name=\"m00\">"
+        "<Objective number=\"1\"/><Objective number=\"2\" reward=\"nonnumeric\"/>"
+        "<Objective number=\"3\" reward=\"-17\"/>"
+        "<Objective reward=\"999\"/><Objective number=\"0\" reward=\"999\"/>"
+        "<Objective number=\"7\" reward=\"999\"/><Objective number=\"-1\" reward=\"999\"/>"
+        "</Level><Level name=\"not-a-level\"><Objective number=\"4\" reward=\"999\"/></Level>"
+        "<Level><Objective number=\"5\" reward=\"999\"/></Level>"
+        "<Tier number=\"1\"><UpgradePrice/></Tier>"
+        "<Tier number=\"0\" value=\"999\"><UpgradePrice value=\"999\"/></Tier>"
+        "<Tier number=\"6\" value=\"999\"><UpgradePrice value=\"999\"/></Tier>"
+        "<Tier value=\"999\"><UpgradePrice value=\"999\"/></Tier>"
+        "<ExtraBriefing/><AdditionalInfo value=\"nonnumeric\"/>"
+        "<newidentity value=\"999\"/>"
+        "<Unknown value=\"999\"/></Money>";
+    ASSERT_TRUE(Money().LoadSettings());
+    EXPECT_EQ(prices.iObjectivePrices[0][0], 0);
+    EXPECT_EQ(prices.iObjectivePrices[0][1], 0);
+    EXPECT_EQ(prices.iObjectivePrices[0][2], -17);
+    for (int objective = 3; objective < 6; ++objective)
+        EXPECT_EQ(prices.iObjectivePrices[0][objective], 96);
+    EXPECT_EQ(prices.iTierPrices[0], 0);
+    EXPECT_EQ(prices.iTierUpgradePrice[0], 0);
+    for (int tier = 1; tier < 5; ++tier)
+    {
+        EXPECT_EQ(prices.iTierPrices[tier], 0);
+        EXPECT_EQ(prices.iTierUpgradePrice[tier], 0);
+    }
+    EXPECT_EQ(prices.iExtraBriefing, 0);
+    EXPECT_EQ(prices.iAdditionalInfo, 0);
+    EXPECT_EQ(prices.iNewIdentity, 93);
+    m_Files->Source = "<Money><NewIdentity Value=\"999\"/></Money>";
+    ASSERT_TRUE(Money().LoadSettings());
+    EXPECT_EQ(prices.iNewIdentity, 0);
+}
+
+TEST_F(MoneySystemRegressionTest, MoneyXMLPricesTruncateFloatingPointButRewardsUseAtoi)
+{
+    class ScopedNumericLocale
+    {
+    public:
+        ScopedNumericLocale() : m_Previous(std::setlocale(LC_NUMERIC, nullptr))
+        {
+            std::setlocale(LC_NUMERIC, "C");
+        }
+        ~ScopedNumericLocale() { std::setlocale(LC_NUMERIC, m_Previous.c_str()); }
+    private:
+        Glacier::zstring m_Previous;
+    } locale;
+    m_Files->Source =
+        "<Money><Level name=\"M01\"><Objective number=\"2tail\" reward=\"1e3\"/></Level>"
+        "<Tier number=\"3tail\" value=\"123.875\"><UpgradePrice value=\"-17.875\"/></Tier>"
+        "<ExtraBriefing value=\"1e3\"/><NewIdentity value=\"4294967297\"/></Money>";
+    ASSERT_TRUE(Money().LoadSettings());
+    EXPECT_EQ(Money().m_sPrices.iObjectivePrices[1][1], 1);
+    EXPECT_EQ(Money().m_sPrices.iTierPrices[2], 123);
+    EXPECT_EQ(Money().m_sPrices.iTierUpgradePrice[2], -17);
+    EXPECT_EQ(Money().m_sPrices.iExtraBriefing, 1000);
+    EXPECT_EQ(Money().m_sPrices.iNewIdentity, 1);
+}
+
+TEST_F(MoneySystemRegressionTest, MoneyXMLClosingTagsRetainCurrentLevelAndTier)
+{
+    m_Files->Source =
+        "<Money><Level name=\"M13\"/><Objective number=\"6\" reward=\"123\"/>"
+        "<Tier number=\"5\" value=\"500\"/><UpgradePrice value=\"55\"/></Money>";
+    ASSERT_TRUE(Money().LoadSettings());
+    EXPECT_EQ(Money().m_sPrices.iObjectivePrices[12][5], 123);
+    EXPECT_EQ(Money().m_sPrices.iTierPrices[4], 500);
+    EXPECT_EQ(Money().m_sPrices.iTierUpgradePrice[4], 55);
+}
+
+TEST_F(MoneySystemRegressionTest, LevelChangeLoadsConstructorOwnedMoneyWithoutMenuXML)
+{
+    // Keep the real virtual lifecycle, but exclude unrelated menu XML/resources.
+    ScopedValue<Glacier::ZMenuElements*> menus(GameData().m_pMenuElements, nullptr);
+    MoneyLevelChangeInput input;
+    ScopedValue<Glacier::SysInput::ZInterface*> previousInput(Glacier::SysInput::instance, &input);
+    auto* ownedMoney = GameData().m_pMoneySystem;
+    auto* ownedUpgrades = GameData().m_pWeaponUpgradeUtils;
+    m_Files->Source = "<Money><RetrieveWeapons value=\"71\"/></Money>";
+    Glacier::ZGameData& runtime = GameData();
+    runtime.OnLevelChangeBegin();
+    EXPECT_EQ(GameData().m_pMoneySystem, ownedMoney);
+    EXPECT_EQ(GameData().m_pWeaponUpgradeUtils, ownedUpgrades);
+    EXPECT_EQ(Money().m_sPrices.iRetrieveWeapons, 71);
+    EXPECT_EQ(m_Files->DifficultySizeCalls, 1);
+    EXPECT_EQ(m_Files->MoneySizeCalls, 1);
+    EXPECT_EQ(m_Files->MoneyLoadCalls, 1);
+    EXPECT_EQ(input.ResetCalls, 1);
+}
+
+TEST_F(MoneySystemRegressionTest, CurrentTierWithConstructorZeroedThresholdsIsNativeMaximum)
+{
+    EXPECT_EQ(GameData().m_LevelLinking.GetHitmanTotalMoney(), 0u);
+    EXPECT_EQ(Money().GetCurrentTier(), 4);
+}
+
+TEST_F(MoneySystemRegressionTest, CurrentTierUsesEarnedTotalAndNativeThresholdBoundaries)
+{
+    m_Files->Source =
+        "<Money><Tier number=\"1\" value=\"9999\"/><Tier number=\"2\" value=\"100\"/>"
+        "<Tier number=\"3\" value=\"200\"/><Tier number=\"4\" value=\"300\"/>"
+        "<Tier number=\"5\" value=\"400\"/></Money>";
+    ASSERT_TRUE(Money().LoadSettings());
+    auto& profile = GameData().m_LevelLinking.m_sProfile;
+    profile.m_iDifficulty = 2;
+    auto& difficulty = profile.m_aDifficulties[2];
+    difficulty.m_iMoney = 1000000;
+    Stats(2).m_lMoney = 1000000;
+    profile.m_aDifficulties[0].m_aLevelStats[0].m_lMoney = 1000000;
+    struct Case { uint32_t Earned; int Tier; };
+    const Case cases[]{
+        {0, 0}, {99, 0}, {100, 1}, {101, 1}, {199, 1}, {200, 2}, {201, 2},
+        {299, 2}, {300, 3}, {301, 3}, {399, 3}, {400, 4}, {401, 4}, {0xFFFFFFFFu, 4}
+    };
+    for (const auto& value : cases)
+    {
+        SCOPED_TRACE(value.Earned);
+        difficulty.m_aLevelStats[0].m_lMoney = value.Earned / 2;
+        difficulty.m_aLevelStats[12].m_lMoney = value.Earned - value.Earned / 2;
+        EXPECT_EQ(GameData().m_LevelLinking.GetHitmanTotalMoney(), value.Earned);
+        EXPECT_EQ(Money().GetCurrentTier(), value.Tier);
+    }
+    difficulty.m_aLevelStats[0].m_lMoney = 0xFFFFFFFFu;
+    difficulty.m_aLevelStats[12].m_lMoney = 101;
+    EXPECT_EQ(GameData().m_LevelLinking.GetHitmanTotalMoney(), 100u);
+    EXPECT_EQ(Money().GetCurrentTier(), 1);
+}
+
+TEST_F(MenuListRegressionTest, ItemUpgradesUsePCDefinitionsAndPurchaseTheMatchingRosterItem)
+{
+    // PC constructor 0x67E9C0; exercise its data through the real provider API.
+    struct Definition
+    {
+        int Type;
+        int Bit;
+        int Tier;
+        const char* Name;
+        const char* SmallIcon;
+        const char* DisabledIcon;
+        const char* EnabledIcon;
+    };
+    const Definition definitions[]{
+        {265, 0, 0, "Painkillers", "MedicineSmall", "MedicineDisabled*", "MedicineEnabled*"},
+        {266, 1, 0, "ImprovedBinocularOptics", "EquipmentSmall", "EquipmentDisabled*", "EquipmentEnabled*"},
+        {1, 2, 0, "ImprovedLockPick", "KeySmall", "KeyDisabled*", "KeyEnabled*"},
+        {174, 3, 1, "KevlarVest", "EquipmentSmall", "EquipmentDisabled*", "EquipmentEnabled*"},
+        {9, 4, 1, "EnhancedBombRemote", "EquipmentSmall", "EquipmentDisabled*", "EquipmentEnabled*"},
+        {267, 5, 2, "Adrenaline", "MedicineSmall", "MedicineDisabled*", "MedicineEnabled*"},
+        {174, 7, 2, "FlakVest", "EquipmentSmall", "EquipmentDisabled*", "EquipmentEnabled*"},
+        {8, 6, 2, "ExtraBomb", "EquipmentSmall", "EquipmentDisabled*", "EquipmentEnabled*"},
+        {1, 8, 3, "CrattSchultzLockPick", "KeySmall", "KeyDisabled*", "KeyEnabled*"},
+        {61, 9, 3, "FoilPaddedSafeSuitcase", "EquipmentSmall", "EquipmentDisabled*", "EquipmentEnabled*"},
+        {174, 10, 4, "FlexibleFlakVest", "EquipmentSmall", "EquipmentDisabled*", "EquipmentEnabled*"},
+    };
+    auto& linking = GameData().m_LevelLinking;
+    linking.AddDefaultAvailableWeapons();
+    Hitman::sSuitcaseItem item{};
+    ASSERT_EQ(linking.GetAvailableItem(3, item), -1);
+    ASSERT_GE(linking.GetAvailableItem(1, item), 0);
+    for (int tier = 0; tier < 5; ++tier)
+        Money().m_sPrices.iTierUpgradePrice[tier] = (tier + 1) * 100;
+    ASSERT_EQ(Money().GetCurrentTier(), 4);
+    Hitman::ZItemUpgrades upgrades;
+    ASSERT_EQ(upgrades.GetSize(), 11);
+    auto& difficulty = linking.m_sProfile.m_aDifficulties[0];
+    for (int index = 0; index < upgrades.GetSize(); ++index)
+    {
+        const auto& expected = definitions[index];
+        SCOPED_TRACE(expected.Name);
+        for (int i = 0; i < difficulty.m_iNumAvailableItems; ++i)
+        {
+            difficulty.m_aAvailableItems[i].m_lUpgradeMask = 0;
+            difficulty.m_aAvailableItems[i].m_lUpgradesAvailable = 0;
+        }
+        difficulty.m_iMoney = 100000;
+        EXPECT_EQ(upgrades.GetTier(index), expected.Tier);
+        EXPECT_STREQ(upgrades.GetName(index).c_str(), expected.Name);
+        EXPECT_STREQ(upgrades.GetSmallIcon(index).c_str(), expected.SmallIcon);
+        EXPECT_EQ(upgrades.GetState(index), 0);
+        EXPECT_STREQ(upgrades.GetIconName(index).c_str(), expected.DisabledIcon);
+        upgrades.Select(index);
+        ASSERT_GE(linking.GetAvailableItem(expected.Type, item), 0);
+        const uint64_t mask = uint64_t(1) << expected.Bit;
+        EXPECT_EQ(item.m_lUpgradeMask, mask);
+        EXPECT_EQ(item.m_lUpgradesAvailable, mask);
+        EXPECT_EQ(linking.GetHitmanMoney(), 100000u - (expected.Tier + 1) * 100u);
+        EXPECT_EQ(upgrades.GetState(index), 2);
+        EXPECT_STREQ(upgrades.GetIconName(index).c_str(), expected.EnabledIcon);
+        const auto money = linking.GetHitmanMoney();
+        upgrades.Select(index);
+        EXPECT_EQ(linking.GetHitmanMoney(), money);
+        for (int i = 0; i < difficulty.m_iNumAvailableItems; ++i)
+            if (difficulty.m_aAvailableItems[i].m_eItemType != expected.Type)
+            {
+                EXPECT_EQ(difficulty.m_aAvailableItems[i].m_lUpgradeMask, 0u);
+                EXPECT_EQ(difficulty.m_aAvailableItems[i].m_lUpgradesAvailable, 0u);
+            }
+    }
+}
+
+TEST_F(MenuListRegressionTest, ItemUpgradeExclusionsUseSharedLockpickAndVestRecords)
+{
+    auto& linking = GameData().m_LevelLinking;
+    linking.AddDefaultAvailableWeapons();
+    Hitman::ZItemUpgrades upgrades;
+    struct Exclusion { int Type; uint64_t Available; int Index; int State; };
+    const Exclusion cases[]{
+        {1, uint64_t(1) << 2, 2, 2},
+        {1, uint64_t(1) << 2, 8, 0},
+        {1, uint64_t(1) << 8, 2, 1},
+        {1, uint64_t(1) << 8, 8, 2},
+        {174, uint64_t(1) << 3, 3, 2},
+        {174, uint64_t(1) << 7, 3, 1},
+        {174, uint64_t(1) << 10, 3, 1},
+        {174, (uint64_t(1) << 3) | (uint64_t(1) << 7), 3, 1},
+        {174, uint64_t(1) << 7, 6, 2},
+        {174, uint64_t(1) << 10, 6, 1},
+        {174, uint64_t(1) << 10, 10, 2},
+    };
+    for (const auto& value : cases)
+    {
+        SCOPED_TRACE(testing::Message() << "index=" << value.Index << ", mask=" << value.Available);
+        Hitman::sSuitcaseItem item{};
+        ASSERT_GE(linking.GetAvailableItem(value.Type, item), 0);
+        item.m_lUpgradeMask = 0; // State reads availability, not equipped bits.
+        item.m_lUpgradesAvailable = value.Available;
+        ASSERT_TRUE(linking.AddAvailableItem(item, true));
+        EXPECT_EQ(upgrades.GetState(value.Index), value.State);
+    }
+}
+
+TEST_F(MenuListRegressionTest, ItemUpgradeCardsWrapEveryFocusAndRespectPCTiers)
+{
+    GameData().m_LevelLinking.AddDefaultAvailableWeapons();
+    Hitman::ZItemUpgrades upgrades;
+    // SetupGraphics(0x67FDD0) requests six raw indices from focus-2, or
+    // focus-3 for a left move (including a subsequent nonmoving refresh).
+    for (int focus = 0; focus < upgrades.GetSize(); ++focus)
+        for (int start : {focus - 2, focus - 3})
+            for (int card = 0; card < 6; ++card)
+            {
+                const int index = start + card;
+                const int wrapped = (index + upgrades.GetSize()) % upgrades.GetSize();
+                SCOPED_TRACE(testing::Message() << "focus=" << focus << ", index=" << index);
+                EXPECT_EQ(upgrades.GetTier(index), upgrades.GetTier(wrapped));
+                EXPECT_EQ(upgrades.GetState(index), 0);
+                EXPECT_STREQ(upgrades.GetIconName(index).c_str(), upgrades.GetIconName(wrapped).c_str());
+            }
+    for (int tier = 1; tier < 5; ++tier)
+        Money().m_sPrices.iTierPrices[tier] = 1000;
+    ASSERT_EQ(Money().GetCurrentTier(), 0);
+    for (int index = 0; index < 3; ++index)
+        EXPECT_EQ(upgrades.GetState(index), 0);
+    for (int index = 3; index < upgrades.GetSize(); ++index)
+    {
+        SCOPED_TRACE(index);
+        EXPECT_EQ(upgrades.GetState(index), 4);
+    }
+    EXPECT_STREQ(upgrades.GetIconName(2).c_str(), "KeyDisabled*");
+    EXPECT_STREQ(upgrades.GetIconName(5).c_str(), "MedicineUnattainable*");
+}
+
 TEST_F(MenuListRegressionTest, HeaderFactoryCreatesConcreteTextBlockWithAuthoredParams)
 {
     auto* menu = static_cast<Hitman::ZHM3MenuElements*>(GameData().m_pMenuElements);
@@ -630,6 +1383,68 @@ TEST_F(MenuListRegressionTest, HeaderFactoryCreatesConcreteTextBlockWithAuthored
     MenuElementOwner<Glacier::ZGUIGroup> group(static_cast<Glacier::ZGUIGroup*>(menu->CreateMisc("Header")));
     ASSERT_NE(group.Element, nullptr);
     EXPECT_EQ(group.Element->GetGroup().size(), 0u);
+}
+
+TEST_F(MenuHeaderTest, GraphicTierSetupUsesConstructorOwnedMoneyThroughRealResourceManager)
+{
+    class GraphicResources final : public HeaderText
+    {
+    public:
+        Glacier::ZGEOM* FindGeom(const char* name, Glacier::ZBaseGeom*) override
+        {
+            RequestedName = name;
+            ++Lookups;
+            return Graphic;
+        }
+        void AttachGeom(Glacier::ZGEOM* geom, bool calcMinMax) override
+        {
+            EXPECT_EQ(geom, Graphic);
+            EXPECT_TRUE(calcMinMax);
+            ++Attachments;
+            // Stack-owned empty graphics need no hierarchy or rendering resources.
+        }
+        HeaderText* Graphic{};
+        Glacier::zstring RequestedName;
+        int Lookups{};
+        int Attachments{};
+    } resources;
+    HeaderText graphic;
+    resources.Graphic = &graphic;
+    Glacier::ZResourceManager manager{};
+    manager.m_pWinGroupGraphic = &resources;
+    ASSERT_NE(GameData().m_pMoneySystem, nullptr);
+    auto* ownedMoney = GameData().m_pMoneySystem;
+    Hitman::ZGraphicTier element;
+    const char* params[]{"Tier1", "TierGraphic1", "Tier2", "TierGraphic2",
+        "Tier3", "TierGraphic3", "Tier4", "TierGraphic4", "Tier5", "TierGraphic5", nullptr};
+    element.readParams(params, GameData().m_pMenuElements);
+    float position[]{12.0f, 34.0f};
+
+    // Native zero thresholds select tier five even before Money.xml is loaded.
+    const auto initial = element.Setup(position, &manager, &resources);
+    EXPECT_STREQ(resources.RequestedName.c_str(), "TierGraphic5");
+    EXPECT_STREQ(element.m_sGraphic.c_str(), "TierGraphic5");
+    EXPECT_EQ(element.m_pGraphicGroup, &graphic);
+    EXPECT_FLOAT_EQ(initial.m_fSizeX, 0.0f);
+    EXPECT_FLOAT_EQ(initial.m_fSizeY, 0.0f);
+    element.ReleaseResources(&manager);
+    EXPECT_EQ(element.m_pGraphicGroup, nullptr);
+
+    for (int tier = 0; tier < 5; ++tier)
+        Money().m_sPrices.iTierPrices[tier] = tier * 100;
+    auto& difficulty = GameData().m_LevelLinking.m_sProfile.m_aDifficulties[0];
+    difficulty.m_iMoney = 0; // Available cash is not the tier's earned-total input.
+    difficulty.m_aLevelStats[0].m_lMoney = 200;
+    element.Setup(position, &manager, &resources);
+    EXPECT_STREQ(resources.RequestedName.c_str(), "TierGraphic3");
+    EXPECT_STREQ(element.m_sGraphic.c_str(), "TierGraphic3");
+    EXPECT_EQ(element.m_pGraphicGroup, &graphic);
+    EXPECT_EQ(GameData().m_pMoneySystem, ownedMoney);
+    EXPECT_EQ(resources.Lookups, 2);
+    EXPECT_EQ(resources.Attachments, 3);
+    element.ReleaseResources(&manager);
+    EXPECT_EQ(element.m_pGraphicGroup, nullptr);
+    EXPECT_EQ(resources.Attachments, 4);
 }
 
 TEST_F(MenuHeaderTest, HeaderUsesCurrentTopQuitWindowNameOnEveryTextRefresh)
@@ -1123,11 +1938,21 @@ TEST_F(MenuControlListTest, LoadingSeededProfileDoesNotRequireRearmingStartupGat
     EXPECT_FALSE(Hitman::g_bAddDefaultWeapons);
 }
 
+TEST_P(SavedRosterMenuTest, NativeLoadCompletionAndSceneReconstructionRetainSavedRoster)
+{
+    CheckSavedRoster(false);
+}
+
+TEST_P(SavedRosterMenuTest, MissingSavedDefaultsAreNotInventedAfterSceneReconstruction)
+{
+    CheckSavedRoster(true);
+}
+
+INSTANTIATE_TEST_SUITE_P(ActiveDifficulty, SavedRosterMenuTest, testing::Values(0, 2));
+
 TEST_F(MenuControlListTest, ProfileLoadCompletionRebindsBeforeAndAfterSettingsWithoutSeeding)
 {
-    // Keep the XML event's reference pool alive until all local events are destroyed.
-    ScopedValue<Glacier::ZEventBuffer*> previousEvents(Glacier::ZEventBuffer::m_Instance, nullptr);
-    Glacier::ZEventBuffer events{512};
+    ScopedProfileCompletionPools pools;
     uint8_t storage[0x8000]{};
     Glacier::CGlobalCom com(storage, sizeof(storage));
     ScopedValue<Glacier::CGlobalCom*> global(Glacier::g_pGlobalCOM, &com);
@@ -1318,10 +2143,10 @@ TEST_F(MenuListRegressionTest, OnlineFormatsAllFourRowsAndBothColumns)
     Stats().m_iPolicemenCleanedUp = 3;
     Stats().m_iCustomWeapons = 4;
     Stats().m_iSuitRetrieval = 0x100;
-    m_Money.m_sPrices.iInnocentDamageControl = 11;
-    m_Money.m_sPrices.iPoliceDamageControl = 13;
-    m_Money.m_sPrices.iRetrieveWeapons = 17;
-    m_Money.m_sPrices.iReplacementSuit = 19;
+    Money().m_sPrices.iInnocentDamageControl = 11;
+    Money().m_sPrices.iPoliceDamageControl = 13;
+    Money().m_sPrices.iRetrieveWeapons = 17;
+    Money().m_sPrices.iReplacementSuit = 19;
 
     const char* labels[4] = {"2 CIVILIANS CLEANED UP", "3 POLICEMEN CLEANED UP", "4 CUSTOM WEAPONS", "SUIT RETRIEVAL"};
     const char* costs[4] = {"22", "39", "68", "19"};
@@ -1338,7 +2163,7 @@ TEST_F(MenuListRegressionTest, OnlineSuitNotRequiredUsesLiteralZero)
 {
     Hitman::ZOnlineLevelStats list;
     Stats().m_iSuitRetrieval = 0;
-    m_Money.m_sPrices.iReplacementSuit = 12345;
+    Money().m_sPrices.iReplacementSuit = 12345;
     ExpectCell(list, 3, 0, "SUIT RETRIEVAL NOT NECESSARY");
     ExpectCell(list, 3, 1, "0");
 }
@@ -1348,8 +2173,8 @@ TEST_F(MenuListRegressionTest, OnlineClampsCivilianAndPoliceCountsAsUnsigned)
     Hitman::ZOnlineLevelStats list;
     struct Case { uint32_t input; int expected; };
     const Case cases[] = {{0, 0}, {19, 19}, {20, 20}, {21, 20}, {0x80000000u, 20}, {0xFFFFFFFFu, 20}};
-    m_Money.m_sPrices.iInnocentDamageControl = 2;
-    m_Money.m_sPrices.iPoliceDamageControl = 3;
+    Money().m_sPrices.iInnocentDamageControl = 2;
+    Money().m_sPrices.iPoliceDamageControl = 3;
     for (const auto& value : cases)
     {
         SCOPED_TRACE(value.input);
@@ -1373,9 +2198,9 @@ TEST_F(MenuListRegressionTest, OnlineCostsWrapAt32BitsAndCustomWeaponsAreNotClam
     Stats().m_iCiviliansCleanedUp = 20;
     Stats().m_iPolicemenCleanedUp = 20;
     Stats().m_iCustomWeapons = 0xFFFFFFFFu;
-    m_Money.m_sPrices.iInnocentDamageControl = 0x40000001;
-    m_Money.m_sPrices.iPoliceDamageControl = 0x08000000;
-    m_Money.m_sPrices.iRetrieveWeapons = 2;
+    Money().m_sPrices.iInnocentDamageControl = 0x40000001;
+    Money().m_sPrices.iPoliceDamageControl = 0x08000000;
+    Money().m_sPrices.iRetrieveWeapons = 2;
     ExpectCell(list, 0, 1, "20");
     ExpectCell(list, 1, 1, "-1610612736");
     ExpectCell(list, 2, 0, "-1 CUSTOM WEAPONS");
@@ -1384,7 +2209,7 @@ TEST_F(MenuListRegressionTest, OnlineCostsWrapAt32BitsAndCustomWeaponsAreNotClam
     Stats().m_iCustomWeapons = 0x80000000u;
     ExpectCell(list, 2, 1, "0");
     Stats().m_iCustomWeapons = 27;
-    m_Money.m_sPrices.iRetrieveWeapons = -3;
+    Money().m_sPrices.iRetrieveWeapons = -3;
     ExpectCell(list, 2, 0, "27 CUSTOM WEAPONS");
     ExpectCell(list, 2, 1, "-81");
 }
@@ -1413,7 +2238,7 @@ TEST_F(MenuListRegressionTest, OnlineInvalidCellsLeaveTextAndStorageUntouched)
 TEST_F(MenuListRegressionTest, OnlineReadsSelectedDifficultyOnEveryCall)
 {
     Hitman::ZOnlineLevelStats list;
-    m_Money.m_sPrices.iInnocentDamageControl = 10;
+    Money().m_sPrices.iInnocentDamageControl = 10;
     for (int difficulty = 0; difficulty < 4; ++difficulty)
         Stats(difficulty).m_iCiviliansCleanedUp = difficulty + 1;
     list.Begin();

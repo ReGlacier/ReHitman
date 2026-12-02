@@ -117,6 +117,7 @@ namespace Glacier
         virtual char* GetRemapTable(uint32_t* _size);
         virtual void Reset();
         virtual void SetAllVolumes(float _volume);
+        void GroupSounds(REFTAB* sounds); // PC0x4C7470; existing sound-reference chain API.
         virtual int32_t IsDVDReady();
         virtual void SendDVDReadyRequest();
         virtual void SendDVDUnlockRequest();

@@ -8,6 +8,12 @@
 
 #include <Glacier/Items/ZItem.h>
 #include <Glacier/Items/ZItemTemplate.h>
+#include <Glacier/Render/Prim/SPrimDrawSetup.h>
+#include <Glacier/Render/Prim/SPrimHeaderStrip.h>
+#include <Glacier/Render/Prim/SPrimObjectHeader.h>
+#include <Glacier/Render/Prim/ZPrimControlBase.h>
+#include <Glacier/Render/Prim/ZPrimHandle.h>
+#include <bit>
 #include <Glacier/ZSTL/StringUtils.h>
 #include <Glacier/ZUniAssert.h>
 
@@ -15,6 +21,34 @@ namespace Hitman
 {
     namespace
     {
+        Glacier::ZBaseGeom* GetPrimitiveBounds(Glacier::ZGEOM* geom,
+            Glacier::ZVector3& minimum, Glacier::ZVector3& maximum)
+        {
+            using namespace Glacier;
+            auto* item = geom_cast<ZItem>(geom);
+            auto* base = item ? item->GetMain()->BaseGeom() : geom->BaseGeom();
+            auto* primitives = ZPrimControlBase::Instance();
+            const auto* header = static_cast<const SPrimHeader*>(primitives->GetPrimData(base->Prim()));
+            ZASSERT(header);
+            if (header->lType == 7)
+            {
+                const auto* object = static_cast<const SPrimObjectHeader*>(static_cast<const void*>(header));
+                minimum = object->vMin;
+                maximum = object->vMax;
+            }
+            else
+            {
+                ZASSERT(header->lType <= 1);
+                ZPrimHandle handle;
+                handle.m_lHandleValue = base->Prim();
+                const auto* setup = handle.Get<SPrimDrawSetup>();
+                const auto* strip = static_cast<const SPrimHeaderStrip*>(primitives->GetPrimData(setup->lTempHeader));
+                minimum = strip->vMin;
+                maximum = strip->vMax;
+            }
+            return base;
+        }
+
         struct SHM3ItemTypeName
         {
             EHM3ItemType type;
@@ -348,6 +382,34 @@ namespace Hitman
             { EHM3ItemType::eHM3CC_Screwdriver_Used_01, "CC_Screwdriver_Used_01" },
             { EHM3ItemType::eHM3Ammo_Magnum_02, "Ammo_Magnum_02" },
         };
+    }
+
+    void ZHM3ItemTool::GetLocalCenSize(Glacier::ZGEOM* geom,
+        Glacier::ZVector3& center, Glacier::ZVector3& size)
+    {
+        // VERIFIED WITH PC AT 0x64B650
+        Glacier::ZVector3 minimum, maximum;
+        GetPrimitiveBounds(geom, minimum, maximum);
+        Glacier::vsub(size, maximum, minimum);
+        Glacier::vscalar(size, 0.5f);
+        for (int i = 0; i < 3; ++i)
+            size.Get()[i] = std::bit_cast<float>(std::bit_cast<uint32_t>(size.Get()[i]) & 0x7FFFFFFFu);
+        Glacier::vadd(center, minimum, maximum);
+        Glacier::vscalar(center, 0.5f);
+    }
+
+    void ZHM3ItemTool::GetRootCenSize(Glacier::ZGEOM* geom,
+        Glacier::ZVector3& center, Glacier::ZVector3& size)
+    {
+        // VERIFIED WITH PC AT 0x64B500
+        Glacier::ZVector3 minimum, maximum;
+        auto* base = GetPrimitiveBounds(geom, minimum, maximum);
+        Glacier::vsub(size, maximum, minimum);
+        Glacier::vscalar(size, 0.5f);
+        Glacier::vadd(center, minimum, maximum);
+        Glacier::vscalar(center, 0.5f);
+        base->GetRootPoint(center);
+        base->GetRootVect(size);
     }
 
     // PC 0x64B470

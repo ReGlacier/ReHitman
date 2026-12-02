@@ -3,6 +3,7 @@
 #include <BloodMoney/Game/Actions/ZHitmanActionPackUnpackSuitcase.h>
 #include <BloodMoney/Game/Actions/ZHitmanActionPackUnpackRifle.h>
 #include <BloodMoney/Game/Actions/ZHitmanItemPickupActions.h>
+#include <BloodMoney/Game/Actions/ZHitmanFactoryNativeActions.h>
 #include <BloodMoney/Game/Actions/ZHitmanActionThrowItem.h>
 #include <BloodMoney/Game/ZHM3GameData.h>
 #include <BloodMoney/Game/ZHM3MovementStates.h>
@@ -318,6 +319,39 @@ namespace Hitman
         auto* action = static_cast<ZHitmanPickupBurgers*>(CreateLnkAction(ZHitmanPickupBurgers::ActionId));
         action->m_pAnimation = m_pPickUpBurgers;
         action->m_pItem = item;
+        return RunLnkAction(action);
+    }
+
+    void ZHitman3::StartActionPoisonBottle(Glacier::ZItem* bottle, Glacier::ZGEOM* target)
+    {
+        // PC0x6033D0; native callers do not consume the incidental return register.
+        const auto current = CurrentLnkActionId();
+        if (current) return;
+        if (GetLHandItem() != bottle)
+        {
+            const auto emptied = EmptyRHand(false);
+            if (!emptied) return;
+            AddAction(8, bottle->GetRef());
+        }
+        auto* action = static_cast<ZHitmanActionPoisonBottle*>(CreateLnkAction(0x10000046u));
+        ZASSERT(action);
+        action->m_pAnimation = m_pPoisonBottle;
+        action->m_pTarget = target;
+        RunLnkAction(action);
+        AddAction(6, 0);
+    }
+
+    uint32_t ZHitman3::StartActionPutDownBurgers(Glacier::ZGEOM* target)
+    {
+        // PC 0x5F97F0; use the same result contract as the adjacent action starters.
+        const auto current = CurrentLnkActionId();
+        if (current) return current;
+        m_CurrentStatus &= 0x800u;
+        if (m_CurrentStatus) ControlDrop(nullptr);
+        auto* action = static_cast<ZHitmanPutDownBurgers*>(ZHitman3::CreateLnkAction(0x10000042u));
+        ZASSERT(action);
+        action->m_pAnimation = m_pPutDownBurgers;
+        action->m_pTarget = target;
         return RunLnkAction(action);
     }
 

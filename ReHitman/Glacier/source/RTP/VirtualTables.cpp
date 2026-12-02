@@ -17,6 +17,8 @@
 #include <BloodMoney/Game/CMapText.h>
 #include <BloodMoney/Game/Doors/CDoorBase.h>
 #include <BloodMoney/Game/ZHM3HmAs.h>
+#include <BloodMoney/Game/ZHM3Actor.h>
+#include <BloodMoney/Game/Items/ZHM3Item.h>
 #include <BloodMoney/Game/Items/ZHM3ItemWeapon.h>
 #include <BloodMoney/Engine/ZHM3CameraSpring.h>
 #include <BloodMoney/Engine/ZHM3CameraColi.h>
@@ -64,6 +66,9 @@ namespace Glacier::RTP
         void ExchangeValue(ISerializerStream& stream, const char* name, ZRTString& value);
         void ExchangeValue(ISerializerStream& stream, const char* name, ZGEOMREF& value);
         void ExchangeValue(ISerializerStream& stream, const char* name, ZGEOM*& value);
+        void ExchangeValue(ISerializerStream& stream, const char* name, Hitman::ZHM3Actor*& value);
+        void ExchangeValue(ISerializerStream& stream, const char* name, Hitman::ZHM3Actor* (&value)[3]);
+        void ExchangeValue(ISerializerStream& stream, const char* name, Hitman::ZHM3Item* (&value)[3]);
         void ExchangeValue(ISerializerStream& stream, const char* name, ZMsg& value);
         void ExchangeValue(ISerializerStream& stream, const char* name, ZAllocMany*& value);
         void ExchangeValue(ISerializerStream& stream, const char* name, ZCOLOR& value);
@@ -158,6 +163,20 @@ namespace Glacier::RTP
             if (stream.IsLoading())
                 value = ZGEOM::RefToPtr(reference);
         }
+
+        template <typename T>
+        void ExchangeGeometryPointer(ISerializerStream& stream, const char* name, T*& value)
+        {
+            ZGEOM* geometry = value;
+            ExchangeValue(stream, name, geometry);
+            if (stream.IsLoading()) value = static_cast<T*>(geometry);
+        }
+        void ExchangeValue(ISerializerStream& stream, const char* name, Hitman::ZHM3Actor*& value)
+        { ExchangeGeometryPointer(stream, name, value); }
+        void ExchangeValue(ISerializerStream& stream, const char* name, Hitman::ZHM3Actor* (&value)[3])
+        { for (auto*& entry : value) ExchangeGeometryPointer(stream, name, entry); }
+        void ExchangeValue(ISerializerStream& stream, const char* name, Hitman::ZHM3Item* (&value)[3])
+        { for (auto*& entry : value) ExchangeGeometryPointer(stream, name, entry); }
 
         void ExchangeValue(ISerializerStream& stream, const char* name, ZBaseGeom* (&value)[2])
         {
@@ -702,6 +721,9 @@ namespace Glacier::RTP
 
         tVirtualTable<ZDataProperty<float[2]>> Data_float_2 = MakeDataTable<float[2]>();
         tVirtualTable<ZDataProperty<float[3]>> Data_float_3 = MakeDataTable<float[3]>();
+        tVirtualTable<ZDataProperty<Hitman::ZHM3Actor*>> Data_ZHM3Actor_ptr = MakeDataTable<Hitman::ZHM3Actor*>();
+        tVirtualTable<ZDataProperty<Hitman::ZHM3Actor*[3]>> Data_ZHM3Actor_ptr_3 = MakeDataTable<Hitman::ZHM3Actor*[3]>();
+        tVirtualTable<ZDataProperty<Hitman::ZHM3Item*[3]>> Data_ZHM3Item_ptr_3 = MakeDataTable<Hitman::ZHM3Item*[3]>();
         tVirtualTable<ZDataProperty<float[4]>> Data_float_4 = MakeDataTable<float[4]>();
         tVirtualTable<ZDataProperty<float[9]>> Data_float_9 = MakeDataTable<float[9]>();
         tVirtualTable<ZDataProperty<float[12]>> Data_float_12 = MakeDataTable<float[12]>();

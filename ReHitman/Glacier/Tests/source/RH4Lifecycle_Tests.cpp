@@ -2,6 +2,12 @@
 #include <BloodMoney/Game/ZHM3GameData.h>
 #include <BloodMoney/Game/ZHM3HmAs.h>
 #include <BloodMoney/Game/ZClothTracker.h>
+#include <BloodMoney/Game/Items/ZHM3ItemTemplateWeapon.h>
+#include <BloodMoney/Game/Items/ZHM3ItemTool.h>
+#include <BloodMoney/Game/Items/ZHM3ItemWeapon.h>
+#include <BloodMoney/Game/Items/ZHM3ItemWeaponCustom.h>
+#include <BloodMoney/Game/Items/ZHM3ItemWeaponCustomTemplate.h>
+#include <BloodMoney/Game/LevelControls/ZHM3LevelControlHideout.h>
 #include <BloodMoney/Game/OnLevel/ZSecurityZone.h>
 #include <BloodMoney/Game/OnLevel/ZZoneControl.h>
 #include <Glacier/Action/ZActionManager.h>
@@ -19,6 +25,7 @@
 #include <Glacier/ZUniMemory.h>
 #include <Tests/EngineFixture.h>
 #include <cstddef>
+#include <cstring>
 #include <stdexcept>
 #include <type_traits>
 
@@ -83,9 +90,28 @@ namespace
         using ZHitman3::ZHitman3;
         void Die(bool animate, bool ragdoll) override
         { ++DeathCalls; Animate = animate; Ragdoll = ragdoll; }
+        ZREF AttachRHandItem(ZREF ref) override { ++AttachCalls; AttachedRef = ref; return ref; }
+        int AttachCalls = 0;
+        ZREF AttachedRef = 0;
         int DeathCalls = 0;
         bool Animate = false;
         bool Ragdoll = true;
+    };
+    class LifecycleWeaponTemplate final : public ZHM3ItemTemplateWeapon
+    {
+    public:
+        using ZHM3ItemTemplateWeapon::ZHM3ItemTemplateWeapon;
+        ZItemTemplateAmmo* GetAmmoTemplate(int) override { return nullptr; }
+    };
+    class LifecycleWeapon final : public ZHM3ItemWeapon
+    {
+    public:
+        using ZHM3ItemWeapon::ZHM3ItemWeapon;
+        ZItemTemplate* GetItemTemplate() override { return Template; }
+        ZItemTemplateAmmo* GetAmmoTemplate() override { return nullptr; }
+        void Hide(bool hide) override { Hidden = hide; }
+        ZItemTemplate* Template = nullptr;
+        bool Hidden = false;
     };
     class LifecycleSpectator final : public ZGROUP
     {
@@ -155,6 +181,14 @@ namespace
         }
         void TearDown() override
         {
+            Hero->m_pAttachedRHandItem = nullptr;
+            Hero->m_pInventory = nullptr;
+            if (LevelControl)
+            {
+                LevelControl->End();
+                ZUniMemory::Delete(LevelControl);
+                Game->m_LevelControl = nullptr;
+            }
             for (auto* geom : ManualGeoms)
             {
                 auto* base = geom->BaseGeom();
@@ -180,6 +214,12 @@ namespace
             EngineFixture::TearDown();
             for (const auto& saved : Resolvers)
                 saved.Resolver->m_MessageID = saved.Id;
+        }
+        ZHM3LevelControlHideout* MakeLevelControl()
+        {
+            LevelControl = ZUniMemory::New<ZHM3LevelControlHideout>();
+            LevelControl->InitBaseConRout(&ZHM3LevelControlHideout::ZHM3LevelControlHideout_Producer.m_Data);
+            return LevelControl;
         }
         template <typename T> T* MakeGeom(const char* name)
         {
@@ -220,6 +260,7 @@ namespace
         LifecycleHitman* Hero = nullptr;
         ZCheckVisible* Visibility = nullptr;
         ZROOM* Root = nullptr;
+        ZHM3LevelControlHideout* LevelControl = nullptr;
     };
 
     TEST_F(RH4Lifecycle, EmptyLevelLinkingResetsIteratorAndBindingsWithoutAnInventory)
@@ -241,6 +282,169 @@ namespace
         EXPECT_EQ(linking.m_iSuitcaseIterator, 0);
         EXPECT_EQ(Hero->m_pInventory, nullptr);
         EXPECT_EQ(linking.m_sProfile.m_aBindings[0].iControl, -1);
+    }
+
+    struct LifecycleWeaponSizeCase
+    {
+        ITEMSIZE Size;
+        ITEMHANDS Hands;
+        bool Attach;
+    };
+    class RH4LevelLinkingWeaponSize : public RH4Lifecycle,
+        public ::testing::WithParamInterface<LifecycleWeaponSizeCase> {};
+
+    TEST_P(RH4LevelLinkingWeaponSize, SavedWeaponEquipUsesSizeNotHands)
+    {
+        EngineData().m_FileName = "M12";
+        auto& linking = Game->m_LevelLinking;
+        linking.m_sProfile = {};
+        auto& difficulty = linking.m_sProfile.m_aDifficulties[0];
+        difficulty.m_iCurrentLevel = 12; // Native M12 skips default suitcase additions.
+        const auto type = EHM3ItemType::eHM3Rifle_SG552_01;
+        difficulty.m_iNumAvailableItems = 1;
+        difficulty.m_aAvailableItems[0].m_eItemType = static_cast<int>(type);
+        difficulty.m_aAvailableItems[0].m_bInSuitcase = true;
+        difficulty.m_aAvailableItems[0].m_lNumAmmo = 1;
+        linking.m_iSuitcaseIterator = 47;
+        auto* itemTemplate = MakeManual<LifecycleWeaponTemplate>(ZHM3ItemTool::GetHM3ItemName(type));
+        itemTemplate->m_eHM3ItemType = type;
+        itemTemplate->m_eItemSize = GetParam().Size;
+        itemTemplate->m_eItemHands = GetParam().Hands;
+        auto* weapon = MakeManual<LifecycleWeapon>("saved_weapon");
+        weapon->Template = itemTemplate;
+        REFTAB32 inventory;
+        inventory.Add(weapon->GetRef());
+        Hero->m_pInventory = &inventory;
+        MakeLevelControl();
+
+        Hero->InitializeLevelLinking();
+
+        EXPECT_EQ(Hero->AttachCalls, GetParam().Attach ? 1 : 0);
+        EXPECT_EQ(Hero->AttachedRef, GetParam().Attach ? weapon->GetRef() : 0u);
+        EXPECT_EQ(Hero->m_pAttachedRHandItem, GetParam().Attach ? weapon : nullptr);
+        EXPECT_EQ(inventory.Count(), 1);
+        EXPECT_TRUE(difficulty.m_aAvailableItems[0].m_bInSuitcase);
+        EXPECT_EQ(difficulty.m_iNumAvailableItems, 1);
+        EXPECT_EQ(linking.m_iSuitcaseIterator, 1);
+        Hero->m_pInventory = nullptr;
+    }
+
+    INSTANTIATE_TEST_SUITE_P(PCSizePredicate, RH4LevelLinkingWeaponSize,
+        ::testing::Values(
+            LifecycleWeaponSizeCase{ITEMSIZE_LARGE, IH_ONEHANDED, true},
+            LifecycleWeaponSizeCase{ITEMSIZE_LARGE, IH_TWOHANDED, true},
+            LifecycleWeaponSizeCase{eITEMSIZE_SMALL, IH_ONEHANDED, false},
+            LifecycleWeaponSizeCase{eITEMSIZE_SMALL, IH_TWOHANDED, false}));
+
+    TEST_F(RH4Lifecycle, HideoutUsesAvailableRosterWithoutSelectingWeaponsOrOtherDifficulties)
+    {
+        auto& linking = Game->m_LevelLinking;
+        linking.m_sProfile = {};
+        linking.m_sProfile.m_iDifficulty = 1;
+        const auto type = EHM3ItemType::eHM3Rifle_SG552_01;
+        auto* itemTemplate = MakeManual<LifecycleWeaponTemplate>(ZHM3ItemTool::GetHM3ItemName(type));
+        itemTemplate->m_eHM3ItemType = type;
+        auto* weapon = MakeManual<LifecycleWeapon>("hideout_saved_weapon");
+        weapon->Template = itemTemplate;
+        MakeLevelControl();
+        LevelControl->m_iNumberOfAmmoTypes = 0;
+        auto& otherDifficulty = linking.m_sProfile.m_aDifficulties[0];
+        otherDifficulty.m_iNumAvailableItems = 1;
+        otherDifficulty.m_aAvailableItems[0].m_eItemType = static_cast<int>(type);
+        otherDifficulty.m_aAvailableItems[0].m_bInSuitcase = true;
+        EXPECT_FALSE(LevelControl->CheckItem(weapon->GetRef()));
+        EXPECT_TRUE(weapon->Hidden);
+
+        auto& selectedDifficulty = linking.m_sProfile.m_aDifficulties[1];
+        selectedDifficulty.m_iNumAvailableItems = 1;
+        selectedDifficulty.m_aAvailableItems[0].m_eItemType = static_cast<int>(type);
+        selectedDifficulty.m_aAvailableItems[0].m_bInSuitcase = false;
+        EXPECT_TRUE(LevelControl->CheckItem(weapon->GetRef()));
+        EXPECT_FALSE(weapon->Hidden);
+        EXPECT_FALSE(selectedDifficulty.m_aAvailableItems[0].m_bInSuitcase);
+        EXPECT_EQ(LevelControl->m_iNumberOfAmmoTypes, 0);
+    }
+
+    TEST_F(RH4Lifecycle, HideoutCustomWeaponStateRejectsOrdinaryWeaponWithAllUpgradeBits)
+    {
+        auto& linking = Game->m_LevelLinking;
+        linking.m_sProfile = {};
+        auto& difficulty = linking.m_sProfile.m_aDifficulties[0];
+        const auto type = EHM3ItemType::eHM3Gun_HKusp_01;
+        difficulty.m_iNumAvailableItems = 13;
+        auto& entry = difficulty.m_aAvailableItems[12];
+        entry.m_eItemType = static_cast<int>(type);
+        entry.m_lUpgradeMask = 0xFFFFFFFFu;
+        entry.m_lNumAmmo = 37;
+        entry.m_bInSuitcase = true;
+        auto* itemTemplate = MakeGeom<ZHM3ItemTemplateWeapon>("Gun_HKusp_01");
+        itemTemplate->m_eHM3ItemType = type;
+        auto* weapon = MakeGeom<ZHM3ItemWeapon>("HKusp");
+        weapon->m_rItemTemplate = itemTemplate->GetRef();
+        MakeLevelControl();
+
+        ASSERT_EQ(weapon->GetObjectId(), ZHM3ItemWeapon::m_Id);
+        ASSERT_EQ(itemTemplate->GetObjectId(), ZHM3ItemTemplateWeapon::m_Id);
+        ASSERT_EQ(weapon->GetItemTemplate(), itemTemplate);
+        ASSERT_EQ(weapon->GetHM3ItemType(), type);
+        sSuitcaseItem available{};
+        ASSERT_EQ(linking.GetAvailableItem(static_cast<int>(type), available), 12);
+        ASSERT_EQ(available.m_lUpgradeMask, uint64_t{0xFFFFFFFFu});
+        uint8_t profileBefore[sizeof(linking.m_Profile)];
+        std::memcpy(profileBefore, linking.m_Profile, sizeof(profileBefore));
+
+        // PC 0x6B3020 rejects the ordinary object before interpreting this mask as upgrades.
+        EXPECT_FALSE(LevelControl->CheckCustomWeaponState(weapon->GetRef()));
+
+        EXPECT_EQ(std::memcmp(profileBefore, linking.m_Profile, sizeof(profileBefore)), 0);
+        EXPECT_EQ(weapon->GetItemTemplate(), itemTemplate);
+        EXPECT_EQ(weapon->GetHM3ItemType(), type);
+    }
+
+    TEST_F(RH4Lifecycle, HideoutCustomWeaponStateRejectsNullAndGroupReferences)
+    {
+        auto& linking = Game->m_LevelLinking;
+        linking.m_sProfile = {};
+        auto* group = MakeGeom<ZGROUP>("hideout_non_weapon");
+        MakeLevelControl();
+        ASSERT_NE(group->GetRef(), 0u);
+        ASSERT_EQ(group->GetObjectId(), ZGROUP::m_Id);
+        uint8_t profileBefore[sizeof(linking.m_Profile)];
+        std::memcpy(profileBefore, linking.m_Profile, sizeof(profileBefore));
+
+        EXPECT_FALSE(LevelControl->CheckCustomWeaponState(0));
+        EXPECT_EQ(std::memcmp(profileBefore, linking.m_Profile, sizeof(profileBefore)), 0);
+        EXPECT_FALSE(LevelControl->CheckCustomWeaponState(group->GetRef()));
+        EXPECT_EQ(std::memcmp(profileBefore, linking.m_Profile, sizeof(profileBefore)), 0);
+    }
+
+    TEST_F(RH4Lifecycle, HideoutCustomWeaponStateAcceptsCustomWeaponWithZeroUpgradeMask)
+    {
+        auto& linking = Game->m_LevelLinking;
+        linking.m_sProfile = {};
+        auto& difficulty = linking.m_sProfile.m_aDifficulties[0];
+        const auto type = EHM3ItemType::eHM3CustomSMG;
+        difficulty.m_iNumAvailableItems = 1;
+        difficulty.m_aAvailableItems[0].m_eItemType = static_cast<int>(type);
+        auto* itemTemplate = MakeGeom<ZHM3ItemWeaponCustomTemplate>(ZHM3ItemTool::GetHM3ItemName(type));
+        itemTemplate->m_eHM3ItemType = type;
+        auto* weapon = MakeGeom<ZHM3ItemWeaponCustom>("hideout_custom_weapon");
+        weapon->m_rItemTemplate = itemTemplate->GetRef();
+        Game->m_pWeaponUgradeControl = nullptr;
+        MakeLevelControl();
+        uint8_t profileBefore[sizeof(linking.m_Profile)];
+        std::memcpy(profileBefore, linking.m_Profile, sizeof(profileBefore));
+        uint32_t visibleBone = 1;
+        weapon->m_VisibleBones.Add(&visibleBone);
+
+        EXPECT_TRUE(LevelControl->CheckCustomWeaponState(weapon->GetRef()));
+
+        EXPECT_EQ(weapon->m_VisibleBones.Find(&visibleBone), -1);
+        EXPECT_EQ(std::memcmp(profileBefore, linking.m_Profile, sizeof(profileBefore)), 0);
+        EXPECT_EQ(weapon->GetItemTemplate(), itemTemplate);
+        // The native template destructor leaves this separately allocated table owned by the scene.
+        ZUniMemory::Delete(itemTemplate->m_pUpgrades);
+        itemTemplate->m_pUpgrades = nullptr;
     }
 
     TEST_F(RH4Lifecycle, CombineRegistrationPreservesOrderDuplicatesAndNullGroups)

@@ -7,6 +7,7 @@
 #include <Glacier/Physics/ZDynamicsExtend.h>
 #include <Glacier/ZUniMemory.h>
 #include <Glacier/ZMessageResolver.h>
+#include <Glacier/RTP/VirtualTables.h>
 
 namespace Glacier
 {
@@ -17,15 +18,37 @@ namespace Glacier
         ZMessageResolver g_msgReleaseLinkage("ReleaseLinkage");
     }
 
+    namespace PhysicsLinkageProperties
+    {
+        // PC 0x80A044..0x80A094: anonymous nodes, relative to ZSerializableBase.
+        static RTP::ZDataProperty<ZFILENAME> Name{
+            .m_Node = {.m_Next = nullptr, .m_Name = nullptr, .m_Filter = 1},
+            .m_VirtualTable = &RTP::VirtualTables::Data_ZFILENAME,
+            .m_Offset = reinterpret_cast<ZFILENAME*>(CLASS_PROPERTY(ZPhysicsLinkage, m_sName))};
+        static RTP::ZDataProperty<ZGEOMREF> LinkObject{
+            .m_Node = {.m_Next = Name, .m_Name = nullptr, .m_Filter = 1},
+            .m_VirtualTable = &RTP::VirtualTables::Data_ZGEOMREF,
+            .m_Offset = reinterpret_cast<ZGEOMREF*>(CLASS_PROPERTY(ZPhysicsLinkage, m_verify))};
+        static RTP::ZDataProperty<float[3]> Position{
+            .m_Node = {.m_Next = LinkObject, .m_Name = nullptr, .m_Filter = 2},
+            .m_VirtualTable = &RTP::VirtualTables::Data_float_3,
+            .m_Offset = reinterpret_cast<float(*)[3]>(CLASS_PROPERTY(ZPhysicsLinkage, m_Pos))};
+        static RTP::ZDataProperty<float[9]> Rotation{
+            .m_Node = {.m_Next = Position, .m_Name = nullptr, .m_Filter = 2},
+            .m_VirtualTable = &RTP::VirtualTables::Data_float_9,
+            .m_Offset = reinterpret_cast<float(*)[9]>(CLASS_PROPERTY(ZPhysicsLinkage, m_Rot))};
+    }
+
+    // Default-initialize CBaseEvent: value-initialization would erase the event
+    // arena's allocation-size stamp, which the PC factory 0x57D3B0 preserves.
     ZPhysicsLinkage::ZPhysicsLinkage()
-        : CBaseEvent<ZGEOM>()
-        , m_nBoneLink(0)
+        : m_nBoneLink(0)
         , m_Rot()
         , m_Pos()
         , m_pRB(nullptr)
         , m_Status(0)
         , m_verify(0)
-        , m_sName(NAME)
+        , m_sName()
     {
     }
 
@@ -36,6 +59,7 @@ namespace Glacier
 
     const RTP::ZPropertyInfo& ZPhysicsLinkage::GetProperties() const
     {
+        // VERIFIED WITH PC AT 0x57CFE0
         return ZPhysicsLinkage::Info;
     }
 
@@ -138,6 +162,7 @@ namespace Glacier
     }
 
 #   pragma region " --- RTTI --- "
-    DEFINE_ROUT_CLASS(ZPhysicsLinkage, ZGEOM, PhysicsLinkage, 0, 0, 0, nullptr, ZGEOM);
+    DEFINE_ROUT_CLASS_NAMED(ZPhysicsLinkage, ZGEOM, PhysicsLinkage, 48, 0,
+        0x0080A094, PhysicsLinkageProperties::Rotation, ZEventBase, nullptr);
 #   pragma endregion
 }

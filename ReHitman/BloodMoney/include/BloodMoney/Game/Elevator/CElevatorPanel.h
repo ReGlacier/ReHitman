@@ -22,6 +22,8 @@ namespace Hitman
         ~CElevatorPanel() override = default;
 
         const Glacier::RTP::ZPropertyInfo& GetProperties() const override;
+        void GetTargets(Glacier::ZGEOMREF& reference);
+        void SetTargets(const Glacier::ZGEOMREF& reference);
         void Init2() override;
         void PostInit2() override;
         int Command(Glacier::ZMSGID command, Glacier::ZDATA data) override;

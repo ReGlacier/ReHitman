@@ -83,22 +83,8 @@ namespace Glacier
 
     void M12Levelcontrol__Moveobject(ZREF rObject, ZREF rPosition, ZREF rDirection, float fTime, float fBlendTime)
     {
-        auto* level = LevelControlM12();
-        if (!level || level->m_rMoveObject)
-            return;
-        const auto* name = ZGEOM::RefToPtr(rObject)->Name();
-        if (cstrcmp(name ? name : "<NONAME>", "suitcase"))
-            level->m_fXrayYOffset = 4.0f;
-        ZVector3 from;
-        ZVector3 to;
-        ZGEOM::RefToPtr(rPosition)->GetPos(from);
-        ZGEOM::RefToPtr(rDirection)->GetPos(to);
-        level->m_rMoveObject = rObject;
-        level->m_vMoveTo = to;
-        level->m_vMoveFrom = from;
-        level->m_fMoveTime = fTime;
-        level->m_fMoveStartTime = static_cast<float>(
-            g_pSysInterface->FrameTime.secs * (1.0 / 1024.0) + fBlendTime);
+        if (auto* level = LevelControlM12())
+            level->MoveObject(rObject, rPosition, rDirection, fTime, fBlendTime);
     }
 
     void M12Levelcontrol__Disablehitmancontrols(bool bDisabled)

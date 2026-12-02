@@ -482,6 +482,24 @@ namespace Glacier
     { /* TODO: Finish me */
         return nullptr;
     }
+    void ZDllSound::GroupSounds(REFTAB* sounds)
+    {
+        // PC0x4C7470.
+        uint32_t group = 0;
+        if (!sounds) return;
+        RefRun run;
+        sounds->RunInitNxtRef(&run);
+        for (auto reference = sounds->RunNxtRef(&run); run; reference = sounds->RunNxtRef(&run))
+        {
+            if (auto* sound = g_pSysInterface->m_pEngineData->SRefToPtr(reference))
+            {
+                sound->m_lSoundFlags |= 0x800000u;
+                group = AddToRefChain(group, reference);
+                sound->m_lChainIdxGroup = group;
+            }
+        }
+    }
+
     void ZDllSound::SetDefaultEnv(ZREF)
     { /* TODO: Finish me */
     }

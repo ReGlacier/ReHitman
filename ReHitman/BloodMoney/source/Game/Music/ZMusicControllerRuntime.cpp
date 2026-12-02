@@ -1,10 +1,14 @@
 #include <BloodMoney/Game/Music/ZMusicController.h>
 #include <Glacier/Audio/ZSoundObject.h>
 #include <Glacier/Audio/ZSoundDllBase.h>
+#include <Glacier/Audio/ZDllSound.h>
 #include <Glacier/Data/ZEngineDataBase.h>
 #include <Glacier/Geom/ZBaseGeom.h>
 #include <Glacier/Geom/ZGEOM.h>
 #include <Glacier/Geom/ZROOM.h>
+#include <Glacier/Geom/ZSNDOBJ.h>
+#include <Glacier/Geom/ExGeomData.h>
+#include <Glacier/EventBase/ZEventBuffer.h>
 #include <Glacier/System/ZSysInterface.h>
 #include <algorithm>
 #include <cmath>
@@ -25,7 +29,7 @@ namespace Hitman
             sound->SetStartOffset(wave && wave->m_fDuration > 0.0f ? std::fmod(offset, wave->m_fDuration) : 0.0f);
             sound->SetTimeLeft(sound->GetTimeLeft() - offset);
         }
-        void SetVolume(Glacier::ZSoundObject* sound, float volume)
+        void SetSoundVolume(Glacier::ZSoundObject* sound, float volume)
         {
             sound->SetVolumeAttenuation((std::clamp)(volume, 0.0f, 1.0f));
         }
@@ -34,6 +38,111 @@ namespace Hitman
             // PC 0x6CA5C0 clamps before converting to the signed 7-bit parameter.
             sound->SetLowpassCross(mix >= 0.0f ? (std::min)(mix, 1.0f) : 0.0f);
         }
+    }
+
+    float ZMusicController::Duration(int music) const
+    {
+        // PC 0x6CB110.
+        auto* sound = Glacier::g_pSysInterface->m_pSoundDll;
+        return sound ? static_cast<Glacier::ZDllSound*>(sound)->GetWaveDuration(m_Music[music].m_lWaveIdx) : 0.0f;
+    }
+
+    void ZMusicController::SetVolume(float volume, float fade)
+    {
+        // PC 0x6CAD70; the equal-volume path does not call FadeVolume.
+        if (m_fCurrentVolume < volume) FadeVolume(volume, fade, 0.0f, m_fCurrentVolume);
+        else if (m_fCurrentVolume > volume) FadeVolume(volume, 0.0f, fade, m_fCurrentVolume);
+    }
+
+    int ZMusicController::TimesPlayed(int music) const
+    {
+        return m_Music[music].m_lTimesPlayed;
+    }
+
+    void ZMusicController::StallLocation(float duration)
+    {
+        // PC 0x6CAC50.
+        if (duration > 0.0f)
+        {
+            m_fLocationStall.secs = Glacier::g_pSysInterface->FrameTime.secs;
+            m_fLocationStall.secs += static_cast<uint64_t>(duration * 1024.0);
+            m_bLocationStall = true;
+        }
+    }
+
+    namespace
+    {
+        void SetMusicEventsActive(Glacier::ZGEOM* geom, bool active)
+        {
+            if (!geom->ChkEvents()) return;
+            auto* extra = geom->m_pExData;
+            if (extra == reinterpret_cast<Glacier::ExGeomData*>(-2)) return;
+            Glacier::ZGeomEventListBuffers::ValueRun run;
+            auto& events = extra->_Events;
+            events.InitValueRun(run);
+            auto reference = events.GetValueFromValueRun(run);
+            while (!run.m_bFin)
+            {
+                auto* event = Glacier::ZEventBuffer::Instance().ConvEventRefToPtr(reference);
+                if (event)
+                {
+                    if (active) event->ActivateFrameUpdate(false);
+                    else event->DeactivateFrameUpdate();
+                }
+                events.NextValueRun(run);
+                reference = events.GetValueFromValueRun(run);
+            }
+        }
+    }
+
+    bool ZMusicController::Stop3DMusic(float fade)
+    {
+        // PC 0x6CB150.
+        auto* geom = Glacier::ZGEOM::RefToPtr(m_r3DMusic);
+        if (!geom) return false;
+        SetMusicEventsActive(geom, false);
+        static_cast<Glacier::ZSNDOBJ*>(geom)->Stop(fade);
+        return true;
+    }
+
+    bool ZMusicController::Resume3DMusic(float fade)
+    {
+        // PC 0x6CD290.
+        if (!(m_CurrentMusic.m_lFlags & 0x30000000u)) return false;
+        auto* geom = Glacier::ZGEOM::RefToPtr(m_r3DMusic);
+        if (!geom) return false;
+        SetMusicEventsActive(geom, true);
+        auto* proxy = static_cast<Glacier::ZSNDOBJ*>(geom);
+        proxy->Play(0.0f);
+        auto* sound = proxy->GetSoundObject();
+        if (!sound) return false;
+        if (fade != 0.0f) sound->SetVolumeAttenuation(0.0f);
+        sound->SetFadeIn(fade, 0.0f, 1.0f);
+        const auto* wave = sound->GetWave();
+        const float duration = wave ? wave->m_fDuration : 0.0f;
+        wave = sound->GetWave();
+        const float start = wave ? wave->m_fDuration : 0.0f;
+        const float random = Glacier::g_pSysInterface->FRand(const_cast<char*>(__FILE__), __LINE__);
+        SetStartOffset(sound, random * (duration - 25.0f) + start);
+        return true;
+    }
+
+    int ZMusicController::SelectLocationMusic(int music, uint8_t priority, float fadeIn, float fadeOut)
+    {
+        // PC 0x6CD4A0.
+        int response = 0;
+        if (m_bPlaying && m_CurrentMusic.m_eMusic)
+        {
+            ClearPlayList(0);
+            if (m_lMode != 0) response = 3;
+            else
+            {
+                auto* sound = Sound(m_rMusic);
+                if ((sound ? sound->GetTimeLeft() : 0.0f) > 15.0f) return 2;
+            }
+        }
+        AddToPlayList(0, music, priority, fadeIn, fadeOut, 0.0f);
+        return response;
     }
 
     float ZMusicController::CurrentElapsed() const
@@ -56,10 +165,10 @@ namespace Hitman
         for (int i = 0; i < 3; ++i)
         {
             auto* sound = Sound(references[i]);
-            if (sound && !m_b3DStartNotified[i] && sound->m_eState == static_cast<Glacier::ESoundObject_State>(11))
+            if (sound && !m_b3DStopNotified[i] && sound->m_eState == static_cast<Glacier::ESoundObject_State>(11))
             {
-                if (m_on3DStarted) m_on3DStarted(this, i);
-                m_b3DStartNotified[i] = true;
+                if (m_on3DStopped) m_on3DStopped(this, i);
+                m_b3DStopNotified[i] = true;
             }
         }
     }
@@ -71,11 +180,11 @@ namespace Hitman
         const bool finished = m_eFadeState == 0 ? volume >= m_fTargetVolume : volume <= m_fTargetVolume;
         if (finished) m_fCurrentVolume = m_fTargetVolume;
         const float gain = m_fCurrentVolume * 0.0099999998f;
-        if (auto* sound = Sound(m_rMusic)) SetVolume(sound, gain);
+        if (auto* sound = Sound(m_rMusic)) SetSoundVolume(sound, gain);
         Glacier::RefRun run;
         m_rtExternalSources.RunInitNxtRef(&run);
         for (auto ref = m_rtExternalSources.RunNxtRef(&run); run; ref = m_rtExternalSources.RunNxtRef(&run))
-            if (auto* sound = Sound(static_cast<int>(ref))) SetVolume(sound, gain);
+            if (auto* sound = Sound(static_cast<int>(ref))) SetSoundVolume(sound, gain);
         const auto& references = m_r3DMusicSounds;
         for (auto ref : references)
         {
@@ -85,7 +194,7 @@ namespace Hitman
             {
                 if (auto* resolved = Sound(ref))
                 {
-                    SetVolume(resolved, gain);
+                    SetSoundVolume(resolved, gain);
                     break;
                 }
             }
@@ -239,7 +348,7 @@ namespace Hitman
         if (auto* previous = Sound(m_rMusic))
         {
             if (m_bDeleteSourceObject) Glacier::ZSoundObject::DestroyAndRelease(previous);
-            else SetVolume(previous, 0.0f);
+            else SetSoundVolume(previous, 0.0f);
         }
         const auto flags = m_CurrentMusic.m_lFlags;
         const int music = static_cast<int>(m_CurrentMusic.m_eMusic);
@@ -316,7 +425,7 @@ namespace Hitman
         {
             auto* external = Sound(static_cast<int>(ref));
             if (!external) continue;
-            SetVolume(external, m_fCurrentVolume * 0.0099999998f);
+            SetSoundVolume(external, m_fCurrentVolume * 0.0099999998f);
             external->SetSourceType(Glacier::ZSoundObject::SOURCE_MUSIC);
             external->SetDelay(m_CurrentMusic.m_fDelay);
             if (flags & 1u) { external->SetLooping(true); external->SetLoops(1); }

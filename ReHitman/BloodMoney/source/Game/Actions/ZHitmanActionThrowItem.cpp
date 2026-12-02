@@ -265,7 +265,7 @@ namespace Hitman
                     matrix.ZAxis() = y;
                     Negate(matrix.YAxis());
                     m_pItem->SetRootTM(matrix, position);
-                    thrower->m_iUnk = 3;
+                    thrower->m_iSpinAxisOffset = 3;
                 }
             }
         }

@@ -140,14 +140,14 @@ namespace Hitman
         stream.Exchange(token, m_f3DMusicStartTimes[0]);
         stream.Exchange(token, m_b3DMusicStarted[0]);
         stream.Exchange(token, m_r3DMusicSounds[0]);
-        stream.Exchange(token, m_b3DStartNotified[0]);
+        stream.Exchange(token, m_b3DStopNotified[0]);
         stream.Exchange(token, m_f3DMusicStartTimes[1]);
         stream.Exchange(token, m_b3DMusicStarted[1]);
         stream.Exchange(token, m_r3DMusicSounds[1]);
-        stream.Exchange(token, m_b3DStartNotified[1]);
+        stream.Exchange(token, m_b3DStopNotified[1]);
         stream.Exchange(token, m_f3DMusicStartTimes[2]);
         stream.Exchange(token, m_b3DMusicStarted[2]);
         stream.Exchange(token, m_r3DMusicSounds[2]);
-        stream.Exchange(token, m_b3DStartNotified[2]);
+        stream.Exchange(token, m_b3DStopNotified[2]);
     }
 }

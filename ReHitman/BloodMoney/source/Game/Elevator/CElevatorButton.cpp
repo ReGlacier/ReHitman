@@ -32,23 +32,23 @@ namespace Hitman
     namespace ElevatorButtonProperties
     {
         static Glacier::RTP::ZDataProperty<Glacier::ZAction*> Action{
-            .m_Node = {.m_Next = nullptr, .m_Name = "m_pAction", .m_Filter = 2},
+            .m_Node = {.m_Next = nullptr, .m_Name = nullptr, .m_Filter = 2},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_ZAction_ptr,
             .m_Offset = CLASS_PROPERTY(CElevatorButton, m_pAction)};
-        static Glacier::RTP::ZDataProperty<Glacier::ZREF> ElevatorHouse{
-            .m_Node = {.m_Next = Action, .m_Name = "m_rElevatorHouse", .m_Filter = 1},
-            .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_ZAUDIOREF,
-            .m_Offset = CLASS_PROPERTY(CElevatorButton, m_rElevatorHouse)};
-        static Glacier::RTP::ZDataProperty<Glacier::ZREF> Target{
-            .m_Node = {.m_Next = ElevatorHouse, .m_Name = "m_rTarget", .m_Filter = 1},
-            .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_ZAUDIOREF,
-            .m_Offset = CLASS_PROPERTY(CElevatorButton, m_rTarget)};
-        static Glacier::RTP::ZDataProperty<Glacier::ZAUDIOREF> Sound{
-            .m_Node = {.m_Next = Target, .m_Name = "m_rSound", .m_Filter = 1},
-            .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_ZAUDIOREF,
+        static Glacier::RTP::ZDataProperty<Glacier::ZGEOMREF> ElevatorHouse{
+            .m_Node = {.m_Next = Action, .m_Name = nullptr, .m_Filter = 1},
+            .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_ZGEOMREF,
+            .m_Offset = reinterpret_cast<Glacier::ZGEOMREF*>(CLASS_PROPERTY(CElevatorButton, m_rElevatorHouse))};
+        static Glacier::RTP::ZDataProperty<Glacier::ZGEOMREF> Target{
+            .m_Node = {.m_Next = ElevatorHouse, .m_Name = nullptr, .m_Filter = 1},
+            .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_ZGEOMREF,
+            .m_Offset = reinterpret_cast<Glacier::ZGEOMREF*>(CLASS_PROPERTY(CElevatorButton, m_rTarget))};
+        static Glacier::RTP::ZDataProperty<uint32_t> Sound{
+            .m_Node = {.m_Next = Target, .m_Name = nullptr, .m_Filter = 1},
+            .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_uint,
             .m_Offset = CLASS_PROPERTY(CElevatorButton, m_rSound)};
         static Glacier::RTP::ZDataProperty<Glacier::ZMsg> CallMsg{
-            .m_Node = {.m_Next = Sound, .m_Name = "m_dwCallMsg", .m_Filter = 1},
+            .m_Node = {.m_Next = Sound, .m_Name = nullptr, .m_Filter = 1},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_ZMsg,
             .m_Offset = CLASS_PROPERTY(CElevatorButton, m_dwCallMsg)};
     }
@@ -147,8 +147,8 @@ namespace Hitman
         return 0;
     }
 
-    DEFINE_ROUT_CLASS(CElevatorButton, ZGEOM, ElevatorButton, 32, 0,
-        0x008088B8, ElevatorButtonProperties::CallMsg, Glacier::ZEventBase);
+    DEFINE_ROUT_CLASS_NAMED(CElevatorButton, ZGEOM, ElevatorButton, 32, 0,
+        0x008088B8, ElevatorButtonProperties::CallMsg, Glacier::ZEventBase, nullptr);
 
     STATIC_CLASS_VAR_IMPL(CElevatorButton, Glacier::ZMessageResolver, s_msgPushButton,
         0x009AE938, {"PushButton"});

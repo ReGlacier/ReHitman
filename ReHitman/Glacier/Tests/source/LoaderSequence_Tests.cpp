@@ -3,6 +3,9 @@
 #include <Glacier/LoaderSequence/ZLoader_Sequence_Player.h>
 #include <Glacier/LoaderSequence/ZLoader_Sequence_Wintel_D3D.h>
 #include <Glacier/Render/ZRender.h>
+#include <Glacier/Render/Globals.h>
+#include <Glacier/Render/ZDirect3DDevice.h>
+#include <Glacier/Filesystem/ZSysFileWintel.h>
 
 #include <cmath>
 
@@ -189,6 +192,122 @@ namespace
         EXPECT_FLOAT_EQ(Player->pReader->m_fProgress, 1.0f);
         EXPECT_EQ(Render->Bars, 0);
     }
+
+    class LoaderSequenceFiles final : public ZSysFileWintel
+    {
+    public:
+        bool Exists(const char* name, bool noBig) override
+        {
+            EXPECT_FALSE(noBig);
+            ++Probes;
+            LastName = name;
+            return false; // Stop before opening any real loader assets.
+        }
+
+        int Probes = 0;
+        MYSTR LastName;
+    };
+
+    struct LoaderSceneCase
+    {
+        const char* DefaultScene;
+        const char* EngineScene;
+        bool LoadsSequence;
+    };
+
+    class LoaderSequenceSceneTest : public LoaderSequenceTest,
+        public testing::WithParamInterface<LoaderSceneCase>
+    {
+    protected:
+        void SetUp() override
+        {
+            PreviousDevice = g_pd3dDevice;
+            PreviousFiles = g_pSysFile;
+            LoaderSequenceTest::SetUp();
+            Window = CreateWindowExA(0, "STATIC", "LoaderSequence", WS_POPUP,
+                0, 0, 64, 64, nullptr, nullptr, GetModuleHandleA(nullptr), nullptr);
+            ASSERT_NE(Window, nullptr);
+            D3D = Direct3DCreate9(D3D_SDK_VERSION);
+            ASSERT_NE(D3D, nullptr);
+            D3DPRESENT_PARAMETERS present{};
+            present.Windowed = TRUE;
+            present.SwapEffect = D3DSWAPEFFECT_DISCARD;
+            present.hDeviceWindow = Window;
+            present.BackBufferWidth = present.BackBufferHeight = 64;
+            present.BackBufferFormat = D3DFMT_A8R8G8B8;
+            const HRESULT result = D3D->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_NULLREF,
+                Window, D3DCREATE_SOFTWARE_VERTEXPROCESSING, &present, &Device);
+            if (FAILED(result))
+                GTEST_SKIP() << "D3D9 NULLREF unavailable: " << static_cast<unsigned long>(result);
+            Wrapper = ZUniMemory::New<ZDirect3DDevice>(Device);
+            g_pd3dDevice = Wrapper;
+            Files = ZUniMemory::New<LoaderSequenceFiles>();
+            SysInterface().WindowFirst = Render;
+        }
+
+        void TearDown() override
+        {
+            ZUniMemory::Delete(Files);
+            g_pSysFile = PreviousFiles;
+            ZUniMemory::Delete(Wrapper);
+            if (Device) Device->Release();
+            if (D3D) D3D->Release();
+            if (Window) DestroyWindow(Window);
+            LoaderSequenceTest::TearDown();
+            g_pd3dDevice = PreviousDevice;
+        }
+
+        HWND Window = nullptr;
+        IDirect3D9* D3D = nullptr;
+        IDirect3DDevice9* Device = nullptr;
+        ZDirect3DDevice* Wrapper = nullptr;
+        ZDirect3DDevice* PreviousDevice = nullptr;
+        LoaderSequenceFiles* Files = nullptr;
+        ZSysFile* PreviousFiles = nullptr;
+    };
+
+    TEST_P(LoaderSequenceSceneTest, StartUsesPCDefaultSceneSubstringGate)
+    {
+        const auto& scene = GetParam();
+        SCOPED_TRACE(scene.DefaultScene);
+        SysInterface().m_sDefaultScene = scene.DefaultScene;
+        EngineData().m_FileName = scene.EngineScene;
+        ZLoader_Sequence_Wintel_D3D::m_bDisable_Render = true;
+        ZLoader_Sequence_Wintel_D3D::m_bEnable_Render = true;
+        ZLoader_Sequence_Wintel_D3D::m_bRender_Enabled = false;
+        ZLoader_Sequence_Wintel_D3D::m_bStopIt = true;
+
+        Player->Start();
+
+        EXPECT_EQ(Files->Probes, scene.LoadsSequence ? 2 : 0);
+        if (scene.LoadsSequence)
+            EXPECT_STREQ(Files->LastName, "Scenes\\M01\\Loader_Sequence.ZIP");
+        EXPECT_EQ(Render->Flips, 2); // PC clears/flips even when the sequence is skipped.
+        EXPECT_FALSE(ZLoader_Sequence_Wintel_D3D::m_bDisable_Render);
+        EXPECT_FALSE(ZLoader_Sequence_Wintel_D3D::m_bEnable_Render);
+        EXPECT_TRUE(ZLoader_Sequence_Wintel_D3D::m_bRender_Enabled);
+        EXPECT_FALSE(ZLoader_Sequence_Wintel_D3D::m_bStopIt);
+        EXPECT_EQ(Player->pReader, nullptr);
+        EXPECT_EQ(Player->m_hThread, nullptr);
+
+        // Skipping the scripted sequence does not suppress PC's fallback bar.
+        ZLoader_Sequence_Player::Set_Progress(0.5f);
+        EXPECT_EQ(Render->Bars, 1);
+        EXPECT_FLOAT_EQ(Render->Percent, 0.5f);
+    }
+
+    INSTANTIATE_TEST_SUITE_P(PCSceneGate, LoaderSequenceSceneTest, testing::Values(
+        LoaderSceneCase{"Scenes\\M01\\M01_intro.ZIP", "Scenes\\M01\\M01_intro.ZIP", false},
+        LoaderSceneCase{"Scenes\\M01\\M01_prelevel.ZIP", "Scenes\\M01\\M01_prelevel.ZIP", false},
+        LoaderSceneCase{"Scenes\\M01\\M01_premission.ZIP", "Scenes\\M01\\M01_premission.ZIP", false},
+        LoaderSceneCase{"Scenes\\M01\\M01_main.ZIP", "Scenes\\M01\\M01_main.ZIP", true},
+        LoaderSceneCase{"Scenes\\M01\\M01_MAIN.zip", "Scenes\\M01\\M01_MAIN.zip", true},
+        LoaderSceneCase{"Scenes\\M01\\M01_mAiN.GMS", "Scenes\\M01\\M01_mAiN.GMS", true},
+        LoaderSceneCase{"main", "Scenes\\M01\\M01_main.ZIP", true},
+        // PC searches the entire default scene, not a filename suffix or GetSceneName().
+        LoaderSceneCase{"Scenes\\MainMenu\\intro.ZIP", "Scenes\\M01\\M01_intro.ZIP", true},
+        LoaderSceneCase{"Scenes\\M01\\M01_intro.ZIP", "Scenes\\M01\\M01_main.ZIP", false},
+        LoaderSceneCase{"Scenes\\M01\\M01_main.ZIP", "Scenes\\M01\\M01_intro.ZIP", true}));
 
     TEST_F(LoaderSequenceTest, OriginPictureUsesDesignResolutionInsteadOfDividingByZeroPosition)
     {

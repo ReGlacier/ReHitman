@@ -1,9 +1,18 @@
 #include <BloodMoney/Game/Elevator/CElevatorShaft.h>
 
+#include <Glacier/RTP/VirtualTables.h>
 #include <Glacier/ZUniAssert.h>
 
 namespace Hitman
 {
+    namespace ElevatorShaftProperties
+    {
+        static Glacier::RTP::ZDataProperty<Glacier::ZGEOMREF> ElevatorHouse{
+            .m_Node = {.m_Next = nullptr, .m_Name = nullptr, .m_Filter = 2},
+            .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_ZGEOMREF,
+            .m_Offset = reinterpret_cast<Glacier::ZGEOMREF*>(CLASS_PROPERTY(CElevatorShaft, m_rElevatorHouse))};
+    }
+
     CElevatorShaft::CElevatorShaft()
         : m_rElevatorHouse(0)
     {
@@ -22,8 +31,8 @@ namespace Hitman
         return 0;
     }
 
-    DEFINE_ROUT_CLASS(CElevatorShaft, ZROOM, ElevatorShaft, 32, 0,
-        0x00808940, nullptr, Glacier::ZEventBase);
+    DEFINE_ROUT_CLASS_NAMED(CElevatorShaft, ZROOM, ElevatorShaft, 32, 0,
+        0x00808940, ElevatorShaftProperties::ElevatorHouse, Glacier::ZEventBase, nullptr);
 
     STATIC_CLASS_VAR_IMPL(CElevatorShaft, Glacier::ZMessageResolver, s_msgGetElevatorHouse,
         0x009AEBB0, {"GETELEVATORHOUSE"});

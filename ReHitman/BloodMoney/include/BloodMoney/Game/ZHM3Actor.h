@@ -241,6 +241,7 @@ namespace Hitman
         STATIC_CLASS_VAR(ZHM3Actor, Glacier::ZAnimVariationHandle, m_pPunchOneHanded);
         STATIC_CLASS_VAR(ZHM3Actor, Glacier::ZAnimVariationHandle, m_pPunchUnarmed);
         STATIC_CLASS_VAR(ZHM3Actor, Glacier::ZAnimVariationHandle, m_pStunGunAttack);
+        STATIC_CLASS_VAR(ZHM3Actor, Glacier::ZAnimVariationHandle, m_pDieOnSpot);
         STATIC_CLASS_VAR(ZHM3Actor, Glacier::ZAnimVariationHandle, m_pSyringeStandingFallback);
         STATIC_CLASS_VAR(ZHM3Actor, Glacier::ZAnimVariationHandle, m_pSyringeSitting);
         STATIC_CLASS_VAR(ZHM3Actor, Glacier::ZAnimVariationHandle, m_pSyringeLying);

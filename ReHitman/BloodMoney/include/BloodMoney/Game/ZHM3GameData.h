@@ -376,6 +376,8 @@ namespace Hitman
 
     // Size: 0x1A4 (420 bytes)
     struct ZMoneySystem {
+        ZMoneySystem();
+        bool LoadSettings();
         int GetCurrentTier() const;
         uint32_t UpgradePrice(int tier) const;
         int32_t GetDamageControlCost(const SLevelStats& stats) const;
@@ -385,6 +387,12 @@ namespace Hitman
 
         sPricesStruct m_sPrices;
     };
+    RE_VERIFY_SIZE(ZMoneySystem, 0x1A4);
+    RE_VERIFY_OFFSET(ZMoneySystem, m_sPrices, 0x00);
+    RE_VERIFY_OFFSET(sPricesStruct, iTierPrices, 0x138);
+    RE_VERIFY_OFFSET(sPricesStruct, iTierUpgradePrice, 0x14C);
+    RE_VERIFY_OFFSET(sPricesStruct, iExtraBriefing, 0x160);
+    RE_VERIFY_OFFSET(sPricesStruct, iNewIdentity, 0x1A0);
 
     struct sNotorietyModifiers {
         int iCaughtOnTapeDisguised;

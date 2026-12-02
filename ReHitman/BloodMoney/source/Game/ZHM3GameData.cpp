@@ -44,6 +44,8 @@ namespace Hitman
         // PC 0x69EA30 creates ZHM3MenuElements immediately after publishing g_pGameData.
         m_pMenuElements = ZUniMemory::New<ZHM3MenuElements>();
         m_pDifficultySettings = ZUniMemory::New<ZDifficultySettings>();
+        m_pMoneySystem = ZUniMemory::New<ZMoneySystem>();
+        m_pWeaponUpgradeUtils = ZUniMemory::New<ZWeaponUpgradeUtils>();
         // PC 0x69ECCC constructs the controller before blood-trail ClassInit2 registration.
         m_pTrailControl = ZUniMemory::New<ZTrailControl>();
     }
@@ -52,8 +54,12 @@ namespace Hitman
     {
         ZUniMemory::Delete(m_pDifficultySettings);
         m_pDifficultySettings = nullptr;
+        ZUniMemory::Delete(m_pMoneySystem);
+        m_pMoneySystem = nullptr;
         ZUniMemory::Delete(static_cast<ZHM3MenuElements*>(m_pMenuElements));
         m_pMenuElements = nullptr;
+        ZUniMemory::Delete(m_pWeaponUpgradeUtils);
+        m_pWeaponUpgradeUtils = nullptr;
         ZUniMemory::Delete(m_pTrailControl);
         m_pTrailControl = nullptr;
         // PC 0x69E7A0 frees the packed weapon-prim tables (InitWeaponHandles).
@@ -102,6 +108,8 @@ namespace Hitman
         Glacier::ZGameData::OnLevelChangeBegin();
         if (m_pDifficultySettings)
             m_pDifficultySettings->LoadDifficultySettings();
+        if (m_pMoneySystem)
+            m_pMoneySystem->LoadSettings();
     }
 
     void ZHM3GameData::PreFrameUpdate()
@@ -985,6 +993,11 @@ namespace Hitman
             ++m_lCurrentUpgrade;
         }
         return false;
+    }
+
+    ZMoneySystem::ZMoneySystem() : m_sPrices{}
+    {
+        // VERIFIED WITH PC AT 0x6CF9A0
     }
 
     uint32_t ZMoneySystem::UpgradePrice(int tier) const

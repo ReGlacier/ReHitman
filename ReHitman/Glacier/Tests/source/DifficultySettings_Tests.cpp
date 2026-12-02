@@ -102,6 +102,12 @@ namespace
 
         int GetSize(const char* pszName, bool bNoBig) override
         {
+            // GameData also reloads money settings; this fixture supplies only difficulty XML.
+            if (std::strcmp(pszName, "Money.xml") == 0)
+            {
+                EXPECT_FALSE(bNoBig);
+                return -1;
+            }
             ++SizeCalls;
             EXPECT_STREQ(pszName, "DifficultySettings.xml");
             EXPECT_FALSE(bNoBig);

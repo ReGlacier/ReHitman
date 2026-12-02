@@ -24,6 +24,7 @@
 #include <Glacier/ZPackedDataChunk.h>
 #include <Glacier/ZTextureType.h>
 #include <Glacier/ZUniAssert.h>
+#include <Glacier/ZSTL/StringUtils.h>
 #include <Windows.h>
 #include <cstring>
 
@@ -781,8 +782,9 @@ namespace Glacier
         g_pd3dDevice->Clear(0, nullptr, D3DCLEAR_TARGET, 0u, 1.0f, 0u);
         g_pSysInterface->WindowFirst->Flip();
 
-        if (strcmp(static_cast<const char*>(g_pSysInterface->m_sDefaultScene), kMain_Level_Name) == 0)
-            return; // main scene has no loader sequence
+        // PC 0x4AF156: cstrcmp is a case-insensitive substring search, not strcmp.
+        if (!cstrcmp(static_cast<const char*>(g_pSysInterface->m_sDefaultScene), kMain_Level_Name))
+            return;
 
         MYSTR s_Seq_File = Calc_Total_Name(kSequence_Zip_File);
         if (!g_pSysFile->Exists(static_cast<const char*>(s_Seq_File), false))

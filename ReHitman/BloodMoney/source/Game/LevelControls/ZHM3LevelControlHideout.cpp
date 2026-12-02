@@ -111,7 +111,7 @@ namespace Hitman
         ZWeaponUpgradeUtils upgrades;
         EUpgradeType upgrade = UT_Dummy;
         auto* linking = &static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_LevelLinking;
-        auto* weapon = Glacier::ZGEOM::RefCast<ZHM3ItemWeaponCustom>(itemRef);
+        auto* weapon = Glacier::ref_cast<ZHM3ItemWeaponCustom>(itemRef);
         if (!linking || !weapon)
             return false;
 

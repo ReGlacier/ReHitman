@@ -70,13 +70,13 @@ namespace Hitman
 
         m_aItemUpgrades[0] = {265, 0, 0, 0, "Painkillers", nullptr, 1};
         m_aItemUpgrades[1] = {266, 1, 0, 0, "ImprovedBinocularOptics", nullptr, 2};
-        m_aItemUpgrades[2] = {3, 2, 256, 0, "ImprovedLockPick", nullptr, 0};
-        m_aItemUpgrades[3] = {174, 3, 0, 3, "KevlarVest", nullptr, 2};
-        m_aItemUpgrades[4] = {9, 4, 0, 2, "EnhancedBombRemote", nullptr, 2};
+        m_aItemUpgrades[2] = {1, 2, 256, 0, "ImprovedLockPick", nullptr, 0};
+        m_aItemUpgrades[3] = {174, 3, 1152, 1, "KevlarVest", nullptr, 2};
+        m_aItemUpgrades[4] = {9, 4, 0, 1, "EnhancedBombRemote", nullptr, 2};
         m_aItemUpgrades[5] = {267, 5, 0, 2, "Adrenaline", nullptr, 1};
         m_aItemUpgrades[6] = {174, 7, 1024, 2, "FlakVest", nullptr, 2};
         m_aItemUpgrades[7] = {8, 6, 0, 2, "ExtraBomb", nullptr, 2};
-        m_aItemUpgrades[8] = {8, 8, 0, 3, "CrattSchultzLockPick", nullptr, 0};
+        m_aItemUpgrades[8] = {1, 8, 0, 3, "CrattSchultzLockPick", nullptr, 0};
         m_aItemUpgrades[9] = {61, 9, 0, 3, "FoilPaddedSafeSuitcase", nullptr, 2};
         m_aItemUpgrades[10] = {174, 10, 0, 4, "FlexibleFlakVest", nullptr, 2};
     }

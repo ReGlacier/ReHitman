@@ -75,20 +75,21 @@ namespace Hitman
     namespace ElevatorPanelProperties
     {
         static Glacier::RTP::ZDataProperty<Glacier::ZMsg> CallMsg{
-            .m_Node = {.m_Next = nullptr, .m_Name = "m_dwCallMsg", .m_Filter = 1},
+            .m_Node = {.m_Next = nullptr, .m_Name = nullptr, .m_Filter = 1},
             .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_ZMsg,
             .m_Offset = CLASS_PROPERTY(CElevatorPanel, m_dwCallMsg)};
-        static Glacier::RTP::ZDataProperty<Glacier::ZREF> ElevatorHouse{
-            .m_Node = {.m_Next = CallMsg, .m_Name = "m_rElevatorHouse", .m_Filter = 1},
-            .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_ZAUDIOREF,
-            .m_Offset = CLASS_PROPERTY(CElevatorPanel, m_rElevatorHouse)};
-        static Glacier::RTP::ZDataProperty<Glacier::REFTAB> Targets{
-            .m_Node = {.m_Next = ElevatorHouse, .m_Name = "Targets", .m_Filter = 1},
-            .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_REFTAB,
-            .m_Offset = reinterpret_cast<Glacier::REFTAB*>(CLASS_PROPERTY(CElevatorPanel, m_Targets))};
-        static Glacier::RTP::ZDataProperty<Glacier::ZAUDIOREF> Sound{
-            .m_Node = {.m_Next = Targets, .m_Name = "m_rSound", .m_Filter = 1},
-            .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_ZAUDIOREF,
+        static Glacier::RTP::ZDataProperty<Glacier::ZGEOMREF> ElevatorHouse{
+            .m_Node = {.m_Next = CallMsg, .m_Name = nullptr, .m_Filter = 1},
+            .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_ZGEOMREF,
+            .m_Offset = reinterpret_cast<Glacier::ZGEOMREF*>(CLASS_PROPERTY(CElevatorPanel, m_rElevatorHouse))};
+        static Glacier::RTP::ZVirtualProperty<Glacier::ZGEOMREF> Targets{
+            .m_Node = {.m_Next = ElevatorHouse, .m_Name = nullptr, .m_Filter = 1},
+            .m_VirtualTable = &Glacier::RTP::VirtualTables::Virtual_ZGEOMREF,
+            .m_Get = &CElevatorPanel::GetTargets,
+            .m_Set = &CElevatorPanel::SetTargets};
+        static Glacier::RTP::ZDataProperty<uint32_t> Sound{
+            .m_Node = {.m_Next = Targets, .m_Name = nullptr, .m_Filter = 1},
+            .m_VirtualTable = &Glacier::RTP::VirtualTables::Data_uint,
             .m_Offset = CLASS_PROPERTY(CElevatorPanel, m_rSound)};
     }
 
@@ -100,6 +101,18 @@ namespace Hitman
     const Glacier::RTP::ZPropertyInfo& CElevatorPanel::GetProperties() const
     {
         return Info;
+    }
+
+    void CElevatorPanel::GetTargets(Glacier::ZGEOMREF&)
+    {
+        // PC 0x4636F0: the scene target list is a write-only property.
+        ZASSERT(false);
+    }
+
+    void CElevatorPanel::SetTargets(const Glacier::ZGEOMREF& reference)
+    {
+        // VERIFIED WITH PC AT 0x5C1B10
+        m_pTargetList = static_cast<Glacier::ZLIST*>(Glacier::ZGEOM::RefToPtr(reference.GetRef()));
     }
 
     void CElevatorPanel::Init2()
@@ -282,8 +295,8 @@ namespace Hitman
         return 0;
     }
 
-    DEFINE_ROUT_CLASS(CElevatorPanel, ZGEOM, ElevatorPanel, 32, 0,
-        0x00808900, ElevatorPanelProperties::Sound, Glacier::ZEventBase);
+    DEFINE_ROUT_CLASS_NAMED(CElevatorPanel, ZGEOM, ElevatorPanel, 32, 0,
+        0x00808900, ElevatorPanelProperties::Sound, Glacier::ZEventBase, nullptr);
 
     STATIC_CLASS_VAR_IMPL(CElevatorPanel, Glacier::ZMessageResolver, s_msgOpenElevatorDoor,
         0x009AEA20, {"OPENELEVATORDOOR"});

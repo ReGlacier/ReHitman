@@ -1,9 +1,13 @@
 #include <BloodMoney/Game/UI/Elements/ZPostMissionElements.h>
 #include <BloodMoney/Game/ZHM3GameData.h>
 #include <Glacier/Data/ZEngineDataBase.h>
+#include <Glacier/Filesystem/ZSysFile.h>
 #include <Glacier/GUI/ZWINGROUP.h>
 #include <Glacier/ResourceCollection.h>
 #include <Glacier/System/ZSysInterface.h>
+#include <Glacier/ZSTL/SimpleXML.h>
+#include <Glacier/ZSTL/ZFilePath.h>
+#include <malloc.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -12,6 +16,122 @@ namespace Hitman
 {
     namespace
     {
+        // PC reader vtable 0x7B0AC4; kept private to avoid adding an engine layout.
+        class ZMoneySystemXMLReader : public Glacier::SimpleXML
+        {
+        public:
+            explicit ZMoneySystemXMLReader(ZMoneySystem* moneySystem)
+                : m_pMoneySystem(moneySystem), m_iTier(-1)
+            {
+                // PC 0x6D0190 leaves m_iLevel unset until the first Level tag.
+            }
+
+            bool Read(const char* fileName)
+            {
+                // PC 0x6D0320, also used by the GUI XML reader: only size determines success.
+                const int size = Glacier::g_pSysFile->GetSize(fileName, false);
+                if (size <= 0)
+                    return false;
+                auto* contents = static_cast<char*>(alloca(size));
+                Glacier::g_pSysFile->Load(fileName, contents, size, 0, false);
+                XML_Parse(contents, size, 1);
+                return true;
+            }
+
+            void startElement(const char* name, const char** attrs) override
+            {
+                // PC 0x6CFCC0: tags/attributes are case-sensitive; closing tags do not reset state.
+                if (std::strcmp(name, "Money") == 0)
+                    return;
+                if (std::strcmp(name, "Level") == 0)
+                {
+                    const char* levelName = GetAttr(attrs, "name");
+                    m_iLevel = levelName ? static_cast<ZHM3GameData*>(Glacier::g_pGameData)->m_LevelLinking.LevelNameToNum(levelName) : -1;
+                    return;
+                }
+                if (std::strcmp(name, "Objective") == 0)
+                {
+                    ReadObjective(attrs);
+                    return;
+                }
+                if (std::strcmp(name, "Tier") == 0)
+                {
+                    const char* number = GetAttr(attrs, "number");
+                    m_iTier = number ? std::atoi(number) : 0; // PC 0x6CFAD0.
+                    // Native checks nonzero and the signed upper bound, not a lower bound.
+                    if (m_iTier != 0 && m_iTier <= 5)
+                        m_pMoneySystem->m_sPrices.iTierPrices[m_iTier - 1] = ReadPrice(attrs);
+                    return;
+                }
+                if (std::strcmp(name, "UpgradePrice") == 0)
+                {
+                    if (m_iTier != 0 && m_iTier <= 5)
+                        m_pMoneySystem->m_sPrices.iTierUpgradePrice[m_iTier - 1] = ReadPrice(attrs);
+                    return;
+                }
+
+                static const struct
+                {
+                    const char* name;
+                    int sPricesStruct::* field;
+                } prices[]{
+                    {"ExtraBriefing", &sPricesStruct::iExtraBriefing},
+                    {"AdditionalInfo", &sPricesStruct::iAdditionalInfo},
+                    {"PlaceClothbundle", &sPricesStruct::iPlaceClothbundle},
+                    {"PlaceHandgun", &sPricesStruct::iPlaceHandgun},
+                    {"PlaceSilencedHandgun", &sPricesStruct::iPlaceSilencedHandgun},
+                    {"PlaceSMG", &sPricesStruct::iPlaceSMG},
+                    {"PlaceExtraSyringes", &sPricesStruct::iPlaceExtraSyringes},
+                    {"DisablingAlarms", &sPricesStruct::iDisablingAlarms},
+                    {"GuardsNotFrisking", &sPricesStruct::iGuardsNotFrisking},
+                    {"RetrieveWeapons", &sPricesStruct::iRetrieveWeapons},
+                    {"ReplacementSuit", &sPricesStruct::iReplacementSuit},
+                    {"InnocentDamageControl", &sPricesStruct::iInnocentDamageControl},
+                    {"PoliceDamageControl", &sPricesStruct::iPoliceDamageControl},
+                    {"RetrieveVideotapes", &sPricesStruct::iRetrieveVideotapes},
+                    {"BribeInnocent", &sPricesStruct::iBribeInnocent},
+                    {"BribePolice", &sPricesStruct::iBribePolice},
+                    {"NewIdentity", &sPricesStruct::iNewIdentity}
+                };
+                for (const auto& price : prices)
+                {
+                    if (std::strcmp(name, price.name) == 0)
+                    {
+                        m_pMoneySystem->m_sPrices.*(price.field) = ReadPrice(attrs);
+                        return;
+                    }
+                }
+            }
+
+        private:
+            void ReadObjective(const char** attrs)
+            {
+                // PC 0x6CFB00: missing/invalid numbers leave the previous reward untouched.
+                if (m_iLevel < 0)
+                    return;
+                const char* number = GetAttr(attrs, "number");
+                if (!number)
+                    return;
+                const int objective = std::atoi(number);
+                if (static_cast<uint32_t>(objective) == 0 || static_cast<uint32_t>(objective) > 6)
+                    return;
+                const char* reward = GetAttr(attrs, "reward");
+                m_pMoneySystem->m_sPrices.iObjectivePrices[m_iLevel][objective - 1] = reward ? std::atoi(reward) : 0;
+            }
+
+            int ReadPrice(const char** attrs)
+            {
+                // PC 0x6CFB90 + __ftol2: truncate to signed 64 bits, then store the low 32 bits.
+                const char* value = GetAttr(attrs, "value");
+                return value ? static_cast<int>(static_cast<int64_t>(std::atof(value))) : 0;
+            }
+
+            ZMoneySystem* m_pMoneySystem;
+            int m_iLevel;
+            int m_iTier;
+        };
+        RE_VERIFY_SIZE(ZMoneySystemXMLReader, 0x1B8);
+
         uint32_t AtMostTwenty(uint32_t value) { return value > 20 ? 20 : value; }
         int32_t AbsMoney(int32_t value) { return value < 0 ? static_cast<int32_t>(0u - static_cast<uint32_t>(value)) : value; }
         Glacier::zstring Money(int32_t value, bool negative)
@@ -33,6 +153,16 @@ namespace Hitman
                 text.append(",", 1);
         }
         return text;
+    }
+
+    bool ZMoneySystem::LoadSettings()
+    {
+        // PC 0x6D0190 does not clear prices on reload; only the constructor zeroes them.
+        ZMoneySystemXMLReader reader(this);
+        Glacier::ZFilePath path;
+        path.Clear();
+        path.Append(Glacier::ZFilePath("Money.xml"));
+        return reader.Read(path.AsChar());
     }
 
     int32_t ZMoneySystem::GetDamageControlCost(const SLevelStats& stats) const

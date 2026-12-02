@@ -930,7 +930,7 @@ namespace Hitman
                 {"/CloseCombat/Punch_Rifle_01", &m_pPunchTwoHanded},
                 {"/CloseCombat/Punch_Rifle_02", &remaps[0]},
                 {"/Die/Forward", &remaps[1]}, {"/Die/Backward", &remaps[2]},
-                {"/Die/Die_OnSpot", &remaps[3]},
+                {"/Die/Die_OnSpot", &m_pDieOnSpot},
                 {"/Die/Syringe", &m_pSyringeStandingFallback},
                 {"/Die/Syringe_Costume", &m_pSyringeSitting},
                 {"/Die/Syringe_Sit", &m_pSyringeLying},
@@ -5079,6 +5079,7 @@ namespace Hitman
     STATIC_CLASS_VAR_IMPL(ZHM3Actor, Glacier::ZAnimVariationHandle, m_pPunchOneHanded, 0x00802CCC, {});
     STATIC_CLASS_VAR_IMPL(ZHM3Actor, Glacier::ZAnimVariationHandle, m_pPunchUnarmed, 0x00802CC8, {});
     STATIC_CLASS_VAR_IMPL(ZHM3Actor, Glacier::ZAnimVariationHandle, m_pStunGunAttack, 0x00802D64, {});
+    STATIC_CLASS_VAR_IMPL(ZHM3Actor, Glacier::ZAnimVariationHandle, m_pDieOnSpot, 0x00802D60, {});
     STATIC_CLASS_VAR_IMPL(ZHM3Actor, Glacier::ZAnimVariationHandle, m_pSyringeStandingFallback, 0x00802CE4, {});
     STATIC_CLASS_VAR_IMPL(ZHM3Actor, Glacier::ZAnimVariationHandle, m_pSyringeSitting, 0x00802CE8, {});
     STATIC_CLASS_VAR_IMPL(ZHM3Actor, Glacier::ZAnimVariationHandle, m_pSyringeLying, 0x00802CEC, {});

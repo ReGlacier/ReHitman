@@ -731,6 +731,15 @@ namespace Hitman
         void StartActionChangeClothesFromBundle(ZHM3ClothBundle* bundle); // 0x601AA0
         void StartActionChangeClothesFromBody(ZHM3HmAs* suit, ZHM3Actor* actor); // 0x601B30
         void StartActionBalconyJump(Glacier::ZGEOM* balcony); // 0x5F29D0
+        void StartActionPoisonBottle(Glacier::ZItem* bottle, Glacier::ZGEOM* target); // PC0x6033D0
+        void StartActionSedateCIAAgent(ZHM3Actor* actor, Glacier::ZItem* syringe); // PC 0x5F2B00
+        void StartActionReviveCIAAgent(ZHM3Actor* actor, Glacier::ZItem* syringe); // PC 0x5F2C20
+        void StartActionDropWeigth(Glacier::ZGEOM* target, Glacier::ZItem* weight); // PC 0x5F2C80
+        void StartActionOpenGas(Glacier::ZMSGID message, Glacier::ZGEOM* receiver, Glacier::ZGEOM* target,
+            Glacier::ZREF sound, bool activateSound); // PC 0x601E30
+        void StartActionHMPhoningToDiana(Glacier::ZItem* phone); // PC 0x5F6720
+        void StartActionPourFluidOnDevice(Glacier::ZItem* item, Glacier::ZGEOM* device); // PC 0x6032B0
+        void StartActionKnockOnDoor(Glacier::Animation::Header* animation, Glacier::ZGEOM* door); // PC 0x5F2DC0
         uint8_t StartActionStealTape(Glacier::ZGEOM* target); // PC 0x603340; preserves native AL.
         bool StartActionPlaceItemToPos(Glacier::ZGEOM* target, Glacier::ZItem* item, bool enablePickup); // 0x6030E0
 
@@ -790,6 +799,7 @@ namespace Hitman
         uint32_t StartActionPickupBox(Glacier::ZItem* item);
         uint32_t StartActionPutDownBox();
         uint32_t StartActionPickupBurgers(Glacier::ZItem* item);
+        uint32_t StartActionPutDownBurgers(Glacier::ZGEOM* target);
         uint32_t StartActionBoxFromElevator(Glacier::ZItem* item, Glacier::ZGEOM* elevator);
         void StartActionThrowItem(Glacier::ZItem* item);
         bool DualWeaponsThrowCarryingSuitcase();
